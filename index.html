@@ -915,6 +915,15 @@ body::before,body::after{opacity:.6!important}
 .sec h3{flex-wrap:wrap;row-gap:2px}.sec h3 .sub{white-space:nowrap}
 .btn{white-space:nowrap}
 .hist>div{overflow-wrap:anywhere}
+/* v45: email one person everything they have */
+.pmgrp{margin:6px 0 12px}.pmgrp h3{font-size:13px;margin:0 0 6px;color:var(--ink2)}
+.pmrow{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;cursor:pointer;border:1px solid transparent}
+.pmrow:hover{background:rgba(255,255,255,.5);border-color:var(--line)}
+.pmrow input{width:17px;height:17px;flex:none;accent-color:var(--brand,#1ec79a)}
+.pmrow .grow{display:grid;gap:1px;min-width:0}.pmrow b{font-weight:600;overflow-wrap:anywhere}.pmrow .sub{font-size:12.5px}
+:root[data-mode=dark] .pmrow:hover{background:rgba(255,255,255,.06)}
+.pmail{margin-left:6px}
+body.np-email [data-pmail]{display:none!important}
 /* v44: one email per person with a part in the task */
 .mrecips{display:grid;gap:8px;margin:0 0 14px;padding:10px 12px;border-radius:14px;background:var(--brand-soft,rgba(47,196,160,.12))}
 .chipb{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:rgba(255,255,255,.7);font:inherit;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;white-space:nowrap}

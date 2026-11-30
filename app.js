@@ -208,7 +208,7 @@ function allow(k) {
 }
 const OFF_MSG = "Your admin has switched this off for your account";
 const ACT_PERM = { bulkdel: "delete_tasks", backup: "import_export", restore: "import_export", export: "import_export", import: "import_export", exportsel: "import_export", exportrep: "import_export", xlgo: "import_export", impgo: "import_export", rstgo: "import_export",
-  forward: "forward", bulkfwd: "forward", bfgo: "forward", mailone: "email", mailsel: "email", mailgo: "email", mailcopy: "email", savepw: "change_password", delacct: "delete_account", delacctgo: "delete_account", emreq: "change_email", saveuser: "change_username",
+  forward: "forward", bulkfwd: "forward", bfgo: "forward", mailone: "email", mailsel: "email", pmwrite: "email", mailgo: "email", mailcopy: "email", savepw: "change_password", delacct: "delete_account", delacctgo: "delete_account", emreq: "change_email", saveuser: "change_username",
   new: "create_tasks", dup: "create_tasks", del: "delete_tasks", delyes: "delete_tasks", addsub: "subtasks", splitsub: "subtasks", bulkdone: "bulk", bulkurgent: "bulk",
   addcat: "categories", install: "install", savename: "change_name", avclear: "change_picture", bell: "notifications" };
 /* Every key the admin can switch off per person. Shown as body classes (np-<key>) so the matching controls disappear. */
@@ -716,10 +716,10 @@ function viewTeam() {
     ${newTeamOpen ? `<span class="row" style="gap:6px"><input id="nt-name" placeholder="New team name" style="width:200px;min-height:36px"><button class="btn sm pri" data-act="ntsave">Create</button><button class="btn sm" data-act="ntcancel">Cancel</button></span>` : `<button class="btn" data-act="ntopen">${ic("plus")} New team</button>`}
     ${teamSel ? `<button class="btn ghost" data-act="ntdel">Delete team</button>` : ""}<span class="grow"></span>${laySeg("team", [["cards", "Cards", "team"], ["list", "List", "list"]])}</div>
     <div class="confirm" id="ntcf"><span>Delete the team "${esc(teamSel)}"? People stay on your list; only the team label is removed.</span><button class="btn danger sm" data-act="ntdelyes">Delete team</button><button class="btn sm" data-act="ntdelno">Keep</button></div>`;
-  if (LAY.team === "list") return h + colleagues() + (T.length ? `<div class="card" style="padding:6px 14px"><div class="tw"><table class="t"><thead><tr><th>Name</th><th>Email</th><th>Sign-in</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">To validate</th><th class="n">Hidden from them</th><th></th></tr></thead><tbody>${T.map(p => { const P = tasks.filter(t => mine(t) && t.person_id === p.id), o = P.filter(isOpen), od = o.filter(t => flag(t) === "Overdue").length; return `<tr><td><span class="row" style="gap:8px;flex-wrap:nowrap">${av(p.name, 1)}<b>${esc(p.name)}</b></span></td><td class="sub">${esc(p.email || "")}</td><td>${p.shared ? `<span class="chip c-blue">On</span>` : `<span class="sub">Off</span>`}</td><td class="n">${o.length}</td><td class="n${od ? " hot" : ""}">${od}</td><td class="n">${P.filter(awaiting).length}</td><td class="n">${P.filter(t => t.assignee_can_see === false).length}</td><td style="white-space:nowrap;text-align:right"><button class="btn sm" data-pf-person="${p.id}">Tasks</button> <button class="btn sm ghost" data-editp="${p.id}">Edit</button></td></tr>`; }).join("")}</tbody></table></div></div>` : `<div class="empty">${teamSel ? `Nobody in ${esc(teamSel)} yet. Add someone above, or edit a person and tick ${esc(teamSel)}.` : "No team members yet. Add the first one above."}</div>`);
+  if (LAY.team === "list") return h + colleagues() + (T.length ? `<div class="card" style="padding:6px 14px"><div class="tw"><table class="t"><thead><tr><th>Name</th><th>Email</th><th>Sign-in</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">To validate</th><th class="n">Hidden from them</th><th></th></tr></thead><tbody>${T.map(p => { const P = tasks.filter(t => mine(t) && t.person_id === p.id), o = P.filter(isOpen), od = o.filter(t => flag(t) === "Overdue").length; return `<tr><td><span class="row" style="gap:8px;flex-wrap:nowrap">${av(p.name, 1)}<b>${esc(p.name)}</b></span></td><td class="sub">${esc(p.email || "")}</td><td>${p.shared ? `<span class="chip c-blue">On</span>` : `<span class="sub">Off</span>`}</td><td class="n">${o.length}</td><td class="n${od ? " hot" : ""}">${od}</td><td class="n">${P.filter(awaiting).length}</td><td class="n">${P.filter(t => t.assignee_can_see === false).length}</td><td style="white-space:nowrap;text-align:right"><button class="btn sm" data-pf-person="${p.id}">Tasks</button> <button class="btn icon ghost sm pmail" data-pmail="${p.id}" aria-label="Email ${esc(p.name)} their tasks" title="Email their tasks, checklist items and subtasks">${ic("mail")}</button> <button class="btn sm ghost" data-editp="${p.id}">Edit</button></td></tr>`; }).join("")}</tbody></table></div></div>` : `<div class="empty">${teamSel ? `Nobody in ${esc(teamSel)} yet. Add someone above, or edit a person and tick ${esc(teamSel)}.` : "No team members yet. Add the first one above."}</div>`);
   h += `<div class="pgrid">${T.map(p => { const P = tasks.filter(t => mine(t) && t.person_id === p.id); const o = P.filter(isOpen); return `<div class="pcard"><div class="hd">${av(p.name)}<div class="grow"><b>${esc(p.name)}</b><div class="sub">${esc(p.email || "No email saved")}</div></div>${p.shared ? `<span class="chip c-blue">Can see own tasks</span>` : ""}</div>${pTeams(p).length ? `<div class="row" style="gap:5px">${pTeams(p).map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>` : ""}
     <div class="pstats"><div><b>${o.length}</b><span>Open</span></div><div><b class="${o.some(t => flag(t) === "Overdue") ? "hot" : ""}">${o.filter(t => flag(t) === "Overdue").length}</b><span>Overdue</span></div><div><b>${P.filter(awaiting).length}</b><span>To validate</span></div></div>
-    <div class="row"><button class="btn sm" data-pf-person="${p.id}">View tasks</button><span class="grow"></span><button class="btn sm ghost" data-editp="${p.id}">Edit</button></div></div>`; }).join("") || `<div class="empty">${teamSel ? `Nobody in ${esc(teamSel)} yet. Add someone above, or edit a person and tick ${esc(teamSel)}.` : "No team members yet. Add the first one above."}</div>`}</div>`;
+    <div class="row"><button class="btn sm" data-pf-person="${p.id}">View tasks</button><button class="btn icon ghost sm pmail" data-pmail="${p.id}" aria-label="Email ${esc(p.name)} their tasks" title="Email their tasks, checklist items and subtasks">${ic("mail")}</button><span class="grow"></span><button class="btn sm ghost" data-editp="${p.id}">Edit</button></div></div>`; }).join("") || `<div class="empty">${teamSel ? `Nobody in ${esc(teamSel)} yet. Add someone above, or edit a person and tick ${esc(teamSel)}.` : "No team members yet. Add the first one above."}</div>`}</div>`;
   return h + colleagues();
 }
 let editP = null;
@@ -1219,7 +1219,7 @@ function mailText(list) {
   const sorted = list.slice().sort((a, b) => urgency(a) - urgency(b));
   const body = `Hi${first ? " " + first : ""},\n\n${list.length === 1 ? "Please find the task below." : `Please find the ${list.length} tasks below, most urgent first.`} ${list.length === 1 ? "Kindly share an update." : "Kindly share an update on each."}\n\n${sorted.map(line).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
   const subject = list.length === 1 ? `Task #${list[0].no}: ${list[0].title}` : `${list.length} open tasks${single ? " for " + single.name : ""}${sorted[0] && flag(sorted[0]) === "Overdue" ? " (includes overdue)" : ""}`;
-  return { to: single && single.email ? single.email : "", subject, body };
+  return { to: single && single.email ? single.email : "", subject, body, lines: sorted.map(line).join("\n\n") };
 }
 /* People who hold a checklist item or a subtask on these tasks but are not the task's own person.
    Each gets a separate email about just their part. */
@@ -1240,10 +1240,54 @@ function partMails(list) {
       + (items.length ? `\n   Your checklist item${items.length > 1 ? "s" : ""}:` + items.map(x => `\n     [ ] ${x.text}`).join("") : "");
     const body = `Hi${first ? " " + first : ""},\n\nYou have ${n === 1 ? "a part" : "parts"} in the ${parts.length === 1 ? "task" : "tasks"} below${owners.length === 1 ? `, which ${owners[0]} is handling` : ""}. Kindly share an update.\n\n${parts.map(block).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
     const subject = parts.length === 1 ? `Your part in task #${parts[0].t.no}: ${parts[0].t.title}` : `Your part in ${parts.length} tasks`;
-    return { key: String(pid), name: p.name, n, to: p.email || "", subject, body };
+    return { key: String(pid), name: p.name, n, to: p.email || "", subject, body, blocks: parts.map(block).join("\n\n"), owners };
   });
 }
 let MAILS = null, MCUR = "main";
+/* Team page: everything one person has with you (their tasks, plus their checklist items and subtasks
+   inside other people's tasks), all ticked; untick what to leave out, then write one email. */
+function personItems(pid) {
+  const open = tasks.filter(t => mine(t) && isOpen(t));
+  const own = open.filter(t => t.person_id === pid && !(t.parent_id && open.some(x => x.id === t.parent_id))); // a subtask goes with its parent
+  const parts = open.filter(t => t.person_id !== pid && !(t.parent_id && open.some(x => x.id === t.parent_id)) && (cl(t).some(x => !x.done && x.person_id === pid) || kids(t).some(k => k.person_id === pid && isOpen(k))));
+  const bySort = (a, b) => urgency(a) - urgency(b);
+  return { own: own.sort(bySort), parts: parts.sort(bySort) };
+}
+let PM = null;
+function openPersonMail(pid, keep) {
+  const p = people.find(x => x.id === pid); if (!p) return;
+  const { own, parts } = personItems(pid);
+  if (!own.length && !parts.length) return toast(`${p.name} has no open tasks, checklist items or subtasks`);
+  const was = keep && PM && PM.pid === pid ? PM.sel : null;
+  PM = { pid };
+  const extra = t => { const c = cl(t).filter(x => !x.done), k = kids(t).filter(isOpen); const b = []; if (c.length) b.push(`${c.length} checklist item${c.length > 1 ? "s" : ""}`); if (k.length) b.push(`${k.length} subtask${k.length > 1 ? "s" : ""}`); return b.join(", "); };
+  const mineIn = t => { const c = cl(t).filter(x => !x.done && x.person_id === pid).length, k = kids(t).filter(x => x.person_id === pid && isOpen(x)).length; const b = []; if (k) b.push(`${k} subtask${k > 1 ? "s" : ""}`); if (c) b.push(`${c} checklist item${c > 1 ? "s" : ""}`); return b.join(", "); };
+  const row = (t, kind, sub) => `<label class="pmrow"><input type="checkbox" data-pm="${kind}:${t.id}"${!was || was.has(`${kind}:${t.id}`) ? " checked" : ""}><span class="grow"><b>#${t.no} ${esc(t.title)}</b><span class="sub">${t.due_date ? `Due ${esc(dueText(t))}` : "No due date"}${sub ? " · " + esc(sub) : ""}</span></span>${flag(t) === "Overdue" ? `<span class="chip c-red">Overdue</span>` : ""}</label>`;
+  openModal(`Email ${p.name}`, `<p class="sub" style="margin:-4px 0 12px">Everything open for ${esc(p.name.split(" ")[0])} is ticked. Untick anything to leave out of the email.</p>
+    <div class="row" style="gap:6px;margin-bottom:8px"><button type="button" class="btn sm" data-pmall="1">Tick all</button><button type="button" class="btn sm" data-pmall="0">Untick all</button></div>
+    ${own.length ? `<div class="pmgrp"><h3>Their tasks <span class="sub">${own.length}</span></h3>${own.map(t => row(t, "own", extra(t))).join("")}</div>` : ""}
+    ${parts.length ? `<div class="pmgrp"><h3>Their part in other tasks <span class="sub">${parts.length}</span></h3>${parts.map(t => row(t, "part", `${mineIn(t)}${t.person_id ? " in " + pName(t.person_id) + "'s task" : ""}`)).join("")}</div>` : ""}`,
+    `<button class="btn pri" data-act="pmwrite">${ic("mail")} Write email</button><span class="sub" id="pmcount"></span>`);
+  pmCount();
+}
+function pmCount() { const n = $$("[data-pm]:checked").length; const c = $("#pmcount"); if (c) c.textContent = `${n} selected`; const b = $('[data-act="pmwrite"]'); if (b) b.disabled = !n; }
+function pmWrite() {
+  const pid = PM.pid, p = people.find(x => x.id === pid), first = (p.name || "").split(" ")[0];
+  const pick = kind => $$(`[data-pm^="${kind}:"]:checked`).map(c => tById(+c.dataset.pm.split(":")[1])).filter(Boolean);
+  const own = pick("own"), parts = pick("part");
+  PM.sel = new Set($$("[data-pm]:checked").map(c => c.dataset.pm));
+  if (!own.length && !parts.length) return toast("Tick at least one task");
+  const a = own.length ? mailText(own) : null, b = parts.length ? partMails(parts).find(x => x.key === String(pid)) : null;
+  let body = `Hi${first ? " " + first : ""},\n\n`;
+  if (a) body += `${own.length === 1 ? "Please find your task below." : `Please find your ${own.length} open tasks below, most urgent first.`} Kindly share an update${own.length > 1 ? " on each" : ""}.\n\n${a.lines}\n\n`;
+  if (b) body += `${a ? "You also have parts in these tasks handled by others:" : `You have ${b.n === 1 ? "a part" : "parts"} in the ${parts.length === 1 ? "task" : "tasks"} below. Kindly share an update.`}\n\n${b.blocks}\n\n`;
+  body += `Regards,\n${me.full_name || ""}`;
+  const n = own.length + parts.length;
+  const subject = n === 1 ? (own.length ? `Task #${own[0].no}: ${own[0].title}` : `Your part in task #${parts[0].no}: ${parts[0].title}`) : `Your open tasks (${n})${[...own, ...parts].some(t => flag(t) === "Overdue") ? ", includes overdue" : ""}`;
+  MAILS = [{ key: "main", name: p.name, n: 0, to: p.email || "", subject, body }]; MCUR = "main";
+  openModal(`Email ${p.name}`, mailFields() + (p.email ? "" : `<p class="sub" style="margin:8px 0 0">No email saved for ${esc(p.name)}. Type it in To, or add it from Edit on the Team page.</p>`),
+    `<button class="btn pri" data-act="mailgo">${ic("mail")} Open in email app</button><button class="btn" data-act="mailcopy">Copy text</button><button class="btn ghost" data-act="pmback">Back to the list</button>`);
+}
 function mailRecips() {
   return MAILS.length < 2 ? "" : `<div class="mrecips"><span class="sub">${MAILS.length - 1 === 1 ? "1 more person has" : `${MAILS.length - 1} more people have`} a part in this. Open each email in turn:</span><div class="row" style="gap:6px">${MAILS.map(m => `<button type="button" class="chipb${m.key === MCUR ? " on" : ""}${m.sent ? " sent" : ""}" data-mrec="${m.key}">${m.sent ? ic("check") + " " : ""}${esc(m.name)}${m.key === "main" ? "" : ` <span class="sub">${m.n} item${m.n > 1 ? "s" : ""}</span>`}</button>`).join("")}</div></div>`;
 }
@@ -1806,6 +1850,8 @@ document.addEventListener("click", async e => {
     if (anchor) setTimeout(() => { const el = document.getElementById(anchor); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }, 80);
     return; }
   const mr = cl0("[data-mrec]"); if (mr) { mailSwitch(mr.dataset.mrec); return; }
+  const pmb = cl0("[data-pmail]"); if (pmb) { if (!allow("email")) return toast(OFF_MSG); openPersonMail(+pmb.dataset.pmail); return; }
+  const pma = cl0("[data-pmall]"); if (pma) { $$("[data-pm]").forEach(c => c.checked = pma.dataset.pmall === "1"); pmCount(); return; }
   const am = cl0("[data-avmode]"); if (am) { avMode = am.dataset.avmode; render(); return; }
   if (cl0("[data-avpick],[data-avmode]") && !allow("change_picture")) return toast(OFF_MSG);
   const ap = cl0("[data-avpick]"); if (ap) { setAvatar("preset:" + ap.dataset.avpick, "Avatar saved"); return; }
@@ -1846,6 +1892,7 @@ document.addEventListener("click", async e => {
       del: () => { $("#pmenu").classList.remove("open"); $("#cf").style.display = "flex"; }, delno: () => { $("#cf").style.display = "none"; },
       delyes: async () => { try { await api.deleteTask(editing.id); closePanel(); await reload(); toast("Deleted"); } catch (err) { toast(errMsg(err)); } },
       pmenu: () => $("#pmenu").classList.toggle("open"),
+      pmwrite: pmWrite, pmback: () => openPersonMail(PM.pid, true),
       mailone: () => openMail([editing]), mailsel: () => openMail(tasks.filter(t => selected.has(t.id))), mailgo: mailGo, mailcopy: mailCopy,
       selnone: () => { selected.clear(); render(); },
       bulkurgent: async () => { const L = tasks.filter(t => selected.has(t.id) && can(t, "priority")), on = !L.every(urgentT); if (!L.length) return toast("You may not change urgency on the selected tasks"); try { await api.updateMany(L.map(t => t.id), { priority: on ? "HIGH" : null }); await reload(); toast(`${L.length} tasks ${on ? "marked urgent" : "no longer urgent"}`); } catch (err) { toast(errMsg(err)); } },
@@ -1919,6 +1966,7 @@ document.addEventListener("input", e => {
   const none = $("#colnone"); if (none) none.hidden = n > 0 || !q;
 });
 document.addEventListener("change", async e => {
+  if (e.target.matches && e.target.matches("[data-pm]")) { pmCount(); return; }
   const t = e.target;
   if (t.dataset.sel) { const id = +t.dataset.sel; t.checked ? selected.add(id) : selected.delete(id); render(); return; }
   if (t.dataset.selall) { const ids = filtered().map(x => x.id); ids.forEach(id => t.checked ? selected.add(id) : selected.delete(id)); render(); return; }
