@@ -1221,20 +1221,57 @@ function mailText(list) {
   const subject = list.length === 1 ? `Task #${list[0].no}: ${list[0].title}` : `${list.length} open tasks${single ? " for " + single.name : ""}${sorted[0] && flag(sorted[0]) === "Overdue" ? " (includes overdue)" : ""}`;
   return { to: single && single.email ? single.email : "", subject, body };
 }
+/* People who hold a checklist item or a subtask on these tasks but are not the task's own person.
+   Each gets a separate email about just their part. */
+function partMails(list) {
+  const ids = new Set(list.map(t => t.id)); list = list.filter(t => !(t.parent_id && ids.has(t.parent_id)));
+  const by = new Map();
+  const slot = (pid, t) => { if (!by.has(pid)) by.set(pid, new Map()); const m = by.get(pid); if (!m.has(t.id)) m.set(t.id, { t, items: [], subs: [] }); return m.get(t.id); };
+  list.slice().sort((a, b) => urgency(a) - urgency(b)).forEach(t => {
+    cl(t).forEach(x => { if (!x.done && x.person_id && x.person_id !== t.person_id) slot(x.person_id, t).items.push(x); });
+    kids(t).forEach(k => { if (k.person_id && k.person_id !== t.person_id && !["Completed", "Dropped"].includes(k.status)) slot(k.person_id, t).subs.push(k); });
+  });
+  return [...by.entries()].map(([pid, m]) => {
+    const p = people.find(x => x.id === pid) || { name: pName(pid) || "Colleague" }, first = (p.name || "").split(" ")[0];
+    const parts = [...m.values()], n = parts.reduce((a, x) => a + x.items.length + x.subs.length, 0);
+    const owners = [...new Set(parts.map(x => pName(x.t.person_id)).filter(Boolean))];
+    const block = ({ t, items, subs }) => `#${t.no} ${t.title}${t.due_date ? ` (due ${dueText(t)})` : ""}`
+      + (subs.length ? `\n   Your subtask${subs.length > 1 ? "s" : ""}:` + subs.sort((a, b) => a.no - b.no).map(x => `\n     - #${x.no} ${x.title} | Due: ${x.due_date ? dueText(x) + (cdText(x) ? " (" + cdText(x) + ")" : "") : "not set"} | ${x.status}${cl(x).filter(y => !y.done).map(y => `\n         [ ] ${y.text}`).join("")}`).join("") : "")
+      + (items.length ? `\n   Your checklist item${items.length > 1 ? "s" : ""}:` + items.map(x => `\n     [ ] ${x.text}`).join("") : "");
+    const body = `Hi${first ? " " + first : ""},\n\nYou have ${n === 1 ? "a part" : "parts"} in the ${parts.length === 1 ? "task" : "tasks"} below${owners.length === 1 ? `, which ${owners[0]} is handling` : ""}. Kindly share an update.\n\n${parts.map(block).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
+    const subject = parts.length === 1 ? `Your part in task #${parts[0].t.no}: ${parts[0].t.title}` : `Your part in ${parts.length} tasks`;
+    return { key: String(pid), name: p.name, n, to: p.email || "", subject, body };
+  });
+}
+let MAILS = null, MCUR = "main";
+function mailRecips() {
+  return MAILS.length < 2 ? "" : `<div class="mrecips"><span class="sub">${MAILS.length - 1 === 1 ? "1 more person has" : `${MAILS.length - 1} more people have`} a part in this. Open each email in turn:</span><div class="row" style="gap:6px">${MAILS.map(m => `<button type="button" class="chipb${m.key === MCUR ? " on" : ""}${m.sent ? " sent" : ""}" data-mrec="${m.key}">${m.sent ? ic("check") + " " : ""}${esc(m.name)}${m.key === "main" ? "" : ` <span class="sub">${m.n} item${m.n > 1 ? "s" : ""}</span>`}</button>`).join("")}</div></div>`;
+}
+function mailFields() {
+  const m = MAILS.find(x => x.key === MCUR);
+  return `${mailRecips()}<div class="fgrid">
+    <label class="f w">To<input id="m-to" type="email" value="${esc(m.to)}" placeholder="name@dynolt.com"></label>${m.key !== "main" && !m.to ? `<p class="sub w" style="margin:-4px 0 0">No email saved for ${esc(m.name)}. Type it here, or add it on the Team page.</p>` : ""}
+    <label class="f w">Subject<input id="m-sub" value="${esc(m.subject)}"></label>
+    <label class="f w">Message (edit freely)<textarea id="m-body" class="mono" rows="15">${esc(m.body)}</textarea></label></div>
+    <p class="sub" style="margin:10px 0 0">"Open in email app" starts a new email in Outlook or your mail app. Nothing is sent until you press Send there. For long lists, use Copy text.</p>`;
+}
+function mailKeep() { const m = MAILS && MAILS.find(x => x.key === MCUR); if (m && $("#m-to")) { m.to = $("#m-to").value; m.subject = $("#m-sub").value; m.body = $("#m-body").value; } }
+function mailSwitch(k) { mailKeep(); MCUR = k; $("#mb").innerHTML = mailFields(); }
 function openMail(list) {
   if (!list.length) return toast("Select at least one task");
   closePanel(); const m = mailText(list);
-  openModal(list.length === 1 ? "Email task" : `Email ${list.length} tasks`, `<div class="fgrid">
-    <label class="f w">To<input id="m-to" type="email" value="${esc(m.to)}" placeholder="name@dynolt.com"></label>
-    <label class="f w">Subject<input id="m-sub" value="${esc(m.subject)}"></label>
-    <label class="f w">Message (edit freely)<textarea id="m-body" class="mono" rows="15">${esc(m.body)}</textarea></label></div>
-    <p class="sub" style="margin:10px 0 0">"Open in email app" starts a new email in Outlook or your mail app. Nothing is sent until you press Send there. For long lists, use Copy text.</p>`,
+  const ids = new Set(list.map(t => t.id)), tops = list.filter(t => !(t.parent_id && ids.has(t.parent_id)));
+  const mainName = m.to ? (people.find(p => p.email === m.to) || {}).name : "";
+  MAILS = [{ key: "main", name: mainName || (tops.length === 1 && pName(tops[0].person_id)) || "Main email", n: 0, ...m }, ...partMails(list)]; MCUR = "main";
+  openModal(list.length === 1 ? "Email task" : `Email ${list.length} tasks`, mailFields(),
     `<button class="btn pri" data-act="mailgo">${ic("mail")} Open in email app</button><button class="btn" data-act="mailcopy">Copy text</button>`);
 }
 function mailGo() {
   const url = `mailto:${encodeURIComponent($("#m-to").value.trim())}?subject=${encodeURIComponent($("#m-sub").value)}&body=${encodeURIComponent($("#m-body").value)}`;
   if (url.length > 1900) toast("Long message: if the email opens cut short, use Copy text instead");
   location.href = url;
+  if (MAILS && MAILS.length > 1) { mailKeep(); const cur = MAILS.find(x => x.key === MCUR); cur.sent = true; const next = MAILS.find(x => !x.sent);
+    setTimeout(() => { if ($("#modal").classList.contains("open")) { if (next) { MCUR = next.key; $("#mb").innerHTML = mailFields(); toast(`Next: ${next.name}'s email is ready`); } else { $("#mb").innerHTML = mailFields(); toast("All emails opened"); } } }, 600); }
 }
 async function mailCopy() {
   const txt = `Subject: ${$("#m-sub").value}\n\n${$("#m-body").value}`;
@@ -1768,6 +1805,7 @@ document.addEventListener("click", async e => {
     if (location.hash.slice(1) !== v) location.hash = v; else render();
     if (anchor) setTimeout(() => { const el = document.getElementById(anchor); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }, 80);
     return; }
+  const mr = cl0("[data-mrec]"); if (mr) { mailSwitch(mr.dataset.mrec); return; }
   const am = cl0("[data-avmode]"); if (am) { avMode = am.dataset.avmode; render(); return; }
   if (cl0("[data-avpick],[data-avmode]") && !allow("change_picture")) return toast(OFF_MSG);
   const ap = cl0("[data-avpick]"); if (ap) { setAvatar("preset:" + ap.dataset.avpick, "Avatar saved"); return; }

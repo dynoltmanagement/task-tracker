@@ -915,6 +915,12 @@ body::before,body::after{opacity:.6!important}
 .sec h3{flex-wrap:wrap;row-gap:2px}.sec h3 .sub{white-space:nowrap}
 .btn{white-space:nowrap}
 .hist>div{overflow-wrap:anywhere}
+/* v44: one email per person with a part in the task */
+.mrecips{display:grid;gap:8px;margin:0 0 14px;padding:10px 12px;border-radius:14px;background:var(--brand-soft,rgba(47,196,160,.12))}
+.chipb{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:rgba(255,255,255,.7);font:inherit;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;white-space:nowrap}
+.chipb.on{background:var(--ink);color:#fff;border-color:var(--ink)}.chipb.on .sub{color:rgba(255,255,255,.75)}
+.chipb.sent:not(.on){color:var(--brand-ink)}.chipb .i{width:14px;height:14px}
+:root[data-mode=dark] .chipb{background:rgba(255,255,255,.08)}:root[data-mode=dark] .chipb.on{background:#fff;color:#111}
 /* v43: keyboard tips only where there is a keyboard */
 @media (hover:none),(pointer:coarse){.kbhint{display:none!important}}
 body.np-create_tasks .kbhint{display:none!important}
