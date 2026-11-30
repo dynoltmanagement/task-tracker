@@ -57,7 +57,7 @@ input,select,textarea{background:var(--surface);border:1px solid var(--line);bor
 textarea{min-height:76px;resize:vertical;line-height:1.5}
 input[type=checkbox],input[type=radio]{width:17px;height:17px;min-height:auto;accent-color:var(--brand);margin:0;flex:none}
 input[type=file]{padding:6px}
-label.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--mute)}
+label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--mute)}
 label.chk{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink2);cursor:pointer}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .grow{flex:1}
@@ -434,7 +434,7 @@ details.sec summary::before{content:"+";display:inline-block;width:16px;font-wei
 .rights{margin-top:10px}.rh{display:flex;align-items:center;gap:10px;margin-bottom:6px}
 .rgrid{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}@media(max-width:600px){.rgrid{grid-template-columns:1fr}}
 .linkb{border:0;background:none;padding:2px 0;color:var(--brand-ink);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}.linkb:hover{text-decoration:underline}
-.hist.chg b{color:var(--ink2);font-weight:600}.hist .rsn{display:block;margin-top:4px;padding:5px 9px;background:var(--soft);border-left:3px solid var(--orange);border-radius:4px;color:var(--ink);font-size:13px}
+.hist.hchg b{color:var(--ink2);font-weight:600}.hist .rsn{display:block;margin-top:4px;padding:5px 9px;background:var(--soft);border-left:3px solid var(--orange);border-radius:4px;color:var(--ink);font-size:13px}
 .clsh{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--mute);white-space:nowrap;cursor:pointer}.clsh input{width:auto;min-height:0}
 .clchip{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:1px 8px;font:inherit;font-size:12px;color:var(--mute);display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 .clchip.on,.clchip:hover{border-color:var(--brand);color:var(--brand-ink)}
@@ -895,6 +895,35 @@ button.kpi{font:inherit;text-align:left;cursor:pointer;color:inherit}
 .colsearch{width:100%;max-width:420px;margin:0 0 12px}
 .colsearch svg{width:17px;height:17px}
 .colr[hidden]{display:none}
+/* v39: legibility. Heavier frosting so the background art reads as soft colour behind cards, never as shapes behind text */
+.card,.kpis,.pcard,.bcol,.filters,.tlist,.cal,.hero,.side,.top,.lcard{
+  -webkit-backdrop-filter:blur(26px) saturate(160%)!important;backdrop-filter:blur(26px) saturate(160%)!important}
+.card,.kpis,.pcard,.bcol,.filters,.tlist,.cal,.hero{background:linear-gradient(140deg,rgba(255,255,255,.52) 0%,rgba(255,255,255,.30) 55%,rgba(255,255,255,.40) 100%)!important}
+:root[data-mode=dark] .card,:root[data-mode=dark] .kpis,:root[data-mode=dark] .pcard,:root[data-mode=dark] .bcol,:root[data-mode=dark] .filters,:root[data-mode=dark] .tlist,:root[data-mode=dark] .cal,:root[data-mode=dark] .hero{
+  background:linear-gradient(140deg,rgba(255,255,255,.08) 0%,rgba(18,22,21,.62) 60%,rgba(255,255,255,.05) 100%)!important}
+@media(max-width:860px){.kpi,.kpi:nth-child(n){-webkit-backdrop-filter:blur(24px) saturate(160%)!important;backdrop-filter:blur(24px) saturate(160%)!important}}
+body::before,body::after{opacity:.6!important}
+:root[data-mode=dark] body::before,:root[data-mode=dark] body::after{opacity:.32!important}
+/* page headings sit clear of the art */
+.phead h1,#ptitle,#psub{position:relative;z-index:1}
+#psub{max-width:60ch}
+/* v38: task panel tidy-up */
+#pfoot{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#pfoot>.btn{white-space:nowrap;flex:0 0 auto}
+#pfoot .grow{flex:1 1 0;min-width:0}
+@media(max-width:520px){#pfoot>.btn:not(.icon){padding:0 14px;font-size:13.5px}#pfoot>.btn.pri{min-width:84px}}
+.sec h3{flex-wrap:wrap;row-gap:2px}.sec h3 .sub{white-space:nowrap}
+.btn{white-space:nowrap}
+.hist>div{overflow-wrap:anywhere}
+/* v38: admin-controlled features, profile picture modes */
+div.f>.teamchk{font-size:14px;font-weight:500;color:var(--ink2)}
+.ellip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row.nowrap{flex-wrap:nowrap}.row.nowrap input{flex:1;min-width:0}
+.avseg{margin:2px 0 12px}.avbody{min-height:44px}
+body.np-import_export [data-act=backup],body.np-import_export [data-act=restore],body.np-import_export [data-act=export],body.np-import_export [data-act=import],body.np-import_export [data-act=exportsel],body.np-import_export [data-act=exportrep],body.np-import_export #data,body.np-import_export [data-goto="settings#data"],
+body.np-forward [data-act=forward],body.np-forward [data-act=bulkfwd],
+body.np-email [data-act=mailone],body.np-email [data-act=mailsel],
+body.np-attachments #fx-files,body.np-attachments label:has(> #fx-files){display:none!important}
 </style>
 </head>
 <body>

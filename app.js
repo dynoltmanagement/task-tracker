@@ -140,6 +140,11 @@ function makeApi() {
     async updateAvatar(id, avatar) { ok(await sb.from("profiles").update({ avatar }).eq("id", id)); },
     async addPerson(row) { return ok(await sb.from("people").insert(row).select().single()); },
     async updatePerson(id, patch) { ok(await sb.from("people").update(patch).eq("id", id)); },
+    async siteSettings() { const r = await sb.from("app_settings").select("*").eq("id", 1).maybeSingle(); return r.error ? null : r.data; },
+    async signupRules() { const r = await sb.rpc("signup_rules"); return r.error ? null : r.data; },
+    async emailRequest() { const r = await sb.from("email_change_requests").select("*").eq("user_id", (await sb.auth.getSession()).data.session.user.id).order("created_at", { ascending: false }).limit(1); return r.error ? null : (r.data || [])[0] || null; },
+    async requestEmailChange(new_email) { ok(await sb.rpc("request_email_change", { new_email })); },
+    async cancelEmailChange() { ok(await sb.rpc("cancel_email_change")); },
     async suggestions() { const r = await sb.rpc("account_suggestions"); return r.error ? [] : r.data || []; },
     async deletePerson(id) { ok(await sb.from("people").delete().eq("id", id)); },
     async addCategory(name) { ok(await sb.from("categories").insert({ name })); },
@@ -159,6 +164,21 @@ function makeApi() {
 const api = window.TT_MOCK_API || makeApi();
 
 /* =========================================================== state */
+let site = null, emailReq = null, rules = null, avMode = null;
+/* Admin-controlled access. A key set to false in the person's perms switches that page or feature off.
+   Site-wide switches (app_settings) can also turn off password and email changes for everyone. */
+const PAGE_PERM = { calendar: 1, reports: 1, team: 1, templates: 1 };
+function allow(k) {
+  if (!me) return true;
+  if (me.perms && me.perms[k] === false) return false;
+  if (k === "change_password" && site && site.allow_password_change === false) return false;
+  if (k === "change_email" && site && site.allow_email_change === false) return false;
+  return true;
+}
+const OFF_MSG = "Your admin has switched this off for your account";
+const ACT_PERM = { backup: "import_export", restore: "import_export", export: "import_export", import: "import_export", exportsel: "import_export", exportrep: "import_export", xlgo: "import_export", impgo: "import_export", rstgo: "import_export",
+  forward: "forward", bulkfwd: "forward", bfgo: "forward", mailone: "email", mailsel: "email", mailgo: "email", mailcopy: "email", savepw: "change_password", delacct: "delete_account", delacctgo: "delete_account", emreq: "change_email" };
+function paintPerms() { ["import_export", "forward", "email", "attachments"].forEach(k => document.body.classList.toggle("np-" + k, !allow(k))); }
 let sugg = [], teamSel = "", newTeamOpen = false, me = null, tasks = [], people = [], cats = [], profiles = [], templates = [], activity = [], notesBy = new Map(), fwd = new Map();
 const openUpd = new Set(), openCl = new Set();
 let scope = "mine", editing = null, loading = false, signup = false, lmode = LINK_RECOVERY ? "recover" : LINK_ERROR ? "forgot" : "", calMonth = null, repDays = 90;
@@ -295,14 +315,16 @@ const undoTo = t => () => api.updateTask(t.id, { status: t.status, validated: !!
 
 /* =========================================================== shell */
 const VIEWS = { profile: ["My profile", "team"], today: ["Today", "home"], tasks: ["Tasks", "tasks"], calendar: ["Calendar", "cal"], reports: ["Reports", "chart"], team: ["Team", "team"], templates: ["Templates", "tpl"], settings: ["Settings", "gear"], accounts: ["Accounts", "invite"], more: ["More", "more"] };
-function view() { const v = (location.hash || "#today").slice(1); if (v === "accounts" && !me?.is_admin) return "today"; return VIEWS[v] ? v : "today"; }
+function view() { const v = (location.hash || "#today").slice(1); if (v === "accounts") return "today"; if (PAGE_PERM[v] && !allow(v)) return "today"; return VIEWS[v] ? v : "today"; }
 function attention() { const T = tasks.filter(mine); return T.filter(dropReq).length + T.filter(t => flag(t) === "Overdue").length + T.filter(dueToday).length + T.filter(awaiting).length; }
 function renderShell() {
   const v = view(), T = tasks.filter(mine);
-  const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["calendar"], ["reports"], ["team", team().length], ["templates", templates.length || ""], ["settings"]];
-  if (me.is_admin) nav.push(["accounts"]);
-  $("#nav").innerHTML = nav.map(([k, c], i) => `${i === 4 ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("");
-  $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
+  const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["calendar"], ["reports"], ["team", team().length], ["templates", templates.length || ""], ["settings"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
+  const mi = nav.findIndex(([k]) => ["team", "templates", "settings"].includes(k));
+  $("#nav").innerHTML = nav.map(([k, c], i) => `${i === mi ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("")
+    + (me.is_admin ? `<a href="admin.html" title="Admin console">${ic("invite")}<span class="nl">Admin console</span></a>` : "");
+  paintPerms();
+  $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
   const nm = me.full_name || me.email;
   $("#meav").innerHTML = meAv(); const mav = $("#mav"); if (mav) mav.innerHTML = meAv("sm");
   $("#menm").textContent = nm; $("#meem").textContent = me.email; $("#meem").title = me.email;
@@ -347,6 +369,9 @@ function showLogin() {
   $("#lbtn").textContent = rc ? "Save new password" : fg ? "Send reset link" : su ? "Create account" : "Sign in";
   $("#lswitch").textContent = lmode ? "Back to sign in" : su ? "I already have an account" : "New here? Create an account";
   $("#lforgot").hidden = !!lmode || su;
+  $("#lswitch").hidden = !lmode && !su && rules && rules.allow_signup === false;
+  $("#lemail").placeholder = `name@${(rules && rules.domain) || "dynolt.com"}`;
+  if (!rules && api && api.signupRules && !showLogin.asked) { showLogin.asked = 1; api.signupRules().then(r => { rules = r; if (r && $("#app").hidden) showLogin(); }).catch(() => {}); }
   $("#lpass").autocomplete = rc || su ? "new-password" : "current-password";
   paintMode();
 }
@@ -694,19 +719,28 @@ function viewTemplates() {
 /* =========================================================== Settings, invites, more */
 function viewProfile() {
   const a = me.avatar || "", cur = a.startsWith("preset:") ? +a.slice(7) : -1;
+  const mode = avMode || (a.startsWith("preset:") ? "avatar" : a.startsWith("data:") ? "photo" : "initials");
+  const R = emailReq && emailReq.status === "pending" ? emailReq : null, last = emailReq && !R && emailReq.decided_at && Date.now() - new Date(emailReq.decided_at) < 14 * 864e5 ? emailReq : null;
+  const emailCard = allow("change_email") ? `<div class="card"><h2>Change my email</h2>
+    ${R ? `<p class="sub" style="margin-top:-4px">Waiting for admin approval: <b>${esc(R.new_email)}</b>. Keep signing in with ${esc(me.email)} until it is approved.</p><button class="btn" data-act="emcancel">Cancel request</button>`
+      : `<p class="sub" style="margin-top:-4px">An admin approves every change. Until then you keep signing in with your current email.</p>
+    ${last ? `<p class="sub">${last.status === "approved" ? `Your last request was approved.` : last.status === "rejected" ? `Your request for ${esc(last.new_email)} was rejected${last.note ? `: ${esc(last.note)}` : ""}.` : ""}</p>` : ""}
+    <div class="row nowrap"><input type="email" id="a-newemail" placeholder="name@${esc((site && site.allowed_domain) || "dynolt.com")}" aria-label="New email"><button class="btn pri" data-act="emreq">Request change</button></div>`}</div>` : "";
   return `<div class="grid2"><div class="stack">
-  <div class="card profhead"><div class="row" style="gap:18px;flex-wrap:nowrap">${meAv("xl")}<div class="grow"><h2 style="margin:0 0 2px">${esc(me.full_name || me.email)}</h2><div class="sub">${esc(me.email)}</div></div></div>
+  <div class="card profhead"><div class="row" style="gap:18px;flex-wrap:nowrap">${meAv("xl")}<div class="grow" style="min-width:0"><h2 style="margin:0 0 2px">${esc(me.full_name || me.email)}</h2><div class="sub ellip">${esc(me.email)}</div></div></div>
     <h3 class="ph3">Profile picture</h3>
-    <div class="row" style="gap:8px"><label class="btn pri">${ic("up")} Upload a photo<input type="file" id="a-photo" accept="image/*" hidden></label>${a ? `<button class="btn" data-act="avclear">Use my initials</button>` : ""}</div>
-    <p class="sub" style="margin:12px 0 8px">Or pick an avatar</p>
-    <div class="avgrid">${PRESETS.map((_, i) => `<button class="avpick${cur === i ? " on" : ""}" data-avpick="${i}" aria-label="Avatar ${i + 1}" aria-pressed="${cur === i}">${presetSvg(i)}</button>`).join("")}</div></div>
+    <div class="seg avseg" role="tablist">${[["initials", "Initials"], ["photo", "Photo"], ["avatar", "Avatar"]].map(([k, l]) => `<button class="${mode === k ? "on" : ""}" data-avmode="${k}" role="tab" aria-selected="${mode === k}">${l}</button>`).join("")}</div>
+    <div class="avbody">${mode === "photo" ? `<label class="btn pri">${ic("up")} ${a.startsWith("data:") ? "Change photo" : "Upload a photo"}<input type="file" id="a-photo" accept="image/*" hidden></label><p class="sub" style="margin:8px 0 0">JPG or PNG. It is cropped to a circle.</p>`
+      : mode === "avatar" ? `<div class="avgrid">${PRESETS.map((_, i) => `<button class="avpick${cur === i ? " on" : ""}" data-avpick="${i}" aria-label="Avatar ${i + 1}" aria-pressed="${cur === i}">${presetSvg(i)}</button>`).join("")}</div>`
+      : `${a ? `<button class="btn pri" data-act="avclear">Use my initials</button>` : `<p class="sub" style="margin:0">Showing your initials.</p>`}`}</div></div>
   <div class="card"><h2>Your account</h2><div class="fgrid"><label class="f w">Your name<input id="a-name" value="${esc(me.full_name)}"></label><label class="f w">Email<input value="${esc(me.email)}" disabled></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button><span class="grow"></span><button class="btn danger" data-act="signout">${ic("out")} Sign out</button></div></div>
-  <div class="card"><h2>Change password</h2><div class="fgrid"><label class="f w">Current password<input type="password" id="a-p0" autocomplete="current-password"></label><label class="f">New password<input type="password" id="a-p1" autocomplete="new-password"></label><label class="f">Repeat it<input type="password" id="a-p2" autocomplete="new-password"></label></div>
-    <div class="row" style="margin-top:12px;justify-content:space-between"><button class="btn pri" data-act="savepw">Change password</button><span class="sub" style="font-size:12.5px">Forgot it? Sign out and use "Forgot password?"</span></div></div>
+  ${emailCard}
+  ${allow("change_password") ? `<div class="card"><h2>Change password</h2><div class="fgrid"><label class="f w">Current password<input type="password" id="a-p0" autocomplete="current-password"></label><label class="f">New password<input type="password" id="a-p1" autocomplete="new-password"></label><label class="f">Repeat it<input type="password" id="a-p2" autocomplete="new-password"></label></div>
+    <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savepw">Change password</button><span class="sub" style="font-size:12.5px">Forgot it? Sign out and use "Forgot password?"</span></div></div>` : `<div class="card"><h2>Password</h2><p class="sub" style="margin:-4px 0 0">To change your password, ask your admin.</p></div>`}
   </div><div class="stack">
-  <div class="card danger-zone"><h2>Delete my account</h2><p class="sub" style="margin:-4px 0 10px">Removes your login and your whole tracker for good: tasks, team list, categories, templates and their history. Download a backup first if you may need any of it.</p>
-    <button class="btn danger" data-act="delacct">${ic("x")} Delete my account</button></div>
+  ${allow("delete_account") ? `<div class="card danger-zone"><h2>Delete my account</h2><p class="sub" style="margin:-4px 0 10px">Removes your login and your whole tracker for good: tasks, team list, categories, templates and their history. Download a backup first if you may need any of it.</p>
+    <button class="btn danger" data-act="delacct">${ic("x")} Delete my account</button></div>` : ""}
   </div></div>`;
 }
 function viewSettings() {
@@ -730,9 +764,9 @@ function viewAccounts() {
     <p class="tiny" style="margin-top:10px">To remove an account or reset a password, use the Supabase dashboard (Authentication, Users).</p></div>`;
 }
 function viewMore() {
-  const items = [["profile", "My profile", "Photo, account, password"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]];
-  if (me.is_admin) items.push(["accounts", "Accounts", "Who has signed up"]);
-  return `<div class="tlist">${items.map(([k, l, s]) => `<a href="#${k}" class="trow" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--ink)">${ic(VIEWS[k][1])}<span><b>${l}</b><br><span class="sub">${s}</span></span></a>`).join("")}</div>`;
+  const items = [["profile", "My profile", "Photo, account, password"], ["calendar", "Calendar", "Due dates by day"], ["reports", "Reports", "How the team is delivering"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
+  if (me.is_admin) items.push(["admin.html", "Admin console", "Accounts, permissions, sign-up, email requests"]);
+  return `<div class="tlist">${items.map(([k, l, s]) => `<a href="${k.endsWith(".html") ? k : "#" + k}" class="trow" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--ink)">${ic(k.endsWith(".html") ? "invite" : VIEWS[k][1])}<span><b>${l}</b><br><span class="sub">${s}</span></span></a>`).join("")}</div>`;
 }
 
 /* =========================================================== task panel */
@@ -806,13 +840,13 @@ function drawPanel(preset) {
     h += `<div class="sec"><h3>${ic("tasks")} Subtasks <span class="sub">${K.length ? `${K.filter(k => k.status === "Completed").length} of ${K.length} done` : ""}</span></h3>
       ${K.length ? `<div class="subs">${K.sort((x, y) => x.no - y.no).map(k => `<a href="#tasks" data-open="${k.id}" class="subt"><span class="no">#${k.no}</span><span class="grow">${esc(k.title)}</span>${k.person_id ? av(pName(k.person_id), 1) : ""}${countdown(k)}</a>`).join("")}</div>` : ""}
       ${f ? `<div class="note" style="margin-top:8px">Forwarded into other people's trackers: <b>${f.done} of ${f.total} done</b>${f.overdue ? `, ${f.overdue} overdue` : ""}. You see progress only, not their tasks.</div>` : ""}
-      <button type="button" class="btn" style="margin-top:8px" data-act="addsub">${ic("plus")} Add subtask</button> <button type="button" class="btn ghost" data-act="splitsub">Split into several</button></div>`;
+      <div class="row" style="gap:8px;margin-top:8px"><button type="button" class="btn" data-act="addsub">${ic("plus")} Add subtask</button><button type="button" class="btn" data-act="splitsub">Split into several</button></div></div>`;
   }
-  if (own && !isNew) h += `<div class="sec"><h3>${ic("clip")} Attachments <span class="sub">optional · up to 10 MB each</span></h3><div class="files" id="files"><span class="sub">Loading...</span></div><label class="btn" style="margin-top:4px">${ic("up")} Add files<input type="file" id="e-files" multiple hidden></label></div>`;
+  if (own && !isNew && allow("attachments")) h += `<div class="sec"><h3>${ic("clip")} Attachments <span class="sub">optional · up to 10 MB each</span></h3><div class="files" id="files"><span class="sub">Loading...</span></div><label class="btn" style="margin-top:4px">${ic("up")} Add files<input type="file" id="e-files" multiple hidden></label></div>`;
   if (own && t0.status === "Completed") h += `<label class="valbox"><input type="checkbox" id="e-validated"${t0.validated ? " checked" : ""}> <span><b>Validated</b>: I have checked this is really done${t0.validated_on ? ` (${esc(fmt(t0.validated_on))})` : ""}</span></label>`;
   if (!isNew) { const N = notesBy.get(t0.id) || []; h += `<div class="sec"><h3>Updates <span class="sub">${N.length ? pl(N.length, "update") + ", newest first" : ""}</span></h3>${N.length ? `<div class="hist updall">${N.map((n, i) => `<div${i === 0 ? ' class="latest"' : ""}><span>${esc(fmtTime(n.created_at))}${n.author_name ? " · " + esc(n.author_name) : ""}${i === 0 ? " · latest" : ""}</span>${esc(n.body)}</div>`).join("")}</div>` : t0.latest_update ? `<div style="font-size:13.5px">${esc(t0.latest_update)}</div>` : `<span class="sub">No updates yet.</span>`}</div>`; }
   if (cn("notes")) h += `<div class="sec"><label class="f">${preset && preset.status === "Dropped" ? "Reason for dropping" : "New update"}<textarea id="e-new" placeholder="What did they report? What did you check? Next step?"></textarea></label></div>`;
-  if (!isNew) h += `<div class="sec"><h3>${ic("list")} Change history <span class="sub">who changed what</span></h3><div class="hist chg" id="hist"><span class="sub">Loading...</span></div></div>`;
+  if (!isNew) h += `<div class="sec"><h3>${ic("list")} Change history <span class="sub">who changed what</span></h3><div class="hist hchg" id="hist"><span class="sub">Loading...</span></div></div>`;
   $("#pb").innerHTML = h;
   $("#pfoot").innerHTML = `${upd ? `<button class="btn pri" data-act="save">${isNew ? (t.parent_id ? "Create subtask" : "Create task") : "Save"}</button>` : `<button class="btn" data-act="close">Close</button>`}${!isNew && own && awaiting(t0) ? `<button class="btn brand" data-act="validate">${ic("check")} Validate &amp; close</button>` : ""}${!isNew && cn("status") && isOpen(t0) && t.status !== "Completed" ? `<button class="btn" data-act="done">Mark completed</button>` : ""}${!isNew && !own && isOpen(t0) ? `<button class="btn" data-act="forward">${ic("up")} Forward</button>` : ""}${!isNew && isAssignee(t0) && can(t0, "status") && isOpen(t0) && !t0.drop_requested ? `<button class="btn ghost" data-act="dropask">Request to drop</button>` : ""}<span class="grow"></span>${!isNew ? `<div class="menu" id="pmenu"><button class="btn icon" data-act="pmenu" aria-label="More actions">${ic("more")}</button><div class="dd"><button data-act="mailone">${ic("mail")} Email this task</button>${own ? `<button data-act="savetplfrom">${ic("tpl")} Save as template</button><button data-act="dup">${ic("plus")} Duplicate</button><button data-act="del" class="danger">${ic("x")} Delete for good</button>` : `<button data-act="forward">${ic("up")} Forward or split</button>`}</div></div>` : ""}
   <div class="confirm" id="cf">Delete task #${t0.no} for good? Use Dropped to keep the record. <button class="btn danger sm" data-act="delyes">Delete</button><button class="btn sm" data-act="delno">Keep</button></div>`;
@@ -1576,6 +1610,8 @@ async function impGo() {
   } catch (e) { toast(`Stopped after ${n}: ${errMsg(e)}`); await reload(); } finally { btn.disabled = false; btn.textContent = "Import"; }
 }
 
+/* Server-side refusals carry a code before the colon; show the readable part. */
+function friendly(err) { const m = (err && err.message) || String(err); const k = m.match(/^TT_[A-Z_]+:\s*(.*)$/s); return k ? k[1] : errMsg(err); }
 /* =========================================================== load */
 async function reload() {
   if (!me || loading) return; loading = true;
@@ -1584,7 +1620,8 @@ async function reload() {
     fwd = new Map((FW || []).map(r => [r.parent_id, r])); sugg = SG || [];
     notesBy = new Map(); for (const n of N || []) { if (!notesBy.has(n.task_id)) notesBy.set(n.task_id, []); notesBy.get(n.task_id).push(n); }
     tasks = d.tasks; people = d.people; cats = d.categories; profiles = d.profiles; templates = d.templates || []; activity = A || [];
-    const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, avatar: p.avatar || null, has_weekly: "weekly_email" in p };
+    const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, avatar: p.avatar || null, perms: p.perms || {}, has_weekly: "weekly_email" in p };
+    if (api.siteSettings) [site, emailReq] = await Promise.all([api.siteSettings().catch(() => null), api.emailRequest ? api.emailRequest().catch(() => null) : null]);
     const ids = new Set(tasks.map(t => t.id)); [...selected].forEach(id => { if (!ids.has(id)) selected.delete(id); });
     if (!sharedTasks().length) scope = "mine";
     else if (!reload.scoped && !tasks.some(mine)) scope = "shared";
@@ -1619,12 +1656,12 @@ $("#lform").addEventListener("submit", async e => {
       lmode = ""; $("#lpass").value = $("#lpass2").value = ""; await start(); toast("Password changed. You are signed in.");
       return;
     }
-    if (signup) { if (pw.length < 8) throw new Error("Use a password of at least 8 characters."); const live = await api.signUp($("#lname").value.trim(), email, pw); if (!live) { $("#lerr").textContent = "Account created, but it needs confirming before you can sign in. Ask the person who runs this site."; return; } }
+    if (signup) { const dom = (rules && rules.domain) || "dynolt.com"; if (rules && rules.allow_signup === false) throw new Error("New accounts are created by the admin. Ask your admin for an account."); if (!email.endsWith("@" + dom)) throw new Error(`Use your @${dom} email address to create an account.`); if (pw.length < 8) throw new Error("Use a password of at least 8 characters."); const live = await api.signUp($("#lname").value.trim(), email, pw); if (!live) { $("#lerr").textContent = "Account created, but it needs confirming before you can sign in. Ask the person who runs this site."; return; } }
     else await api.signIn(email, pw);
     signup = false; await start();
   } catch (err) {
     const m = err.message || "";
-    $("#lerr").textContent = /invalid login/i.test(m) ? "Wrong email or password." : /not authori[sz]ed/i.test(m) ? "This site cannot send reset emails to this address yet. Ask the person who runs it." : /rate limit|too many|security purposes/i.test(m) ? "Too many attempts. Wait a minute and try again." : /different from the old|same password/i.test(m) ? "Choose a password different from your current one." : /session|jwt|expired/i.test(m) && lmode === "recover" ? "This reset link has expired. Go back to sign in and request a new one." : /signups? not allowed|disabled/i.test(m) ? "New accounts are switched off on this site. Ask the person who runs it." : /already registered/i.test(m) ? "An account with this email already exists. Sign in instead." : errMsg(err);
+    $("#lerr").textContent = /invalid login/i.test(m) ? "Wrong email or password." : /not authori[sz]ed/i.test(m) ? "This site cannot send reset emails to this address yet. Ask the person who runs it." : /rate limit|too many|security purposes/i.test(m) ? "Too many attempts. Wait a minute and try again." : /different from the old|same password/i.test(m) ? "Choose a password different from your current one." : /session|jwt|expired/i.test(m) && lmode === "recover" ? "This reset link has expired. Go back to sign in and request a new one." : /TT_DOMAIN/.test(m) ? `Use your @${(rules && rules.domain) || "dynolt.com"} email address to create an account.` : /TT_CLOSED|signups? not allowed|disabled/i.test(m) ? "New accounts are created by the admin. Ask your admin for an account." : /database error saving new user/i.test(m) ? `Only @${(rules && rules.domain) || "dynolt.com"} email addresses can create an account, and only while sign-up is open.` : /banned|user is banned/i.test(m) ? "This account is disabled. Ask your admin." : /already registered/i.test(m) ? "An account with this email already exists. Sign in instead." : errMsg(err);
   } finally { b.disabled = false; b.textContent = label; }
 });
 $("#lswitch").addEventListener("click", async () => {
@@ -1659,6 +1696,7 @@ document.addEventListener("click", async e => {
     if (location.hash.slice(1) !== v) location.hash = v; else render();
     if (anchor) setTimeout(() => { const el = document.getElementById(anchor); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }, 80);
     return; }
+  const am = cl0("[data-avmode]"); if (am) { avMode = am.dataset.avmode; render(); return; }
   const ap = cl0("[data-avpick]"); if (ap) { setAvatar("preset:" + ap.dataset.avpick, "Avatar saved"); return; }
   const ep = cl0("[data-editp]"); if (ep) { fillPersonForm(people.find(p => String(p.id) === ep.dataset.editp)); return; }
   const ts = cl0("[data-teamsel]"); if (ts) { teamSel = ts.dataset.teamsel; render(); return; }
@@ -1681,6 +1719,7 @@ document.addEventListener("click", async e => {
   const a = cl0("[data-act]");
   if (a) {
     const act = a.dataset.act;
+    if (ACT_PERM[act] && !allow(ACT_PERM[act])) { toast(OFF_MSG); return; }
     const acts = {
       bell: () => toggleBell(a), sidemini: () => setMini(!$(".shell").classList.contains("mini")), new: () => openTask(null), kpi: () => { F = { ...blankF(), ...viewToday.k[+a.dataset.i][3] }; location.hash = "tasks"; render(); },
       ftog: () => { showF = !showF; render(); }, clear: () => { F = { ...blankF(), view: F.view }; sort = { k: "urgency", d: 1 }; showF = false; render(); },
@@ -1719,7 +1758,11 @@ document.addEventListener("click", async e => {
       dupmerge: async () => { const { e, items } = DUP; try { const n = await applyMerge(e, items); closeModal(); DUP = null; closePanel(); await reload(); toast(n ? `#${e.no} updated with the new details` : `Nothing changed on #${e.no}`); } catch (err) { toast(errMsg(err)); } },
       savetplfrom: async () => { syncDraft(); const name = (draft.title || "Template").slice(0, 60); try { await api.addTemplate({ name: name + (templates.some(t => t.name === name) ? " " + Date.now() % 1000 : ""), title: draft.title, category: draft.category || null, priority: draft.priority || null, recurrence: draft.recurrence || null, checklist: draft.checklist.map(x => ({ text: x.text, done: false })) }); await reload(); toast("Saved as template"); } catch (err) { toast(errMsg(err)); } },
       dup: () => { syncDraft(); const d = { ...draft }; openTask(null, { title: d.title + " (copy)", category: d.category, priority: d.priority, person_id: d.person_id, due_date: d.due_date, due_time: d.due_time, recurrence: d.recurrence, checklist: d.checklist }); },
-      savep: savePerson, avclear: () => setAvatar(null, "Showing your initials"), install: () => installApp(),
+      savep: savePerson, avclear: () => { avMode = "initials"; setAvatar(null, "Showing your initials"); },
+      emreq: async () => { const v = ($("#a-newemail").value || "").trim().toLowerCase(), d = (site && site.allowed_domain) || "dynolt.com";
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return toast("Enter a valid email address"); if (!v.endsWith("@" + d)) return toast(`Use an @${d} email address`); if (v === me.email.toLowerCase()) return toast("That is already your email");
+        try { await api.requestEmailChange(v); emailReq = await api.emailRequest(); render(); toast("Request sent. You will sign in with the new email once an admin approves it."); } catch (err) { toast(friendly(err)); } },
+      emcancel: async () => { try { await api.cancelEmailChange(); emailReq = await api.emailRequest(); render(); toast("Request cancelled"); } catch (err) { toast(errMsg(err)); } }, install: () => installApp(),
       ntopen: () => { newTeamOpen = true; render(); setTimeout(() => $("#nt-name") && $("#nt-name").focus(), 0); }, ntcancel: () => { newTeamOpen = false; render(); },
       ntsave: () => { const n = ($("#nt-name").value || "").trim().replace(/\s+/g, " "); if (!n) return toast("Type a team name"); if (allTeams().some(x => x.toLowerCase() === n.toLowerCase())) return toast("That team already exists"); setExtraTeams([...extraTeams(), n]); newTeamOpen = false; teamSel = n; render(); toast(`Team ${n} created. Add people to it.`); },
       ntdel: () => { $("#ntcf").style.display = "flex"; }, ntdelno: () => { $("#ntcf").style.display = "none"; },
@@ -1793,6 +1836,7 @@ document.addEventListener("change", async e => {
   if (t.id === "a-photo") { const f = t.files[0]; t.value = ""; if (!f) return; if (!/^image\//.test(f.type)) return toast("Choose a picture file (JPG or PNG)"); if (f.size > 15 * 1048576) return toast("That picture is over 15 MB. Choose a smaller one.");
     try { toast("Saving your photo..."); await setAvatar(await photoToDataUrl(f), "Profile picture saved"); } catch (err) { toast(err.message || "Could not read that picture"); } return; }
   if (t.id === "fx-files") { const add = [...t.files]; const big = add.find(f => f.size > 10485760); if (big) { t.value = ""; return toast(`${big.name} is over 10 MB`); } fxSync(); FX.files.push(...add); t.value = ""; if (SPL) { syncSplit(); drawSplit(); } else redrawFx(); return; }
+  if ((t.id === "e-files" || t.id === "fx-files") && !allow("attachments")) { t.value = ""; return toast(OFF_MSG); }
   if (t.id === "e-files") { const files = [...t.files]; if (!files.length) return; const big = files.find(f => f.size > 10485760); if (big) return toast(`${big.name} is over 10 MB`); toast(`Uploading ${pl(files.length, "file")}...`); try { for (const f of files) await api.upload(editing.owner_id, editing.id, f); await loadFiles(editing); toast("Uploaded"); } catch (err) { toast(errMsg(err)); } return; }
   if (t.id === "imp-file" && t.files[0]) return impFile(t.files[0]);
   if (t.id === "rst-file" && t.files[0]) return rstFile(t.files[0]);
