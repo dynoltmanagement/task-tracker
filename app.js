@@ -610,7 +610,7 @@ function viewTasks() {
     const names = Object.keys(G).sort((a, b) => order ? order.indexOf(a) - order.indexOf(b) : a.localeCompare(b));
     body = names.map(n => `<div class="ghead">${F.group === "person" ? av(n, 1) : ""}${esc(n)} <span class="sub">${G[n].length}</span></div>` + G[n].map(taskRow).join("")).join("");
   }
-  return h + `<div class="tlist">${head}${body}</div><p class="tiny" style="margin-top:8px">${R.length} shown · ${sort.k === "urgency" ? "most urgent first" : "sorted by column, click Clear filters to reset"} · press N for a new task</p>`;
+  return h + `<div class="tlist">${head}${body}</div><p class="tiny" style="margin-top:8px">${R.length} shown · ${sort.k === "urgency" ? "most urgent first" : "sorted by column; Clear filters resets it"}<span class="kbhint"> · press N for a new task</span></p>`;
 }
 
 /* =========================================================== Board */
@@ -798,7 +798,7 @@ function viewSettings() {
     <li>Only you can drop a task, and dropping needs a reason. Nothing disappears silently; closed work stays under the Closed tab.</li>
     <li>Repeating tasks create the next one when completed.</li>
     <li>"Blocked by" links a task to another that must finish first.</li>
-    <li>Press <b>/</b> to search and <b>N</b> for a new task.</li></ol></div></div></div>`;
+    <li class="kbhint">Press <b>/</b> to search and <b>N</b> for a new task.</li></ol></div></div></div>`;
 }
 function viewAccounts() {
   return `<div class="card"><h2>Accounts on this site <span class="sub">${profiles.length}</span></h2><p class="sub" style="margin-top:-4px">Only you see this page, because you are the site admin. Other users never see it. Anyone with the link can create an account; each account is a separate private tracker, and you see who has joined, never their tasks.</p>

@@ -915,6 +915,9 @@ body::before,body::after{opacity:.6!important}
 .sec h3{flex-wrap:wrap;row-gap:2px}.sec h3 .sub{white-space:nowrap}
 .btn{white-space:nowrap}
 .hist>div{overflow-wrap:anywhere}
+/* v43: keyboard tips only where there is a keyboard */
+@media (hover:none),(pointer:coarse){.kbhint{display:none!important}}
+body.np-create_tasks .kbhint{display:none!important}
 /* v42: everything the admin can switch off per person */
 body.np-create_tasks #add,body.np-create_tasks #fab,body.np-create_tasks [data-act=new],body.np-create_tasks [data-act=dup],
 body.np-delete_tasks [data-act=del],body.np-delete_tasks [data-act=bulkdel],
