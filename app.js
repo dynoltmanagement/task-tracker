@@ -1194,20 +1194,30 @@ function closeModal() { $("#modal").classList.remove("open"); $("#mb").innerHTML
 
 /* ---------- email ---------- */
 function mailText(list) {
+  /* A subtask mailed together with its parent appears under the parent, not twice. */
+  const ids = new Set(list.map(t => t.id));
+  list = list.filter(t => !(t.parent_id && ids.has(t.parent_id)));
   const ps = [...new Set(list.map(t => t.person_id).filter(Boolean))];
   const single = ps.length === 1 && list.every(t => t.person_id === ps[0]) ? people.find(p => p.id === ps[0]) : null;
   const first = single ? single.name.split(" ")[0] : "";
-  const sorted = list.slice().sort((a, b) => urgency(a) - urgency(b));
   const line = (t, i) => {
     const bits = [`Due: ${t.due_date ? dueText(t) + (cdText(t) ? " (" + cdText(t) + ")" : "") : "not set"}`, `Status: ${t.status}`];
     if (urgentT(t)) bits.push("URGENT");
     let out = `${i + 1}. #${t.no} ${t.title}\n   ${bits.join(" | ")}`;
-    const c = cl(t); if (c.length) out += `\n   Checklist: ${c.filter(x => x.done).length}/${c.length} done; open: ${c.filter(x => !x.done).map(x => x.text + (itemWho(x) ? " (" + itemWho(x) + ")" : "")).join("; ") || "none"}`;
+    const c = cl(t);
+    if (c.length) out += `\n   Checklist (${c.filter(x => x.done).length} of ${c.length} done):` + c.map(x => `\n     [${x.done ? "x" : " "}] ${x.text}${itemWho(x) ? " (" + itemWho(x) + ")" : ""}`).join("");
+    const k = kids(t).filter(x => x.status !== "Dropped");
+    if (k.length) out += `\n   Subtasks (${k.filter(x => x.status === "Completed").length} of ${k.length} done):` + k.sort((a, b) => a.no - b.no).map(x => {
+      const who = x.person_id && x.person_id !== t.person_id ? pName(x.person_id) : "";
+      const xc = cl(x), xo = xc.filter(y => !y.done);
+      return `\n     - #${x.no} ${x.title} | Due: ${x.due_date ? dueText(x) : "not set"} | ${x.status}${who ? " | " + who : ""}${xo.length ? xo.map(y => `\n         [ ] ${y.text}`).join("") : ""}`;
+    }).join("");
     if (t.waiting_on) out += `\n   Waiting on: ${t.waiting_on}`;
     if (t.latest_update) out += `\n   Latest update: ${t.latest_update}`;
     return out;
   };
-  const body = `Hi${first ? " " + first : ""},\n\n${list.length === 1 ? "Please find the task below." : `Please find the ${list.length} tasks below, most urgent first.`} Kindly share an update on each.\n\n${sorted.map(line).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
+  const sorted = list.slice().sort((a, b) => urgency(a) - urgency(b));
+  const body = `Hi${first ? " " + first : ""},\n\n${list.length === 1 ? "Please find the task below." : `Please find the ${list.length} tasks below, most urgent first.`} ${list.length === 1 ? "Kindly share an update." : "Kindly share an update on each."}\n\n${sorted.map(line).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
   const subject = list.length === 1 ? `Task #${list[0].no}: ${list[0].title}` : `${list.length} open tasks${single ? " for " + single.name : ""}${sorted[0] && flag(sorted[0]) === "Overdue" ? " (includes overdue)" : ""}`;
   return { to: single && single.email ? single.email : "", subject, body };
 }
