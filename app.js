@@ -901,7 +901,7 @@ function syncDraft() {
   ["due_date", "due_time", "category", "recurrence", "waiting_on"].forEach(k => { if (g(k)) draft[k] = g(k).value; });
   if (g("person_id")) draft.person_id = g("person_id").value ? +g("person_id").value : null;
   if (g("blocked_by")) draft.blocked_by = g("blocked_by").value ? +g("blocked_by").value : null;
-  if (g("urgent")) draft.priority = g("urgent").checked ? "HIGH" : null;
+  if (g("urgent")) { const was = !!(editing && urgentT(editing)); draft.priority = g("urgent").checked === was ? (editing ? editing.priority : null) : (g("urgent").checked ? "HIGH" : null); }
   if (g("can_see")) draft.assignee_can_see = g("can_see").checked;
   if ($("[data-right]")) draft.assignee_can = $$("[data-right]").filter(x => x.checked).map(x => x.dataset.right);
 }
@@ -921,6 +921,23 @@ async function loadHistory(t) {
     $("#hist").innerHTML = show.map(u => `<div><span>${esc(fmtTime(u.created_at))} · <b>${esc(u.author_name || "System")}</b></span>${fmtB(u.body)}</div>`).join("") + (H.length > show.length ? `<button type="button" class="linkb" data-act="histall">Show all ${H.length} changes</button>` : "") || `<span class="sub">No changes yet.</span>`;
   } catch (e) { $("#hist").innerHTML = `<span class="sub">History could not load: ${esc(errMsg(e))}</span>`; }
 }
+/* Unsaved changes in the open task? Closing the task saves them instead of dropping them. */
+function isDirty() {
+  if (!editing || !draft) return false;
+  syncDraft();
+  if (($("#e-new")?.value || "").trim()) return true;
+  const t = editing, d = draft;
+  if (!t.id) return !!(d.title || "").trim();
+  const n = v => v === undefined || v === "" ? null : v;
+  const ck = a => JSON.stringify((a || []).map(x => [x.text, !!x.done, x.person_id || null]));
+  if (ck(d.checklist) !== ck(cl(t))) return true;
+  if ((d.title || "").trim() !== (t.title || "")) return true;
+  for (const k of ["due_date", "category", "recurrence", "waiting_on", "person_id", "blocked_by", "priority", "status"]) if (n(d[k]) !== n(t[k])) return true;
+  if (tm5(n(d.due_time)) !== tm5(n(t.due_time)) && d.due_date) return true;
+  if (mine(t) && (d.assignee_can_see !== false) !== (t.assignee_can_see !== false)) return true;
+  return false;
+}
+function closeOrSave(fromHistory) { if (panelOpen() && isDirty()) { save(); return; } closePanel(fromHistory); }
 async function save(extra) {
   syncDraft();
   const t = editing, d = draft, own = mine(t), note = ($("#e-new")?.value || "").trim();
@@ -1203,14 +1220,14 @@ function mailText(list) {
   const line = (t, i) => {
     const bits = [`Due: ${t.due_date ? dueText(t) + (cdText(t) ? " (" + cdText(t) + ")" : "") : "not set"}`, `Status: ${t.status}`];
     if (urgentT(t)) bits.push("URGENT");
-    let out = `${i + 1}. #${t.no} ${t.title}\n   ${bits.join(" | ")}`;
+    let out = `${i + 1}. ${t.title}\n   ${bits.join(" | ")}`;
     const c = cl(t);
     if (c.length) out += `\n   Checklist (${c.filter(x => x.done).length} of ${c.length} done):` + c.map(x => `\n     [${x.done ? "x" : " "}] ${x.text}${itemWho(x) ? " (" + itemWho(x) + ")" : ""}`).join("");
     const k = kids(t).filter(x => x.status !== "Dropped");
-    if (k.length) out += `\n   Subtasks (${k.filter(x => x.status === "Completed").length} of ${k.length} done):` + k.sort((a, b) => a.no - b.no).map(x => {
+    if (k.length) out += `\n   Subtasks (${k.filter(x => x.status === "Completed").length} of ${k.length} done):` + k.sort((a, b) => a.no - b.no).map((x, j) => {
       const who = x.person_id && x.person_id !== t.person_id ? pName(x.person_id) : "";
       const xc = cl(x), xo = xc.filter(y => !y.done);
-      return `\n     - #${x.no} ${x.title} | Due: ${x.due_date ? dueText(x) : "not set"} | ${x.status}${who ? " | " + who : ""}${xo.length ? xo.map(y => `\n         [ ] ${y.text}`).join("") : ""}`;
+      return `\n     ${i + 1}.${j + 1} ${x.title} | Due: ${x.due_date ? dueText(x) : "not set"} | ${x.status}${who ? " | " + who : ""}${xo.length ? xo.map(y => `\n         [ ] ${y.text}`).join("") : ""}`;
     }).join("");
     if (t.waiting_on) out += `\n   Waiting on: ${t.waiting_on}`;
     if (t.latest_update) out += `\n   Latest update: ${t.latest_update}`;
@@ -1218,12 +1235,13 @@ function mailText(list) {
   };
   const sorted = list.slice().sort((a, b) => urgency(a) - urgency(b));
   const body = `Hi${first ? " " + first : ""},\n\n${list.length === 1 ? "Please find the task below." : `Please find the ${list.length} tasks below, most urgent first.`} ${list.length === 1 ? "Kindly share an update." : "Kindly share an update on each."}\n\n${sorted.map(line).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
-  const subject = list.length === 1 ? `Task #${list[0].no}: ${list[0].title}` : `${list.length} open tasks${single ? " for " + single.name : ""}${sorted[0] && flag(sorted[0]) === "Overdue" ? " (includes overdue)" : ""}`;
+  const subject = list.length === 1 ? `Task: ${list[0].title}` : `${list.length} open tasks${single ? " for " + single.name : ""}${sorted[0] && flag(sorted[0]) === "Overdue" ? " (includes overdue)" : ""}`;
   return { to: single && single.email ? single.email : "", subject, body, lines: sorted.map(line).join("\n\n") };
 }
 /* People who hold a checklist item or a subtask on these tasks but are not the task's own person.
    Each gets a separate email about just their part. */
-function partMails(list) {
+function partMails(list, start) {
+  start = start || 0;
   const ids = new Set(list.map(t => t.id)); list = list.filter(t => !(t.parent_id && ids.has(t.parent_id)));
   const by = new Map();
   const slot = (pid, t) => { if (!by.has(pid)) by.set(pid, new Map()); const m = by.get(pid); if (!m.has(t.id)) m.set(t.id, { t, items: [], subs: [] }); return m.get(t.id); };
@@ -1235,11 +1253,11 @@ function partMails(list) {
     const p = people.find(x => x.id === pid) || { name: pName(pid) || "Colleague" }, first = (p.name || "").split(" ")[0];
     const parts = [...m.values()], n = parts.reduce((a, x) => a + x.items.length + x.subs.length, 0);
     const owners = [...new Set(parts.map(x => pName(x.t.person_id)).filter(Boolean))];
-    const block = ({ t, items, subs }) => `#${t.no} ${t.title}${t.due_date ? ` (due ${dueText(t)})` : ""}`
-      + (subs.length ? `\n   Your subtask${subs.length > 1 ? "s" : ""}:` + subs.sort((a, b) => a.no - b.no).map(x => `\n     - #${x.no} ${x.title} | Due: ${x.due_date ? dueText(x) + (cdText(x) ? " (" + cdText(x) + ")" : "") : "not set"} | ${x.status}${cl(x).filter(y => !y.done).map(y => `\n         [ ] ${y.text}`).join("")}`).join("") : "")
+    const block = ({ t, items, subs }, i) => `${start + i + 1}. ${t.title}${t.due_date ? ` (due ${dueText(t)})` : ""}`
+      + (subs.length ? `\n   Your subtask${subs.length > 1 ? "s" : ""}:` + subs.sort((a, b) => a.no - b.no).map((x, j) => `\n     ${start + i + 1}.${j + 1} ${x.title} | Due: ${x.due_date ? dueText(x) + (cdText(x) ? " (" + cdText(x) + ")" : "") : "not set"} | ${x.status}${cl(x).filter(y => !y.done).map(y => `\n         [ ] ${y.text}`).join("")}`).join("") : "")
       + (items.length ? `\n   Your checklist item${items.length > 1 ? "s" : ""}:` + items.map(x => `\n     [ ] ${x.text}`).join("") : "");
     const body = `Hi${first ? " " + first : ""},\n\nYou have ${n === 1 ? "a part" : "parts"} in the ${parts.length === 1 ? "task" : "tasks"} below${owners.length === 1 ? `, which ${owners[0]} is handling` : ""}. Kindly share an update.\n\n${parts.map(block).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
-    const subject = parts.length === 1 ? `Your part in task #${parts[0].t.no}: ${parts[0].t.title}` : `Your part in ${parts.length} tasks`;
+    const subject = parts.length === 1 ? `Your part in: ${parts[0].t.title}` : `Your part in ${parts.length} tasks`;
     return { key: String(pid), name: p.name, n, to: p.email || "", subject, body, blocks: parts.map(block).join("\n\n"), owners };
   });
 }
@@ -1277,13 +1295,13 @@ function pmWrite() {
   const own = pick("own"), parts = pick("part");
   PM.sel = new Set($$("[data-pm]:checked").map(c => c.dataset.pm));
   if (!own.length && !parts.length) return toast("Tick at least one task");
-  const a = own.length ? mailText(own) : null, b = parts.length ? partMails(parts).find(x => x.key === String(pid)) : null;
+  const a = own.length ? mailText(own) : null, b = parts.length ? partMails(parts, own.length).find(x => x.key === String(pid)) : null;
   let body = `Hi${first ? " " + first : ""},\n\n`;
   if (a) body += `${own.length === 1 ? "Please find your task below." : `Please find your ${own.length} open tasks below, most urgent first.`} Kindly share an update${own.length > 1 ? " on each" : ""}.\n\n${a.lines}\n\n`;
   if (b) body += `${a ? "You also have parts in these tasks handled by others:" : `You have ${b.n === 1 ? "a part" : "parts"} in the ${parts.length === 1 ? "task" : "tasks"} below. Kindly share an update.`}\n\n${b.blocks}\n\n`;
   body += `Regards,\n${me.full_name || ""}`;
   const n = own.length + parts.length;
-  const subject = n === 1 ? (own.length ? `Task #${own[0].no}: ${own[0].title}` : `Your part in task #${parts[0].no}: ${parts[0].title}`) : `Your open tasks (${n})${[...own, ...parts].some(t => flag(t) === "Overdue") ? ", includes overdue" : ""}`;
+  const subject = n === 1 ? (own.length ? `Task: ${own[0].title}` : `Your part in: ${parts[0].title}`) : `Your open tasks (${n})${[...own, ...parts].some(t => flag(t) === "Overdue") ? ", includes overdue" : ""}`;
   MAILS = [{ key: "main", name: p.name, n: 0, to: p.email || "", subject, body }]; MCUR = "main";
   openModal(`Email ${p.name}`, mailFields() + (p.email ? "" : `<p class="sub" style="margin:8px 0 0">No email saved for ${esc(p.name)}. Type it in To, or add it from Edit on the Team page.</p>`),
     `<button class="btn pri" data-act="mailgo">${ic("mail")} Open in email app</button><button class="btn" data-act="mailcopy">Copy text</button><button class="btn ghost" data-act="pmback">Back to the list</button>`);
@@ -1893,7 +1911,7 @@ document.addEventListener("click", async e => {
       delyes: async () => { try { await api.deleteTask(editing.id); closePanel(); await reload(); toast("Deleted"); } catch (err) { toast(errMsg(err)); } },
       pmenu: () => $("#pmenu").classList.toggle("open"),
       pmwrite: pmWrite, pmback: () => openPersonMail(PM.pid, true),
-      mailone: () => openMail([editing]), mailsel: () => openMail(tasks.filter(t => selected.has(t.id))), mailgo: mailGo, mailcopy: mailCopy,
+      mailone: async () => { const id = editing && editing.id; if (!id) return; if (isDirty()) { await save(); if (panelOpen()) return; } const t = tById(id); if (t) openMail([t]); }, mailsel: () => openMail(tasks.filter(t => selected.has(t.id))), mailgo: mailGo, mailcopy: mailCopy,
       selnone: () => { selected.clear(); render(); },
       bulkurgent: async () => { const L = tasks.filter(t => selected.has(t.id) && can(t, "priority")), on = !L.every(urgentT); if (!L.length) return toast("You may not change urgency on the selected tasks"); try { await api.updateMany(L.map(t => t.id), { priority: on ? "HIGH" : null }); await reload(); toast(`${L.length} tasks ${on ? "marked urgent" : "no longer urgent"}`); } catch (err) { toast(errMsg(err)); } },
       export: () => exportModal(false), exportsel: () => exportModal(true), xlgo: exportGo, xlreset: () => { ls.set("tt-xl", "null"); exportModal(!!$("#x-sel")); },
@@ -1906,7 +1924,7 @@ document.addEventListener("click", async e => {
       rsnok: () => { const v = ($("#rsn").value || "").trim(); if (!v) { toast("Write a reason first"); $("#rsn").focus(); return; } endReason(v); },
       rsnno: () => endReason(null),
       histall: () => { histAll = true; loadHistory(editing); },
-      close: () => closePanel(),
+      close: () => closeOrSave(),
       addsub: () => { const p = editing; syncDraft(); openTask(null, { parent_id: p.id, category: p.category, due_date: p.due_date, due_time: p.due_time, priority: p.priority }); },
       splitsub: () => splitModal(editing, "sub"),
       forward: () => { $("#pmenu") && $("#pmenu").classList.remove("open"); splitModal(editing, "fwd"); },
@@ -2015,7 +2033,7 @@ document.addEventListener("input", e => {
   if (e.target.closest && e.target.closest("#mb") && $("#x-count")) updateXCount();
 });
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") { if (RSN) endReason(null); else if ($("#modal").classList.contains("open")) closeModal(); else closePanel(); $("#pop").innerHTML = ""; return; }
+  if (e.key === "Escape") { if (RSN) endReason(null); else if ($("#modal").classList.contains("open")) closeModal(); else closeOrSave(); $("#pop").innerHTML = ""; return; }
   if (e.target.id === "e-clnew" && e.key === "Enter") { e.preventDefault(); addChecklist(); return; }
   if (e.target.closest("input,textarea,select") || !me) return;
   if (e.key === "/") { e.preventDefault(); const q = window.innerWidth > 860 ? $("#q") : $("#q2"); if (q) q.focus(); }
@@ -2030,7 +2048,7 @@ document.addEventListener("drop", e => { const col = e.target.closest && e.targe
 /* Show or hide any password field. */
 function addEyes() { $$('input[type="password"]:not([data-eye]), input[data-pw]:not([data-eye])').forEach(i => { i.dataset.eye = "1"; i.dataset.pw = "1"; const w = document.createElement("span"); w.className = "pw"; i.parentNode.insertBefore(w, i); w.appendChild(i); const b = document.createElement("button"); b.type = "button"; b.className = "pweye"; b.setAttribute("aria-label", "Show password"); b.title = "Show password"; b.innerHTML = ic("eye"); w.appendChild(b); b.onclick = () => { const show = i.type === "password"; i.type = show ? "text" : "password"; b.innerHTML = ic(show ? "eyeoff" : "eye"); b.title = show ? "Hide password" : "Show password"; b.setAttribute("aria-label", b.title); i.focus(); }; }); }
 new MutationObserver(() => addEyes()).observe(document.body, { childList: true, subtree: true }); addEyes();
-$("#px").onclick = () => closePanel();
+$("#px").onclick = () => closeOrSave();
 $("#mx").addEventListener("click", e => { if (RSN) { e.stopImmediatePropagation(); endReason(null); } }, true); $("#shade").onclick = closePanel; $("#mx").onclick = closeModal;
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal") { if (RSN) endReason(null); else closeModal(); } });
 const newTask = () => allow("create_tasks") ? openTask(null) : toast(OFF_MSG);
@@ -2074,12 +2092,12 @@ window.addEventListener("popstate", e => {
   if (st && st.tt) {
     F = { ...blankF(), ...(st.F || {}) }; if (st.scope) scope = st.scope; teamSel = st.teamSel || "";
     const keepPanel = st.layer === "panel" && st.id && panelOpen() && editing && editing.id === st.id;
-    if (!keepPanel) closePanel(true);
+    if (!keepPanel) closeOrSave(true);
     render();
     requestAnimationFrame(() => window.scrollTo(0, st.y || 0)); setTimeout(() => window.scrollTo(0, st.y || 0), 60);
     if (st.layer === "panel" && st.id && !keepPanel && tById(st.id)) openTask(st.id, undefined, true);
-  } else { closePanel(true); render(); window.scrollTo(0, 0); saveState(); }
+  } else { closeOrSave(true); render(); window.scrollTo(0, 0); saveState(); }
 });
-window.addEventListener("hashchange", () => { if (navAt === location.href) { navAt = ""; return; } closePanel(true); $("#pop").innerHTML = ""; if (me) render(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => { if (navAt === location.href) { navAt = ""; return; } closeOrSave(true); $("#pop").innerHTML = ""; if (me) render(); window.scrollTo(0, 0); });
 start();
 }
