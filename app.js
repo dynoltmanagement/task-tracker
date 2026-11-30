@@ -175,6 +175,21 @@ if (api) ["insertTask", "updateTask", "updateMany", "deleteTask", "addNote", "ad
   const f = api[k]; if (typeof f !== "function") return;
   api[k] = function (...a) { if (preview || (ADMIN_ONLY && me && me.is_admin)) return Promise.reject(new Error(preview ? PREVIEW_MSG : ADMIN_MSG)); return f.apply(api, a); };
 });
+/* The owner marking a task completed closes it at once (yours or someone else's).
+   Only a completion made by the person it is given to, from their own login, waits for validation. */
+if (api) {
+  const u1 = api.updateTask, um = api.updateMany;
+  const closeIt = (t, p) => p && p.status === "Completed" && p.validated === undefined && t && mine(t) && !(t.status === "Completed" && t.validated);
+  api.updateTask = function (id, p) { const t = tById(id); return u1.call(api, id, closeIt(t, p) ? { ...p, validated: true } : p); };
+  const ins = api.insertTask;
+  if (ins) api.insertTask = function (row) { return ins.call(api, row && row.status === "Completed" && row.validated === undefined && (!row.owner_id || row.owner_id === me.id) ? { ...row, validated: true } : row); };
+  if (um) api.updateMany = async function (ids, p) {
+    if (!(p && p.status === "Completed" && p.validated === undefined)) return um.call(api, ids, p);
+    const own = ids.filter(id => closeIt(tById(id), p)), rest = ids.filter(id => !own.includes(id));
+    if (own.length) await um.call(api, own, { ...p, validated: true });
+    if (rest.length) await um.call(api, rest, p);
+  };
+}
 /* Sample tracker shown during admin preview, so the admin's own tasks never mix in. */
 function sampleData(owner) {
   const d = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
@@ -249,7 +264,13 @@ const pName = id => (people.find(p => p.id === id) || {}).name || "";
 const tById = id => tasks.find(t => t.id === id);
 const mine = t => t.owner_id === me.id;
 const sharedTasks = () => tasks.filter(t => !mine(t));
-const inScope = t => scope === "shared" ? !mine(t) : mine(t);
+/* "You" on your own team list: same email as your account, or the same name (spaces and capitals ignored). */
+const nmKey = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const selfPids = () => !me ? [] : people.filter(p => p.owner_id === me.id && ((p.email && me.email && p.email.toLowerCase() === me.email.toLowerCase()) || (nmKey(p.name) && nmKey(p.name) === nmKey(me.full_name)))).map(p => p.id);
+const selfTask = t => mine(t) && !!t.person_id && selfPids().includes(t.person_id);
+/* "Assigned to me": tasks others gave you, plus tasks in your own tracker that are in your name. */
+const forMe = t => !mine(t) || selfTask(t);
+const inScope = t => scope === "shared" ? forMe(t) : mine(t);
 const isOpen = t => t.status !== "Completed" && t.status !== "Dropped";
 const awaiting = t => t.status === "Completed" && !t.validated;
 const needsAction = t => isOpen(t) || awaiting(t);
@@ -419,9 +440,9 @@ function showLogin() {
   paintMode();
 }
 function scopeBar() {
-  if (!sharedTasks().length) { scope = "mine"; return ""; }
-  const c = k => tasks.filter(t => k === "shared" ? !mine(t) : mine(t)).filter(needsAction).length;
-  return `<div class="seg" style="margin-bottom:14px">${[["mine", "My tracker"], ["shared", "Shared with me"]].map(([k, l]) => `<button class="${scope === k ? "on" : ""}" data-scope="${k}">${l}<span>${c(k)}</span></button>`).join("")}</div>`;
+  if (!tasks.some(forMe)) { scope = "mine"; return ""; }
+  const c = k => tasks.filter(t => k === "shared" ? forMe(t) : mine(t)).filter(needsAction).length;
+  return `<div class="seg" style="margin-bottom:14px">${[["mine", "My tracker"], ["shared", "Assigned to me"]].map(([k, l]) => `<button class="${scope === k ? "on" : ""}" data-scope="${k}">${l}<span>${c(k)}</span></button>`).join("")}</div>`;
 }
 
 /* =========================================================== notifications */
@@ -649,6 +670,7 @@ async function boardDrop(id, col) {
     if (!can(t, "status")) return toast("You are not allowed to change the status of this task");
     if (label === "Closed") { if (!mine(t)) return toast("Only the owner can close a task"); if (!awaiting(t) && t.status !== "Completed") return toast("Mark it completed first, then validate it"); return quickValidate(t.id); }
     const s = label === "Awaiting validation" ? "Completed" : label;
+    if (label === "Awaiting validation" && t.status !== "Completed") { try { await api.updateTask(t.id, { status: "Completed", validated: false }); await reload(); toast(`#${t.no} moved to Awaiting validation`, undoTo(t)); } catch (err) { toast(errMsg(err)); } return; }
     if (t.status === s && !(s === "Completed" && t.validated)) return;
     if (s === "Completed" && t.validated) { await api.updateTask(t.id, { validated: false }); await reload(); toast(`#${t.no} reopened for validation`, () => api.updateTask(t.id, { validated: true })); return; }
     quickStatus(t, s);
@@ -801,7 +823,7 @@ function viewSettings() {
   <div class="card"><h2>How it works</h2><ol style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.7">
     <li>This tracker, your team list and every task are visible only to you.</li>
     <li>Team members are names. They need no login and see nothing.</li>
-    <li>When someone reports a task done, set it to Completed. It stays open, marked "Awaiting validation", until you check the work and press <b>Validate &amp; close</b>. Only you can validate.</li>
+    <li>When you mark a task Completed, it closes straight away. When the person you gave it to marks it Completed from their own login, it stays open, marked "Awaiting validation", until you check the work and press <b>Validate &amp; close</b>. Only you can validate.</li>
     <li>Only you can drop a task, and dropping needs a reason. Nothing disappears silently; closed work stays under the Closed tab.</li>
     <li>Repeating tasks create the next one when completed.</li>
     <li>"Blocked by" links a task to another that must finish first.</li>
@@ -997,7 +1019,7 @@ async function save(extra) {
     if (note) await api.addNote(t.id, note);
     const big = patch.status !== t.status || (!!patch.validated) !== (!!t.validated);
     closePanel(); await reload();
-    toast(patch.validated && !t.validated ? `#${t.no} validated and closed` : patch.status === "Dropped" && t.status !== "Dropped" ? `#${t.no} dropped. It is under the Closed tab` : patch.status === "Completed" && t.status !== "Completed" ? `#${t.no} marked completed. ${own ? "It stays open until you validate it" : "It stays open until the owner validates it"}${t.recurrence ? ". Next one created" : ""}` : changed || note ? "Saved" : "No changes", changed && big ? undoTo(t) : null);
+    toast(patch.validated && !t.validated ? `#${t.no} validated and closed` : patch.status === "Dropped" && t.status !== "Dropped" ? `#${t.no} dropped. It is under the Closed tab` : patch.status === "Completed" && t.status !== "Completed" ? `#${t.no} ${own ? "completed and closed" : "marked completed. It stays open until the owner validates it"}${t.recurrence ? ". Next one created" : ""}` : changed || note ? "Saved" : "No changes", changed && big ? undoTo(t) : null);
   } catch (e) { toast(errMsg(e)); }
   finally { if (btn) btn.disabled = false; }
 }
@@ -1019,12 +1041,12 @@ async function completeTasks(list, silent) {
     for (const t of ok) { await api.updateTask(t.id, openItems(t) ? { checklist: allTicked(t), status: "Completed" } : { status: "Completed" }); done.push(t); }
   } catch (e) { toast(errMsg(e)); }
   await reload();
-  if (done.length && !silent) toast(done.length === 1 ? `#${done[0].no} completed${mine(done[0]) ? ". Validate it when checked" : ". The owner will validate it"}` : `${done.length} tasks completed. Validate them when checked`, done.length === 1 && !openItems(done[0]) ? undoTo(done[0]) : null);
+  if (done.length && !silent) toast(done.length === 1 ? `#${done[0].no} completed${mine(done[0]) ? " and closed" : ". The owner will validate it"}` : `${done.length} tasks completed${done.every(mine) ? " and closed" : ". Tasks from other trackers wait for their owner to validate"}`, done.length === 1 && !openItems(done[0]) ? undoTo(done[0]) : null);
   return true;
 }
 async function quickStatus(t, s) {
   if (s === "Completed") { const r = await completeTasks([t]); if (r === false) render(); return; }
-  try { await api.updateTask(t.id, { status: s }); await reload(); toast(`#${t.no} moved to ${s}${s === "Completed" ? (mine(t) ? ". It stays open until you validate it" : ". It stays open until the owner validates it") : ""}`, undoTo(t)); } catch (e) { toast(errMsg(e)); render(); }
+  try { await api.updateTask(t.id, { status: s }); await reload(); toast(`#${t.no} ${s === "Completed" ? (mine(t) ? "completed and closed" : "moved to Completed. It stays open until the owner validates it") : "moved to " + s}`, undoTo(t)); } catch (e) { toast(errMsg(e)); render(); }
 }
 async function quickValidate(id) {
   const t = tById(+id); if (!t) return;
@@ -1846,7 +1868,7 @@ async function reload() {
     if (preview || (ADMIN_ONLY && me.is_admin)) { const S = sampleData(me.id); tasks = S.tasks; people = S.people; cats = S.categories; templates = S.templates; activity = []; notesBy = new Map(); fwd = new Map(); sugg = []; if (preview) me.full_name = preview.name; }
     if (api.siteSettings) [site, emailReq] = await Promise.all([api.siteSettings().catch(() => null), api.emailRequest ? api.emailRequest().catch(() => null) : null]);
     const ids = new Set(tasks.map(t => t.id)); [...selected].forEach(id => { if (!ids.has(id)) selected.delete(id); });
-    if (!sharedTasks().length) scope = "mine";
+    if (!tasks.some(forMe)) scope = "mine";
     else if (!reload.scoped && !tasks.some(mine)) scope = "shared";
     reload.scoped = true;
   } catch (e) { toast(errMsg(e)); }
