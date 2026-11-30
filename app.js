@@ -308,6 +308,23 @@ const myPids = () => people.filter(p => p.owner_id !== me.id).map(p => p.id);
 const isAssignee = t => !mine(t) && t.assignee_can_see !== false && myPids().includes(t.person_id);
 const isMember = t => !mine(t) && !isAssignee(t);
 const itemWho = x => x.person_id ? (pName(x.person_id) || x.person_name || "") : "";
+/* A checklist item written as "Name - what" or "Name: what" belongs to that team member even when the
+   person picker was not used. One wrong letter in a name of 5 or more letters still matches ("Sai Gabesh"). */
+function near1(a, b) {
+  if (a === b) return true; if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, d = 0;
+  while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+  return d + (a.length - i) + (b.length - j) <= 1;
+}
+function guessItemPid(t, x) {
+  const m = String((x && x.text) || "").match(/^\s*([^\-:\u2013\u2014(|,]{2,40}?)\s*[-:\u2013\u2014(|,]/); if (!m) return null;
+  const k = nmKey(m[1]); if (k.length < 3) return null;
+  const pool = people.filter(p => p.owner_id === t.owner_id);
+  const exact = pool.find(p => nmKey(p.name) === k); if (exact) return exact.id;
+  const near = pool.filter(p => nmKey(p.name).length >= 5 && near1(nmKey(p.name), k));
+  return near.length === 1 ? near[0].id : null;
+}
+const itemPid = (t, x) => (x && x.person_id) || guessItemPid(t, x);
 const myItem = (t, x) => isMember(t) && (x.share || x.seen) && myPids().includes(x.person_id);
 const canArr0 = t => Array.isArray(t.assignee_can) ? t.assignee_can : t.assignee_access === "view" ? [] : t.assignee_access === "edit" ? RIGHTS.map(r => r[0]) : DEF_CAN;
 const canArr = t => !mine(t) && isMember(t) ? ["notes"] : canArr0(t);
@@ -905,7 +922,7 @@ function drawPanel(preset) {
   }
   /* checklist, each item optionally for a person */
   const tm = own ? team() : [];
-  h += `<div class="sec"><h3>${ic("check")} Checklist <span class="sub">${c.length ? `${cd} of ${c.length} done` : ""}</span>${cn("checklist") && c.length && cd < c.length ? ` <button type="button" class="linkb" data-act="tickall">Tick all</button>` : ""}</h3>${c.length ? `<div class="prog"><i style="width:${cd / c.length * 100}%"></i></div>` : ""}<div class="cl">${c.map((x, i) => `<div class="cli${x.done ? " done" : ""}"><input type="checkbox" data-cli="${i}"${x.done ? " checked" : ""}${cn("checklist") || myItem(t0, x) ? "" : " disabled"} aria-label="Done"><span class="clt">${esc(x.text)}${myItem(t0, x) ? ` <span class="chip c-blue">yours</span>` : ""}</span>${own && tm.length ? `<select class="clp" data-clp="${i}" aria-label="Person for this item">${opt(tm.map(p => [p.id, p.name]), x.person_id || "", "Anyone")}</select>${(() => { const p = people.find(q => q.id === x.person_id); return p && p.shared && p.id !== t.person_id ? (p.see_parts ? `<label class="clsh" title="${esc(p.name)} sees every item you give them (Team page setting)"><input type="checkbox" checked disabled> Shared</label>` : `<label class="clsh" title="Let ${esc(p.name)} see this task and tick this item"><input type="checkbox" data-clsh="${i}"${x.share ? " checked" : ""}> Share</label>`) : ""; })()}` : itemWho(x) ? (x.person_email && !myPids().includes(x.person_id) ? `<a class="tag" href="mailto:${esc(x.person_email)}?subject=${encodeURIComponent("#" + t0.no + " " + t0.title + ": " + x.text)}" title="Email ${esc(itemWho(x))} (${esc(x.person_email)})">${ic("mail")} ${esc(itemWho(x))}</a>` : `<span class="tag">${esc(itemWho(x))}${myPids().includes(x.person_id) ? " (you)" : ""}</span>`) : ""}${cn("checklist") ? `<button type="button" data-clx="${i}" aria-label="Remove item">${ic("x")}</button>` : ""}</div>`).join("")}</div>
+  h += `<div class="sec"><h3>${ic("check")} Checklist <span class="sub">${c.length ? `${cd} of ${c.length} done` : ""}</span>${cn("checklist") && c.length && cd < c.length ? ` <button type="button" class="linkb" data-act="tickall">Tick all</button>` : ""}</h3>${c.length ? `<div class="prog"><i style="width:${cd / c.length * 100}%"></i></div>` : ""}<div class="cl">${c.map((x, i) => `<div class="cli${x.done ? " done" : ""}"><input type="checkbox" data-cli="${i}"${x.done ? " checked" : ""}${cn("checklist") || myItem(t0, x) ? "" : " disabled"} aria-label="Done"><span class="clt">${esc(x.text)}${myItem(t0, x) ? ` <span class="chip c-blue">yours</span>` : ""}</span>${own && tm.length ? `<select class="clp" data-clp="${i}" aria-label="Person for this item">${opt(tm.map(p => [p.id, p.name]), x.person_id || (mine(t) && guessItemPid(t, x)) || "", "Anyone")}</select>${(() => { const p = people.find(q => q.id === x.person_id); return p && p.shared && p.id !== t.person_id ? (p.see_parts ? `<label class="clsh" title="${esc(p.name)} sees every item you give them (Team page setting)"><input type="checkbox" checked disabled> Shared</label>` : `<label class="clsh" title="Let ${esc(p.name)} see this task and tick this item"><input type="checkbox" data-clsh="${i}"${x.share ? " checked" : ""}> Share</label>`) : ""; })()}` : itemWho(x) ? (x.person_email && !myPids().includes(x.person_id) ? `<a class="tag" href="mailto:${esc(x.person_email)}?subject=${encodeURIComponent("#" + t0.no + " " + t0.title + ": " + x.text)}" title="Email ${esc(itemWho(x))} (${esc(x.person_email)})">${ic("mail")} ${esc(itemWho(x))}</a>` : `<span class="tag">${esc(itemWho(x))}${myPids().includes(x.person_id) ? " (you)" : ""}</span>`) : ""}${cn("checklist") ? `<button type="button" data-clx="${i}" aria-label="Remove item">${ic("x")}</button>` : ""}</div>`).join("")}</div>
     ${cn("checklist") ? `<div class="row" style="margin-top:6px;flex-wrap:nowrap"><input id="e-clnew" placeholder="Add a checklist item and press Enter"><button type="button" class="btn" data-act="cladd">Add</button></div>` : ""}</div>`;
   /* subtasks */
   if (!isNew && own) {
@@ -1276,7 +1293,7 @@ function partMails(list, start) {
   const by = new Map();
   const slot = (pid, t) => { if (!by.has(pid)) by.set(pid, new Map()); const m = by.get(pid); if (!m.has(t.id)) m.set(t.id, { t, items: [], subs: [] }); return m.get(t.id); };
   list.slice().sort((a, b) => urgency(a) - urgency(b)).forEach(t => {
-    cl(t).forEach(x => { if (!x.done && x.person_id && x.person_id !== t.person_id) slot(x.person_id, t).items.push(x); });
+    cl(t).forEach(x => { const ip = itemPid(t, x); if (!x.done && ip && ip !== t.person_id) slot(ip, t).items.push(x); });
     kids(t).forEach(k => { if (k.person_id && k.person_id !== t.person_id && !["Completed", "Dropped"].includes(k.status)) slot(k.person_id, t).subs.push(k); });
   });
   return [...by.entries()].map(([pid, m]) => {
@@ -1297,7 +1314,7 @@ let MAILS = null, MCUR = "main";
 function personItems(pid) {
   const open = tasks.filter(t => mine(t) && isOpen(t));
   const own = open.filter(t => t.person_id === pid && !(t.parent_id && open.some(x => x.id === t.parent_id))); // a subtask goes with its parent
-  const parts = open.filter(t => t.person_id !== pid && !(t.parent_id && open.some(x => x.id === t.parent_id)) && (cl(t).some(x => !x.done && x.person_id === pid) || kids(t).some(k => k.person_id === pid && isOpen(k))));
+  const parts = open.filter(t => t.person_id !== pid && !(t.parent_id && open.some(x => x.id === t.parent_id)) && (cl(t).some(x => !x.done && itemPid(t, x) === pid) || kids(t).some(k => k.person_id === pid && isOpen(k))));
   const bySort = (a, b) => urgency(a) - urgency(b);
   return { own: own.sort(bySort), parts: parts.sort(bySort) };
 }
@@ -1309,7 +1326,7 @@ function openPersonMail(pid, keep) {
   const was = keep && PM && PM.pid === pid ? PM.sel : null;
   PM = { pid };
   const extra = t => { const c = cl(t).filter(x => !x.done), k = kids(t).filter(isOpen); const b = []; if (c.length) b.push(`${c.length} checklist item${c.length > 1 ? "s" : ""}`); if (k.length) b.push(`${k.length} subtask${k.length > 1 ? "s" : ""}`); return b.join(", "); };
-  const mineIn = t => { const c = cl(t).filter(x => !x.done && x.person_id === pid).length, k = kids(t).filter(x => x.person_id === pid && isOpen(x)).length; const b = []; if (k) b.push(`${k} subtask${k > 1 ? "s" : ""}`); if (c) b.push(`${c} checklist item${c > 1 ? "s" : ""}`); return b.join(", "); };
+  const mineIn = t => { const c = cl(t).filter(x => !x.done && itemPid(t, x) === pid).length, k = kids(t).filter(x => x.person_id === pid && isOpen(x)).length; const b = []; if (k) b.push(`${k} subtask${k > 1 ? "s" : ""}`); if (c) b.push(`${c} checklist item${c > 1 ? "s" : ""}`); return b.join(", "); };
   const row = (t, kind, sub) => `<label class="pmrow"><input type="checkbox" data-pm="${kind}:${t.id}"${!was || was.has(`${kind}:${t.id}`) ? " checked" : ""}><span class="grow"><b>#${t.no} ${esc(t.title)}</b><span class="sub">${t.due_date ? `Due ${esc(dueText(t))}` : "No due date"}${sub ? " · " + esc(sub) : ""}</span></span>${flag(t) === "Overdue" ? `<span class="chip c-red">Overdue</span>` : ""}</label>`;
   openModal(`Email ${p.name}`, `<p class="sub" style="margin:-4px 0 12px">Everything open for ${esc(p.name.split(" ")[0])} is ticked. Untick anything to leave out of the email.</p>
     <div class="row" style="gap:6px;margin-bottom:8px"><button type="button" class="btn sm" data-pmall="1">Tick all</button><button type="button" class="btn sm" data-pmall="0">Untick all</button></div>
