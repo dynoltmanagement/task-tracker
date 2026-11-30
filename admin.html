@@ -82,7 +82,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.45)}
     <h1>Admin console</h1>
     <div class="sub">Sign in with an admin account. Your tracker sign-in is separate and is not affected.</div>
     <form id="lform">
-      <label class="f">Email<input type="email" id="lemail" autocomplete="username" required></label>
+      <label class="f">Email or username<input type="text" id="lemail" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
       <label class="f">Password<input type="password" id="lpass" autocomplete="current-password" required></label>
       <button class="btn pri" id="lbtn" type="submit">Sign in to admin console</button>
       <div class="err" id="lerr" role="alert"></div>

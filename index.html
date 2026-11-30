@@ -915,6 +915,13 @@ body::before,body::after{opacity:.6!important}
 .sec h3{flex-wrap:wrap;row-gap:2px}.sec h3 .sub{white-space:nowrap}
 .btn{white-space:nowrap}
 .hist>div{overflow-wrap:anywhere}
+/* v40: admin preview banner */
+.pvbar{position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 16px;background:#1f2a33;color:#fff;font-size:13.5px}
+.pvbar b{font-weight:700}.pvbar .grow{flex:1}
+.pvbar{height:44px;flex-wrap:nowrap;padding:0 16px}.pvbar>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+body.pv .side{height:calc(100vh - 44px);top:44px}
+body.pv .shell{min-height:calc(100vh - 44px)}
+@media(max-width:860px){.pvbar{padding:0 12px;font-size:13px}.pvbar .pvlong{display:none}}.pvbar .btn{min-height:30px;padding:0 14px;font-size:13px;background:#fff;color:#1f2a33;border-color:#fff}
 /* v38: admin-controlled features, profile picture modes */
 div.f>.teamchk{font-size:14px;font-weight:500;color:var(--ink2)}
 .ellip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -934,7 +941,7 @@ body.np-attachments #fx-files,body.np-attachments label:has(> #fx-files){display
     <h1 id="ltitle">Task Tracker</h1>
     <p id="lintro">Sign in to your private team tracker.</p>
     <label class="f" id="lname-wrap" hidden>Your name<input id="lname" autocomplete="name"></label>
-    <label class="f" id="lemail-wrap">Email<input type="email" id="lemail" autocomplete="username" required></label>
+    <label class="f" id="lemail-wrap"><span id="lemail-lbl">Email or username</span><input type="text" id="lemail" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
     <label class="f" id="lpass-wrap"><span id="lpass-lbl">Password</span><input type="password" id="lpass" autocomplete="current-password" required></label>
     <label class="f" id="lpass2-wrap" hidden>Repeat new password<input type="password" id="lpass2" autocomplete="new-password"></label>
     <button type="button" class="linkbtn lforgot" id="lforgot">Forgot password?</button>
@@ -946,6 +953,7 @@ body.np-attachments #fx-files,body.np-attachments label:has(> #fx-files){display
   </form>
 </section>
 
+<div class="pvbar" id="pvbar" hidden></div>
 <div class="shell" id="app" hidden>
   <aside class="side">
     <div class="shead"><img class="logo logo-l" src="logo.png" alt="Dynolt"><img class="logo logo-d" src="logo-dark.png" alt="Dynolt"><img class="logo-m" src="icon.png" alt="Dynolt"><button class="btn icon ghost sbtn" data-act="sidemini" aria-label="Collapse sidebar" title="Collapse sidebar"></button></div>

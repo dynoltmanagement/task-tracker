@@ -12,7 +12,7 @@ function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = 
 const PERMS = [
   ["Pages", [["calendar", "Calendar"], ["reports", "Reports"], ["team", "Team"], ["templates", "Templates"]]],
   ["Features", [["import_export", "Import, export, backup and restore"], ["forward", "Forward and split tasks"], ["email", "Email tasks"], ["attachments", "Attachments"]]],
-  ["Own account", [["change_password", "Change own password"], ["change_email", "Request an email change"], ["delete_account", "Delete own account"]]],
+  ["Own account", [["change_password", "Change own password"], ["change_email", "Request an email change"], ["change_username", "Change own username"], ["delete_account", "Delete own account"]]],
 ];
 const ALLKEYS = PERMS.flatMap(g => g[1].map(x => x[0]));
 
@@ -32,6 +32,8 @@ function makeApi() {
     async setPerms(uid, p) { ok(await sb.rpc("admin_set_perms", { uid, p })); },
     async setAdmin(uid, flag) { ok(await sb.rpc("admin_set_admin", { uid, flag })); },
     async setName(uid, n) { ok(await sb.rpc("admin_set_name", { uid, n })); },
+    async setUsername(uid, u) { return ok(await sb.rpc("admin_set_username", { uid, u })); },
+    async loginEmail(u) { const r = await sb.rpc("login_email", { u }); if (r.error) throw r.error; return r.data; },
     async changeOwnPassword(password) { ok(await sb.auth.updateUser({ password })); },
     async fn(action, body) {
       const { data, error } = await sb.functions.invoke("tt-admin", { body: { action, ...(body || {}) } });
@@ -44,7 +46,7 @@ function makeApi() {
 const api = window.TT_ADMIN_MOCK || makeApi();
 let me = null, profiles = [], users = new Map(), reqs = [], settings = null, tab = "accounts", q = "", openId = null;
 
-const errMsg = e => { const m = (e && e.message) || String(e); if (/invalid login/i.test(m)) return "Wrong email or password."; if (/jwt|expired/i.test(m)) return "Your sign-in has expired. Sign in again."; return m; };
+const errMsg = e => { const m = (e && e.message) || String(e); const k = m.match(/^TT_[A-Z_]+:\s*(.*)$/s); if (k) return k[1][0].toUpperCase() + k[1].slice(1); if (/invalid login/i.test(m)) return "Wrong email, username or password."; if (/jwt|expired/i.test(m)) return "Your sign-in has expired. Sign in again."; return m; };
 const pendingN = () => reqs.filter(r => r.status === "pending").length;
 const pName = id => { const p = profiles.find(x => x.id === id); return p ? (p.full_name || p.email) : "Deleted account"; };
 const avatar = p => p && p.avatar && p.avatar.startsWith("data:image/") ? `<span class="av"><img src="${esc(p.avatar)}" alt=""></span>` : `<span class="av">${esc(initials(p ? p.full_name || p.email : "?"))}</span>`;
@@ -70,7 +72,9 @@ async function start() {
 function showLogin(msg) { $("#app").hidden = true; $("#login").hidden = false; $("#lerr").textContent = msg || ""; }
 $("#lform").addEventListener("submit", async e => {
   e.preventDefault(); const b = $("#lbtn"); b.disabled = true; $("#lerr").textContent = "";
-  try { await api.signIn($("#lemail").value.trim().toLowerCase(), $("#lpass").value); $("#lpass").value = ""; await start(); }
+  try { let id = $("#lemail").value.trim().toLowerCase();
+    if (!id.includes("@")) { const em = await api.loginEmail(id).catch(() => null); if (!em) throw new Error("Wrong email, username or password."); id = em; }
+    await api.signIn(id, $("#lpass").value); $("#lpass").value = ""; await start(); }
   catch (err) { $("#lerr").textContent = errMsg(err); } finally { b.disabled = false; }
 });
 
@@ -84,12 +88,12 @@ function render() {
 }
 function vAccounts() {
   const s = q.trim().toLowerCase();
-  const list = profiles.filter(p => !s || `${p.full_name} ${p.email}`.toLowerCase().includes(s));
+  const list = profiles.filter(p => !s || `${p.full_name} ${p.email} ${p.username || ""}`.toLowerCase().includes(s));
   return `<div class="card glass"><div class="row" style="margin-bottom:12px"><div><h2>Accounts <span class="sub">${profiles.length}</span></h2><div class="sub">Click an account to change its name, email, password, permissions, admin rights or access.</div></div><span class="grow"></span>
-    <input type="search" id="aq" placeholder="Search name or email" value="${esc(q)}" style="max-width:280px" aria-label="Search accounts"></div>
-    <div class="tw"><table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th class="hide-sm">Joined</th><th class="hide-sm">Last sign-in</th></tr></thead><tbody>
+    <input type="search" id="aq" placeholder="Search name, email or username" value="${esc(q)}" style="max-width:280px" aria-label="Search accounts"></div>
+    <div class="tw"><table><thead><tr><th>Name</th><th>Email and username</th><th>Status</th><th class="hide-sm">Joined</th><th class="hide-sm">Last sign-in</th></tr></thead><tbody>
     ${list.map(p => { const u = users.get(p.id), off = Object.values(p.perms || {}).filter(v => v === false).length;
-      return `<tr class="click" data-user="${p.id}"><td><div class="row" style="gap:10px;flex-wrap:nowrap">${avatar(p)}<b>${esc(p.full_name || "(no name)")}</b></div></td><td>${esc(p.email)}</td>
+      return `<tr class="click" data-user="${p.id}"><td><div class="row" style="gap:10px;flex-wrap:nowrap">${avatar(p)}<b>${esc(p.full_name || "(no name)")}</b></div></td><td>${esc(p.email)}${p.username ? `<div class="sub">${esc(p.username)}</div>` : ""}</td>
       <td><div class="row" style="gap:5px">${p.is_admin ? `<span class="chip ok">Admin</span>` : ""}${isDisabled(p.id) ? `<span class="chip red">Disabled</span>` : `<span class="chip">Active</span>`}${off ? `<span class="chip amber">${off} limited</span>` : ""}${p.id === me.id ? `<span class="chip">You</span>` : ""}</div></td>
       <td class="hide-sm">${esc(fmt(p.created_at))}</td><td class="hide-sm">${esc(u ? ago(u.last_sign_in_at) : "")}</td></tr>`; }).join("") || `<tr><td colspan="5" class="empty">No account matches.</td></tr>`}
     </tbody></table></div></div>`;
@@ -102,6 +106,7 @@ function vCreate() {
     <div class="fg" style="margin-top:14px">
       <label class="f">Full name<input type="text" id="c-name" placeholder="e.g. Priya Sharma"></label>
       <label class="f">Email<input type="email" id="c-email" placeholder="name@${esc(d)}"></label>
+      <label class="f">Username <span class="sub" style="font-weight:400">optional, starts as the part before @</span><input type="text" id="c-user" autocapitalize="none" spellcheck="false" placeholder="e.g. priya.sharma"></label>
       <label class="f">Password<div class="pwrow"><input type="text" id="c-pw" autocomplete="new-password" placeholder="At least 8 characters"><button class="btn" data-act="gen" data-for="c-pw" type="button">Generate</button></div></label>
       <label class="chk"><input type="checkbox" id="c-admin"> Make this person an admin</label>
       <div><b style="font-size:13.5px">What they can use</b>${permBoxes("cp", {})}</div>
@@ -145,6 +150,8 @@ function drawUser(id) {
   $("#drawer").innerHTML = `<div class="row" style="flex-wrap:nowrap">${avatar(p)}<div class="grow"><h2 style="font-size:17px">${esc(p.full_name || "(no name)")}</h2><div class="sub">${esc(p.email)}${u ? ` · last sign-in ${esc(ago(u.last_sign_in_at))}` : ""}</div></div><button class="btn ghost sm" data-act="dclose" aria-label="Close">Close</button></div>
     <div class="row" style="gap:6px;margin:10px 0 4px">${p.is_admin ? `<span class="chip ok">Admin</span>` : ""}${dis ? `<span class="chip red">Disabled</span>` : `<span class="chip">Active</span>`}${self ? `<span class="chip">You</span>` : ""}</div>
     <div class="dsec"><h3>Name</h3><div class="pwrow"><input type="text" id="d-name" value="${esc(p.full_name)}"><button class="btn" data-act="dname">Save</button></div></div>
+    <div class="dsec"><h3>Preview</h3><div class="sub" style="margin-bottom:8px">Open the tracker exactly as ${self ? "a normal user" : "they"} see it: the same pages, buttons and limits. It shows your own tasks, never theirs.</div><button class="btn" data-act="dpreview">Preview tracker as ${esc((p.full_name || p.email).split(" ")[0])}</button></div>
+    <div class="dsec"><h3>Username</h3><div class="pwrow"><input type="text" id="d-user" value="${esc(p.username || "")}" autocapitalize="none" spellcheck="false"><button class="btn" data-act="duser">Save</button></div><div class="sub" style="margin-top:6px">They can sign in with this or their email.</div></div>
     <div class="dsec"><h3>Email they sign in with</h3><div class="pwrow"><input type="email" id="d-email" value="${esc(p.email)}"><button class="btn" data-act="demail">Change</button></div><div class="sub" style="margin-top:6px">Changes at once, no approval needed. Tell them to sign in with the new email.</div></div>
     <div class="dsec"><h3>Password</h3><div class="pwrow"><input type="text" id="d-pw" autocomplete="new-password" placeholder="New password, at least 8 characters"><button class="btn" data-act="gen" data-for="d-pw" type="button">Generate</button><button class="btn" data-act="dpw">Set</button></div><div class="sub" style="margin-top:6px">Share it with them privately. Their current password stops working.</div></div>
     <div class="dsec"><h3>What they can use</h3>${permBoxes("dp", p.perms)}<div style="margin-top:12px"><button class="btn pri" data-act="dperms">Save permissions</button></div></div>
@@ -176,7 +183,8 @@ document.addEventListener("click", async e => {
     case "create": {
       const name = $("#c-name").value.trim(), email = $("#c-email").value.trim().toLowerCase(), pw = $("#c-pw").value;
       if (!name) return toast("Enter the person's name"); if (!email) return toast("Enter their email"); if (pw.length < 8) return toast("Use a password of at least 8 characters");
-      if (await act(() => api.fn("create_user", { full_name: name, email, password: pw, is_admin: $("#c-admin").checked, perms: readPerms("cp") }), `Account created for ${email}`, t)) tab = "accounts", render();
+      const un = $("#c-user").value.trim().toLowerCase(); if (un && !/^[a-z0-9][a-z0-9._-]{1,28}[a-z0-9]$/.test(un)) return toast("Username: use 3 to 30 letters, numbers, dots, dashes or underscores");
+      if (await act(async () => { const r = await api.fn("create_user", { full_name: name, email, password: pw, is_admin: $("#c-admin").checked, perms: readPerms("cp") }); if (un && r && r.id) await api.setUsername(r.id, un); }, `Account created for ${email}`, t)) tab = "accounts", render();
       return;
     }
     case "savesettings": await act(() => api.updateSettings({ allow_signup: $("#s-signup").checked, allowed_domain: $("#s-domain").value.trim().replace(/^@/, ""), allow_email_change: $("#s-email").checked, allow_password_change: $("#s-pw").checked }), "Settings saved", t); return;
@@ -192,6 +200,8 @@ document.addEventListener("click", async e => {
   }
   if (!p) return;
   switch (a) {
+    case "dpreview": window.open(`./?preview=${encodeURIComponent(p.id)}#today`, "_blank"); return;
+    case "duser": { const v = $("#d-user").value.trim().toLowerCase(); if (v === (p.username || "")) return toast("That is already their username"); if (!/^[a-z0-9][a-z0-9._-]{1,28}[a-z0-9]$/.test(v)) return toast("Use 3 to 30 letters, numbers, dots, dashes or underscores"); await act(() => api.setUsername(p.id, v), `Username set to ${v}`, t); return; }
     case "dname": { const n = $("#d-name").value.trim(); if (!n) return toast("Name cannot be empty"); await act(() => api.setName(p.id, n), "Name saved", t); return; }
     case "demail": { const v = $("#d-email").value.trim().toLowerCase(); if (v === (p.email || "").toLowerCase()) return toast("That is already their email"); await act(() => api.fn("change_email", { user_id: p.id, email: v }), `Email changed to ${v}`, t); return; }
     case "dpw": { const v = $("#d-pw").value; if (v.length < 8) return toast("Use a password of at least 8 characters"); if (await act(() => api.fn("set_password", { user_id: p.id, password: v }), "Password set. Share it with them privately.", t)) $("#d-pw") && ($("#d-pw").value = ""); return; }

@@ -140,6 +140,8 @@ function makeApi() {
     async updateAvatar(id, avatar) { ok(await sb.from("profiles").update({ avatar }).eq("id", id)); },
     async addPerson(row) { return ok(await sb.from("people").insert(row).select().single()); },
     async updatePerson(id, patch) { ok(await sb.from("people").update(patch).eq("id", id)); },
+    async loginEmail(u) { const r = await sb.rpc("login_email", { u }); if (r.error) throw r.error; return r.data; },
+    async setUsername(u) { return ok(await sb.rpc("set_my_username", { u })); },
     async siteSettings() { const r = await sb.from("app_settings").select("*").eq("id", 1).maybeSingle(); return r.error ? null : r.data; },
     async signupRules() { const r = await sb.rpc("signup_rules"); return r.error ? null : r.data; },
     async emailRequest() { const r = await sb.from("email_change_requests").select("*").eq("user_id", (await sb.auth.getSession()).data.session.user.id).order("created_at", { ascending: false }).limit(1); return r.error ? null : (r.data || [])[0] || null; },
@@ -165,19 +167,26 @@ const api = window.TT_MOCK_API || makeApi();
 
 /* =========================================================== state */
 let site = null, emailReq = null, rules = null, avMode = null;
+/* Admin preview: an admin opens the tracker as a chosen person sees it (their pages, buttons and limits),
+   on the admin's own data. Their tasks are never shown. Set from admin.html with ?preview=<user id>. */
+try { const q = new URLSearchParams(location.search).get("preview"); if (q) { sessionStorage.setItem("tt_preview", q); history.replaceState(history.state, "", location.pathname + location.hash); } } catch (e) {}
+let preview = null;
+const isAdmin = () => !!(me && me.is_admin && !preview);
 /* Admin-controlled access. A key set to false in the person's perms switches that page or feature off.
    Site-wide switches (app_settings) can also turn off password and email changes for everyone. */
 const PAGE_PERM = { calendar: 1, reports: 1, team: 1, templates: 1 };
 function allow(k) {
   if (!me) return true;
-  if (me.perms && me.perms[k] === false) return false;
+  if (me.is_admin && !preview) return true;
+  const P = preview ? preview.perms : me.perms;
+  if (P && P[k] === false) return false;
   if (k === "change_password" && site && site.allow_password_change === false) return false;
   if (k === "change_email" && site && site.allow_email_change === false) return false;
   return true;
 }
 const OFF_MSG = "Your admin has switched this off for your account";
 const ACT_PERM = { backup: "import_export", restore: "import_export", export: "import_export", import: "import_export", exportsel: "import_export", exportrep: "import_export", xlgo: "import_export", impgo: "import_export", rstgo: "import_export",
-  forward: "forward", bulkfwd: "forward", bfgo: "forward", mailone: "email", mailsel: "email", mailgo: "email", mailcopy: "email", savepw: "change_password", delacct: "delete_account", delacctgo: "delete_account", emreq: "change_email" };
+  forward: "forward", bulkfwd: "forward", bfgo: "forward", mailone: "email", mailsel: "email", mailgo: "email", mailcopy: "email", savepw: "change_password", delacct: "delete_account", delacctgo: "delete_account", emreq: "change_email", saveuser: "change_username" };
 function paintPerms() { ["import_export", "forward", "email", "attachments"].forEach(k => document.body.classList.toggle("np-" + k, !allow(k))); }
 let sugg = [], teamSel = "", newTeamOpen = false, me = null, tasks = [], people = [], cats = [], profiles = [], templates = [], activity = [], notesBy = new Map(), fwd = new Map();
 const openUpd = new Set(), openCl = new Set();
@@ -322,7 +331,7 @@ function renderShell() {
   const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["calendar"], ["reports"], ["team", team().length], ["templates", templates.length || ""], ["settings"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
   const mi = nav.findIndex(([k]) => ["team", "templates", "settings"].includes(k));
   $("#nav").innerHTML = nav.map(([k, c], i) => `${i === mi ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("")
-    + (me.is_admin ? `<a href="admin.html" title="Admin console">${ic("invite")}<span class="nl">Admin console</span></a>` : "");
+    + (isAdmin() ? `<a href="admin.html" title="Admin console">${ic("invite")}<span class="nl">Admin console</span></a>` : "");
   paintPerms();
   $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
   const nm = me.full_name || me.email;
@@ -357,7 +366,7 @@ setInterval(() => { if (!me || document.hidden) return; if (view() === "today") 
 let lastMin = -1; setInterval(() => { const m = nowMin(); if (m === lastMin || !me || document.hidden) return; lastMin = m; const busy = document.body.classList.contains("p-open") || $("#modal").classList.contains("open") || (document.activeElement && document.activeElement.matches && document.activeElement.matches("#page input, #page textarea, #page select")); if (!busy && tasks.some(t => isOpen(t) && t.due_time && left(t) === 0)) render(); }, 15000);
 const greeting = () => { const h = new Date().getHours(), n = (me.full_name || "").split(" ")[0]; return `${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"}${n ? ", " + n : ""}`; };
 function showLogin() {
-  $("#app").hidden = true; $("#login").hidden = false; setTimeout(paintInstall, 0);
+  $("#app").hidden = true; $("#login").hidden = false; setTimeout(paintInstall, 0); if ($("#pvbar")) $("#pvbar").hidden = true;
   const fg = lmode === "forgot", rc = lmode === "recover", su = signup && !lmode;
   $("#lname-wrap").hidden = !su; $("#lname").required = su;
   $("#lemail-wrap").hidden = rc; $("#lemail").required = !rc;
@@ -370,7 +379,9 @@ function showLogin() {
   $("#lswitch").textContent = lmode ? "Back to sign in" : su ? "I already have an account" : "New here? Create an account";
   $("#lforgot").hidden = !!lmode || su;
   $("#lswitch").hidden = !lmode && !su && rules && rules.allow_signup === false;
-  $("#lemail").placeholder = `name@${(rules && rules.domain) || "dynolt.com"}`;
+  $("#lemail-lbl").textContent = su ? "Company email" : "Email or username";
+  $("#lemail").type = su ? "email" : "text";
+  $("#lemail").placeholder = su ? `name@${(rules && rules.domain) || "dynolt.com"}` : `name@${(rules && rules.domain) || "dynolt.com"} or username`;
   if (!rules && api && api.signupRules && !showLogin.asked) { showLogin.asked = 1; api.signupRules().then(r => { rules = r; if (r && $("#app").hidden) showLogin(); }).catch(() => {}); }
   $("#lpass").autocomplete = rc || su ? "new-password" : "current-password";
   paintMode();
@@ -734,7 +745,9 @@ function viewProfile() {
       : mode === "avatar" ? `<div class="avgrid">${PRESETS.map((_, i) => `<button class="avpick${cur === i ? " on" : ""}" data-avpick="${i}" aria-label="Avatar ${i + 1}" aria-pressed="${cur === i}">${presetSvg(i)}</button>`).join("")}</div>`
       : `${a ? `<button class="btn pri" data-act="avclear">Use my initials</button>` : `<p class="sub" style="margin:0">Showing your initials.</p>`}`}</div></div>
   <div class="card"><h2>Your account</h2><div class="fgrid"><label class="f w">Your name<input id="a-name" value="${esc(me.full_name)}"></label><label class="f w">Email<input value="${esc(me.email)}" disabled></label></div>
-    <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button><span class="grow"></span><button class="btn danger" data-act="signout">${ic("out")} Sign out</button></div></div>
+    <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button><span class="grow"></span><button class="btn danger" data-act="signout">${ic("out")} Sign out</button></div>
+    <div class="f w" style="margin-top:16px"><span>Username for signing in</span>${allow("change_username") ? `<div class="row nowrap"><input id="a-user" value="${esc(me.username || "")}" autocapitalize="none" spellcheck="false" aria-label="Username"><button class="btn" data-act="saveuser">Save username</button></div>` : `<input value="${esc(me.username || "")}" disabled aria-label="Username">`}</div>
+    <p class="sub" style="margin:6px 0 0">Sign in with this or your email.${allow("change_username") ? " 3 to 30 letters, numbers, dots, dashes or underscores." : " Ask your admin to change it."}</p></div>
   ${emailCard}
   ${allow("change_password") ? `<div class="card"><h2>Change password</h2><div class="fgrid"><label class="f w">Current password<input type="password" id="a-p0" autocomplete="current-password"></label><label class="f">New password<input type="password" id="a-p1" autocomplete="new-password"></label><label class="f">Repeat it<input type="password" id="a-p2" autocomplete="new-password"></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savepw">Change password</button><span class="sub" style="font-size:12.5px">Forgot it? Sign out and use "Forgot password?"</span></div></div>` : `<div class="card"><h2>Password</h2><p class="sub" style="margin:-4px 0 0">To change your password, ask your admin.</p></div>`}
@@ -765,7 +778,7 @@ function viewAccounts() {
 }
 function viewMore() {
   const items = [["profile", "My profile", "Photo, account, password"], ["calendar", "Calendar", "Due dates by day"], ["reports", "Reports", "How the team is delivering"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
-  if (me.is_admin) items.push(["admin.html", "Admin console", "Accounts, permissions, sign-up, email requests"]);
+  if (isAdmin()) items.push(["admin.html", "Admin console", "Accounts, permissions, sign-up, email requests"]);
   return `<div class="tlist">${items.map(([k, l, s]) => `<a href="${k.endsWith(".html") ? k : "#" + k}" class="trow" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--ink)">${ic(k.endsWith(".html") ? "invite" : VIEWS[k][1])}<span><b>${l}</b><br><span class="sub">${s}</span></span></a>`).join("")}</div>`;
 }
 
@@ -1351,7 +1364,7 @@ function deleteAccountModal() {
     <ul style="margin:10px 0;padding-left:18px;font-size:13.5px;line-height:1.6">
       ${sharedOut ? `<li>${pl(sharedOut, "task")} you shared with people will disappear for them too.</li>` : ""}
       <li>Tasks other people shared with you stay in their trackers. Updates you wrote there keep your name.</li>
-      ${me.is_admin ? "<li>You are the admin. The longest-standing remaining account becomes admin.</li>" : ""}
+      ${isAdmin() ? "<li>You are the admin. The longest-standing remaining account becomes admin.</li>" : ""}
       <li>You can sign up again later with the same email, starting from an empty tracker.</li></ul>
     <div class="row" style="margin-bottom:12px"><button class="btn" data-act="backup">${ic("xls")} Download a backup first</button></div>
     <label class="f"><span>Type <b>DELETE</b> to confirm</span><input id="del-confirm" autocomplete="off" placeholder="DELETE"></label>`,
@@ -1610,8 +1623,18 @@ async function impGo() {
   } catch (e) { toast(`Stopped after ${n}: ${errMsg(e)}`); await reload(); } finally { btn.disabled = false; btn.textContent = "Import"; }
 }
 
+function paintPreview() {
+  let id = null; try { id = sessionStorage.getItem("tt_preview"); } catch (e) {}
+  const t = id && me && me.is_admin ? profiles.find(x => x.id === id) : null;
+  if (id && !t && me && profiles.length) { try { sessionStorage.removeItem("tt_preview"); } catch (e) {} }
+  preview = t ? { id: t.id, name: t.full_name || t.email, perms: t.perms || {} } : null;
+  const b = $("#pvbar"); if (!b) return;
+  b.hidden = !preview; document.body.classList.toggle("pv", !!preview);
+  if (preview) { const off = Object.entries(preview.perms).filter(([, v]) => v === false).length;
+    b.innerHTML = `<span>Previewing as <b>${esc(preview.name)}</b><span class="pvlong">: their pages and buttons${off ? `, ${off} switched off` : ", nothing switched off"}. Tasks shown are yours, not theirs.</span></span><span class="grow"></span><button class="btn" data-act="pvexit">Exit preview</button>`; }
+}
 /* Server-side refusals carry a code before the colon; show the readable part. */
-function friendly(err) { const m = (err && err.message) || String(err); const k = m.match(/^TT_[A-Z_]+:\s*(.*)$/s); return k ? k[1] : errMsg(err); }
+function friendly(err) { const m = (err && err.message) || String(err); const k = m.match(/^TT_[A-Z_]+:\s*(.*)$/s); return k ? k[1][0].toUpperCase() + k[1].slice(1) : errMsg(err); }
 /* =========================================================== load */
 async function reload() {
   if (!me || loading) return; loading = true;
@@ -1620,7 +1643,8 @@ async function reload() {
     fwd = new Map((FW || []).map(r => [r.parent_id, r])); sugg = SG || [];
     notesBy = new Map(); for (const n of N || []) { if (!notesBy.has(n.task_id)) notesBy.set(n.task_id, []); notesBy.get(n.task_id).push(n); }
     tasks = d.tasks; people = d.people; cats = d.categories; profiles = d.profiles; templates = d.templates || []; activity = A || [];
-    const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, avatar: p.avatar || null, perms: p.perms || {}, has_weekly: "weekly_email" in p };
+    const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, avatar: p.avatar || null, perms: p.perms || {}, username: p.username || "", has_weekly: "weekly_email" in p };
+    paintPreview();
     if (api.siteSettings) [site, emailReq] = await Promise.all([api.siteSettings().catch(() => null), api.emailRequest ? api.emailRequest().catch(() => null) : null]);
     const ids = new Set(tasks.map(t => t.id)); [...selected].forEach(id => { if (!ids.has(id)) selected.delete(id); });
     if (!sharedTasks().length) scope = "mine";
@@ -1642,8 +1666,13 @@ async function start() {
 /* =========================================================== events */
 $("#lform").addEventListener("submit", async e => {
   e.preventDefault(); $("#lerr").textContent = ""; $("#lok").textContent = ""; const b = $("#lbtn"), label = b.textContent; b.disabled = true; b.textContent = "Please wait...";
-  const email = $("#lemail").value.trim().toLowerCase(), pw = $("#lpass").value;
+  let email = $("#lemail").value.trim().toLowerCase(); const pw = $("#lpass").value;
   try {
+    if (!signup && lmode !== "recover" && email && !email.includes("@")) {
+      const em = api.loginEmail ? await api.loginEmail(email).catch(() => null) : null;
+      if (!em) throw new Error(lmode === "forgot" ? "No account has that username. Enter your email instead." : "Wrong username or password.");
+      email = em;
+    }
     if (lmode === "forgot") {
       await api.resetPassword(email);
       $("#lok").textContent = `If an account exists for ${email}, a reset link is on its way. Open it on any device. Check Junk if it is not in your inbox within a few minutes.`;
@@ -1719,7 +1748,8 @@ document.addEventListener("click", async e => {
   const a = cl0("[data-act]");
   if (a) {
     const act = a.dataset.act;
-    if (ACT_PERM[act] && !allow(ACT_PERM[act])) { toast(OFF_MSG); return; }
+    if (act === "pvexit") { try { sessionStorage.removeItem("tt_preview"); } catch (e) {} preview = null; paintPreview(); render(); toast("Preview closed. You see everything again."); return; }
+    if (ACT_PERM[act] && !allow(ACT_PERM[act])) { toast(preview ? `${preview.name} cannot use this: switched off for them` : OFF_MSG); return; }
     const acts = {
       bell: () => toggleBell(a), sidemini: () => setMini(!$(".shell").classList.contains("mini")), new: () => openTask(null), kpi: () => { F = { ...blankF(), ...viewToday.k[+a.dataset.i][3] }; location.hash = "tasks"; render(); },
       ftog: () => { showF = !showF; render(); }, clear: () => { F = { ...blankF(), view: F.view }; sort = { k: "urgency", d: 1 }; showF = false; render(); },
@@ -1762,6 +1792,9 @@ document.addEventListener("click", async e => {
       emreq: async () => { const v = ($("#a-newemail").value || "").trim().toLowerCase(), d = (site && site.allowed_domain) || "dynolt.com";
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return toast("Enter a valid email address"); if (!v.endsWith("@" + d)) return toast(`Use an @${d} email address`); if (v === me.email.toLowerCase()) return toast("That is already your email");
         try { await api.requestEmailChange(v); emailReq = await api.emailRequest(); render(); toast("Request sent. You will sign in with the new email once an admin approves it."); } catch (err) { toast(friendly(err)); } },
+      saveuser: async () => { const v = ($("#a-user").value || "").trim().toLowerCase(); if (v === (me.username || "")) return toast("That is already your username");
+        if (!/^[a-z0-9][a-z0-9._-]{1,28}[a-z0-9]$/.test(v)) return toast("Use 3 to 30 letters, numbers, dots, dashes or underscores, starting and ending with a letter or number");
+        try { const u = await api.setUsername(v); me.username = u || v; render(); toast(`Username saved. You can sign in as ${me.username}`); } catch (err) { toast(friendly(err)); } },
       emcancel: async () => { try { await api.cancelEmailChange(); emailReq = await api.emailRequest(); render(); toast("Request cancelled"); } catch (err) { toast(errMsg(err)); } }, install: () => installApp(),
       ntopen: () => { newTeamOpen = true; render(); setTimeout(() => $("#nt-name") && $("#nt-name").focus(), 0); }, ntcancel: () => { newTeamOpen = false; render(); },
       ntsave: () => { const n = ($("#nt-name").value || "").trim().replace(/\s+/g, " "); if (!n) return toast("Type a team name"); if (allTeams().some(x => x.toLowerCase() === n.toLowerCase())) return toast("That team already exists"); setExtraTeams([...extraTeams(), n]); newTeamOpen = false; teamSel = n; render(); toast(`Team ${n} created. Add people to it.`); },
@@ -1769,7 +1802,7 @@ document.addEventListener("click", async e => {
       ntdelyes: async () => { const n = teamSel; try { for (const p of team().filter(p => pTeams(p).includes(n))) await api.updatePerson(p.id, { teams: pTeams(p).filter(x => x !== n) }); setExtraTeams(extraTeams().filter(x => x !== n)); teamSel = ""; await reload(); toast(`Team ${n} deleted`); } catch (err) { toast(errMsg(err)); } }, cancelp: () => fillPersonForm(null), delp: () => { $("#pcf").style.display = "flex"; }, delpno: () => { $("#pcf").style.display = "none"; },
       delpyes: async () => { try { await api.deletePerson(editP.id); editP = null; await reload(); toast("Removed"); } catch (err) { toast(errMsg(err)); } },
       savetpl: async () => { const name = $("#tp-name").value.trim(); if (!name) return toast("Give the template a name"); try { await api.addTemplate({ name, title: $("#tp-title").value.trim() || name, category: $("#tp-cat").value || null, priority: $("#tp-urg").checked ? "HIGH" : null, recurrence: $("#tp-rep").value || null, checklist: $("#tp-cl").value.split("\n").map(s => s.trim()).filter(Boolean).map(text => ({ text, done: false })) }); await reload(); toast("Template saved"); } catch (err) { toast(/duplicate/i.test(err.message || "") ? "A template with that name exists" : errMsg(err)); } },
-      signout: async () => { await api.signOut(); closePanel(true); reload.scoped = false; scope = "mine"; me = null; tasks = []; people = []; selected.clear(); history.replaceState(null, "", location.pathname); closePanel(); render(); },
+      signout: async () => { try { sessionStorage.removeItem("tt_preview"); } catch (e) {} preview = null; $("#pvbar").hidden = true; document.body.classList.remove("pv"); await api.signOut(); closePanel(true); reload.scoped = false; scope = "mine"; me = null; tasks = []; people = []; selected.clear(); history.replaceState(null, "", location.pathname); closePanel(); render(); },
       savename: async () => { const n = $("#a-name").value.trim(); if (!n) return toast("Name cannot be empty"); try { await api.updateName(me.id, n); await reload(); toast("Name saved"); } catch (err) { toast(errMsg(err)); } },
       savepw: async () => {
         const p0 = $("#a-p0").value, p1 = $("#a-p1").value, p2 = $("#a-p2").value, b = $('[data-act="savepw"]');
