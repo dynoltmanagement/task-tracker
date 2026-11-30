@@ -82,6 +82,7 @@ const IC = {
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   check: '<path d="m4 12 5 5L20 6"/>',
   flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   dl: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
   more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
   out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
@@ -322,7 +323,7 @@ function render() {
   document.body.dataset.page = v; setTimeout(paintInstall, 0); setTimeout(saveState, 0);
   renderShell();
   const T = tasks.filter(inScope);
-  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. Names only; they need no login."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Everyone who has signed up. You see names only, never their tasks."], more: ["More", ""] };
+  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. Names only; they need no login."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""] };
   $("#ptitle").textContent = titles[v][0]; $("#psub").textContent = titles[v][1];
   const ae = document.activeElement, keep = ae && ae.id === "q2" ? ae.selectionStart : null;
   $("#page").innerHTML = { today: viewToday, tasks: viewTasks, calendar: viewCalendar, reports: viewReports, team: viewTeam, templates: viewTemplates, settings: viewSettings, accounts: viewAccounts, more: viewMore, profile: viewProfile }[v]();
@@ -640,8 +641,12 @@ function viewTeam() {
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savep">Add</button><button class="btn" data-act="cancelp" hidden>Cancel</button><span class="grow"></span><button class="btn danger" data-act="delp" hidden>Remove</button></div>
     <div class="confirm" id="pcf"><span>Remove this person? Their tasks stay, marked Unassigned.</span><button class="btn danger sm" data-act="delpyes">Remove</button><button class="btn sm" data-act="delpno">Keep</button></div></div>`;
   const S = suggestions();
-  const colleagues = () => S.length ? `<div class="card sugg" id="colleagues" style="margin-top:16px"><h2>Colleagues <span class="sub">${S.length} not on your team</span></h2><p class="sub" style="margin:-6px 0 10px">People who signed up to this tracker with your company email. Add the ones you work with${teamSel ? ` (they go into ${esc(teamSel)})` : ""}. Adding is optional.</p>
-    <div class="sglist">${S.map(a => sgRow(a, false)).join("")}</div></div>` : "";
+  const notIds = new Set(S.map(a => a.id));
+  const colRow = a => notIds.has(a.id) ? `<div class="colr" data-q="${esc((sgName(a) + " " + a.email).toLowerCase())}">${sgRow(a, false)}</div>`
+    : `<div class="colr onteam" data-q="${esc((sgName(a) + " " + a.email).toLowerCase())}" hidden><div class="sgi">${av(sgName(a), 1)}<div class="grow"><b>${esc(sgName(a))}</b><div class="sub">${esc(a.email)}</div></div><span class="chip c-ok">On your team</span></div></div>`;
+  const colleagues = () => sugg.length ? `<div class="card sugg" id="colleagues" style="margin-top:16px"><h2>Colleagues <span class="sub">${S.length ? `${S.length} not on your team` : "everyone is on your team"}</span></h2><p class="sub" style="margin:-6px 0 10px">People who signed up to this tracker with your company email. Add the ones you work with${teamSel ? ` (they go into ${esc(teamSel)})` : ""}. Adding is optional.</p>
+    <div class="search colsearch">${ic("search")}<input id="colq" type="search" placeholder="Search colleagues by name or email" aria-label="Search colleagues" autocomplete="off"></div>
+    <div class="sglist" id="collist">${sugg.map(colRow).join("")}</div><div class="empty" id="colnone" hidden>No colleague matches. They may not have signed up yet, or they use a different email domain.</div></div>` : "";
   h += `<div class="toolbar teambar"><div class="seg tseg">${[["", `All <span>${team().length}</span>`], ...TT.map(x => [x, `${esc(x)} <span>${team().filter(p => pTeams(p).includes(x)).length}</span>`])].map(([k, l]) => `<button class="${teamSel === k ? "on" : ""}" data-teamsel="${esc(k)}">${l}</button>`).join("")}</div>
     ${newTeamOpen ? `<span class="row" style="gap:6px"><input id="nt-name" placeholder="New team name" style="width:200px;min-height:36px"><button class="btn sm pri" data-act="ntsave">Create</button><button class="btn sm" data-act="ntcancel">Cancel</button></span>` : `<button class="btn" data-act="ntopen">${ic("plus")} New team</button>`}
     ${teamSel ? `<button class="btn ghost" data-act="ntdel">Delete team</button>` : ""}<span class="grow"></span>${laySeg("team", [["cards", "Cards", "team"], ["list", "List", "list"]])}</div>
@@ -720,7 +725,7 @@ function viewSettings() {
     <li>Press <b>/</b> to search and <b>N</b> for a new task.</li></ol></div></div></div>`;
 }
 function viewAccounts() {
-  return `<div class="card"><h2>Accounts on this site <span class="sub">${profiles.length}</span></h2><p class="sub" style="margin-top:-4px">Anyone with the link can create an account. Each account is a separate private tracker: you see who has joined, never their tasks.</p>
+  return `<div class="card"><h2>Accounts on this site <span class="sub">${profiles.length}</span></h2><p class="sub" style="margin-top:-4px">Only you see this page, because you are the site admin. Other users never see it. Anyone with the link can create an account; each account is a separate private tracker, and you see who has joined, never their tasks.</p>
     <div class="tw"><table class="t"><thead><tr><th>Name</th><th>Email</th><th>Joined</th></tr></thead><tbody>${profiles.map(p => `<tr><td>${av(p.full_name || p.email, 1)} ${esc(p.full_name)}${p.is_admin ? ` <span class="chip c-ok">Admin</span>` : ""}</td><td>${esc(p.email)}</td><td>${esc(fmt(p.created_at))}</td></tr>`).join("")}</tbody></table></div>
     <p class="tiny" style="margin-top:10px">To remove an account or reset a password, use the Supabase dashboard (Authentication, Users).</p></div>`;
 }
@@ -1748,6 +1753,12 @@ function redrawFx() { const box = $("#mb .fx"); if (box) box.outerHTML = fxHtml(
 function syncSplit() { fxSync(); if (!SPL) return; $$("#mb [data-sp]").forEach(el => { SPL.rows[+el.dataset.i][el.dataset.sp] = el.value; }); }
 function redrawKeep() { const note = $("#e-new")?.value || ""; drawPanel(); $("#e-new").value = note; if (editing.id) { loadHistory(editing); if (mine(editing)) loadFiles(editing); } }
 function addChecklist() { const i = $("#e-clnew"), v = i.value.trim(); if (!v) return; syncDraft(); draft.checklist.push({ text: v, done: false }); redrawKeep(); $("#e-clnew").focus(); }
+document.addEventListener("input", e => {
+  if (e.target.id !== "colq") return;
+  const q = e.target.value.trim().toLowerCase(); let n = 0;
+  $$("#collist .colr").forEach(r => { const hit = q ? r.dataset.q.includes(q) : !r.classList.contains("onteam"); r.hidden = !hit; if (hit) n++; });
+  const none = $("#colnone"); if (none) none.hidden = n > 0 || !q;
+});
 document.addEventListener("change", async e => {
   const t = e.target;
   if (t.dataset.sel) { const id = +t.dataset.sel; t.checked ? selected.add(id) : selected.delete(id); render(); return; }
