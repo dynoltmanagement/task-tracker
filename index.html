@@ -915,6 +915,21 @@ body::before,body::after{opacity:.6!important}
 .sec h3{flex-wrap:wrap;row-gap:2px}.sec h3 .sub{white-space:nowrap}
 .btn{white-space:nowrap}
 .hist>div{overflow-wrap:anywhere}
+/* v42: everything the admin can switch off per person */
+body.np-create_tasks #add,body.np-create_tasks #fab,body.np-create_tasks [data-act=new],body.np-create_tasks [data-act=dup],
+body.np-delete_tasks [data-act=del],body.np-delete_tasks [data-act=bulkdel],
+body.np-subtasks [data-act=addsub],body.np-subtasks [data-act=splitsub],
+body.np-bulk [data-act=bulkdel],
+body.np-board [data-lay="tasks:board"],
+body.np-recurring label:has(#e-recurrence),body.np-blocked_by label:has(#e-blocked_by),
+body.np-share_tracker label:has(#p-shared),
+body.np-categories #catcard,
+body.np-notifications .bellw,
+body.np-install [data-act=install],
+body.np-dark_mode .mode,
+body.np-change_name [data-act=savename],
+body.np-change_picture .ph3,body.np-change_picture .avseg,body.np-change_picture .avbody{display:none!important}
+body.np-bulk [data-sel],body.np-bulk [data-selall]{visibility:hidden!important;pointer-events:none}
 /* v41: sign out within reach */
 .side .me .meout{flex:none;color:var(--red-ink)}.side .me .melink{min-width:0;flex:1}
 .side .me{gap:6px}

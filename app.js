@@ -207,9 +207,14 @@ function allow(k) {
   return true;
 }
 const OFF_MSG = "Your admin has switched this off for your account";
-const ACT_PERM = { backup: "import_export", restore: "import_export", export: "import_export", import: "import_export", exportsel: "import_export", exportrep: "import_export", xlgo: "import_export", impgo: "import_export", rstgo: "import_export",
-  forward: "forward", bulkfwd: "forward", bfgo: "forward", mailone: "email", mailsel: "email", mailgo: "email", mailcopy: "email", savepw: "change_password", delacct: "delete_account", delacctgo: "delete_account", emreq: "change_email", saveuser: "change_username" };
-function paintPerms() { ["import_export", "forward", "email", "attachments"].forEach(k => document.body.classList.toggle("np-" + k, !allow(k))); }
+const ACT_PERM = { bulkdel: "delete_tasks", backup: "import_export", restore: "import_export", export: "import_export", import: "import_export", exportsel: "import_export", exportrep: "import_export", xlgo: "import_export", impgo: "import_export", rstgo: "import_export",
+  forward: "forward", bulkfwd: "forward", bfgo: "forward", mailone: "email", mailsel: "email", mailgo: "email", mailcopy: "email", savepw: "change_password", delacct: "delete_account", delacctgo: "delete_account", emreq: "change_email", saveuser: "change_username",
+  new: "create_tasks", dup: "create_tasks", del: "delete_tasks", delyes: "delete_tasks", addsub: "subtasks", splitsub: "subtasks", bulkdone: "bulk", bulkurgent: "bulk",
+  addcat: "categories", install: "install", savename: "change_name", avclear: "change_picture", bell: "notifications" };
+/* Every key the admin can switch off per person. Shown as body classes (np-<key>) so the matching controls disappear. */
+const PERM_KEYS = ["calendar", "reports", "team", "templates", "create_tasks", "delete_tasks", "subtasks", "bulk", "board", "recurring", "blocked_by", "attachments", "forward", "email",
+  "share_tracker", "categories", "import_export", "notifications", "install", "dark_mode", "change_name", "change_picture", "change_username", "change_password", "change_email", "delete_account"];
+function paintPerms() { PERM_KEYS.forEach(k => document.body.classList.toggle("np-" + k, !allow(k))); if (!allow("board") && LAY.tasks === "board") LAY.tasks = "list"; }
 let sugg = [], teamSel = "", newTeamOpen = false, me = null, tasks = [], people = [], cats = [], profiles = [], templates = [], activity = [], notesBy = new Map(), fwd = new Map();
 const openUpd = new Set(), openCl = new Set();
 let scope = "mine", editing = null, loading = false, signup = false, lmode = LINK_RECOVERY ? "recover" : LINK_ERROR ? "forgot" : "", calMonth = null, repDays = 90;
@@ -768,7 +773,7 @@ function viewProfile() {
     <div class="avbody">${mode === "photo" ? `<label class="btn pri">${ic("up")} ${a.startsWith("data:") ? "Change photo" : "Upload a photo"}<input type="file" id="a-photo" accept="image/*" hidden></label><p class="sub" style="margin:8px 0 0">JPG or PNG. It is cropped to a circle.</p>`
       : mode === "avatar" ? `<div class="avgrid">${PRESETS.map((_, i) => `<button class="avpick${cur === i ? " on" : ""}" data-avpick="${i}" aria-label="Avatar ${i + 1}" aria-pressed="${cur === i}">${presetSvg(i)}</button>`).join("")}</div>`
       : `${a ? `<button class="btn pri" data-act="avclear">Use my initials</button>` : `<p class="sub" style="margin:0">Showing your initials.</p>`}`}</div></div>
-  <div class="card"><h2>Your account</h2><div class="fgrid"><label class="f w">Your name<input id="a-name" value="${esc(me.full_name)}"></label><label class="f w">Email<input value="${esc(me.email)}" disabled></label></div>
+  <div class="card"><h2>Your account</h2><div class="fgrid"><label class="f w">Your name<input id="a-name" value="${esc(me.full_name)}"${allow("change_name") ? "" : " disabled"}></label><label class="f w">Email<input value="${esc(me.email)}" disabled></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button></div>
     ${me.has_user ? `<div class="f w" style="margin-top:16px"><span>Username for signing in</span>${allow("change_username") ? `<div class="row nowrap"><input id="a-user" value="${esc(me.username || "")}" autocapitalize="none" spellcheck="false" aria-label="Username"><button class="btn" data-act="saveuser">Save username</button></div>` : `<input value="${esc(me.username || "")}" disabled aria-label="Username">`}</div>
     <p class="sub" style="margin:6px 0 0">Sign in with this or your email.${allow("change_username") ? " 3 to 30 letters, numbers, dots, dashes or underscores." : " Ask your admin to change it."}</p>` : ""}</div>
@@ -782,7 +787,7 @@ function viewProfile() {
 }
 function viewSettings() {
   return `<div class="grid2"><div class="stack">
-  <div class="card"><h2>Categories</h2><div class="row" style="gap:6px">${cats.map(c => `<span class="tag" style="padding:4px 4px 4px 10px;gap:4px">${esc(c.name)} <button class="btn icon ghost sm" style="width:24px;min-height:24px" data-delcat="${c.id}" aria-label="Remove ${esc(c.name)}">${ic("x")}</button></span>`).join("") || `<span class="sub">No categories yet.</span>`}</div>
+  <div class="card" id="catcard"><h2>Categories</h2><div class="row" style="gap:6px">${cats.map(c => `<span class="tag" style="padding:4px 4px 4px 10px;gap:4px">${esc(c.name)} <button class="btn icon ghost sm" style="width:24px;min-height:24px" data-delcat="${c.id}" aria-label="Remove ${esc(c.name)}">${ic("x")}</button></span>`).join("") || `<span class="sub">No categories yet.</span>`}</div>
     <div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="a-cat" placeholder="New category, e.g. CQA"><button class="btn" data-act="addcat">Add</button></div></div></div>
   <div class="stack"><div class="card" id="data"><h2>Your data</h2><p class="sub" style="margin-top:-4px">Download a full backup now and then and keep it somewhere safe, such as OneDrive. If anything is ever lost, use <b>Restore from backup</b> with that file.</p>
     <div class="row"><button class="btn pri" data-act="backup">${ic("xls")} Download full backup</button><button class="btn" data-act="restore">${ic("up")} Restore from backup</button><button class="btn" data-act="export">${ic("xls")} Custom Excel export</button><button class="btn" data-act="import">${ic("up")} Import from Excel</button></div></div>
@@ -1744,7 +1749,7 @@ document.addEventListener("click", async e => {
   const rs = cl0("[data-rset]"); if (rs) { const v = rs.dataset.rset, set = v === "none" ? [] : v === "all" ? RIGHTS.map(r => r[0]) : DEF_CAN; $$("[data-right]").forEach(x => x.checked = set.includes(x.dataset.right)); return; }
   const fr = cl0("[data-fxrm]"); if (fr) { fxSync(); FX.files.splice(+fr.dataset.fxrm, 1); if (SPL) { syncSplit(); drawSplit(); } else redrawFx(); return; }
   const sr = cl0("[data-sprm]"); if (sr && SPL) { syncSplit(); SPL.rows.splice(+sr.dataset.sprm, 1); drawSplit(); return; }
-  const ly = cl0("[data-lay]"); if (ly) { const [k, v] = ly.dataset.lay.split(":"); LAY[k] = v; ls.set("tt-lay-" + k, v); render(); return; }
+  const ly = cl0("[data-lay]"); if (ly) { const [k, v] = ly.dataset.lay.split(":"); if (k === "tasks" && v === "board" && !allow("board")) return toast(OFF_MSG); LAY[k] = v; ls.set("tt-lay-" + k, v); render(); return; }
   const crow = cl0("[data-clrow]"); if (crow) { const id = +crow.dataset.clrow; openCl.has(id) ? openCl.delete(id) : openCl.add(id); render(); return; }
   const rca = cl0("[data-rclall]"); if (rca) { const t = tById(+rca.dataset.rclall); try { await api.updateTask(t.id, { checklist: allTicked(t) }); await reload(); toast(`All checklist items on #${t.no} ticked`); } catch (err) { toast(errMsg(err)); } return; }
   const ub = cl0("[data-upd]"); if (ub) { const id = +ub.dataset.upd; openUpd.has(id) ? openUpd.delete(id) : openUpd.add(id); render(); return; }
@@ -1754,6 +1759,7 @@ document.addEventListener("click", async e => {
     if (anchor) setTimeout(() => { const el = document.getElementById(anchor); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }, 80);
     return; }
   const am = cl0("[data-avmode]"); if (am) { avMode = am.dataset.avmode; render(); return; }
+  if (cl0("[data-avpick],[data-avmode]") && !allow("change_picture")) return toast(OFF_MSG);
   const ap = cl0("[data-avpick]"); if (ap) { setAvatar("preset:" + ap.dataset.avpick, "Avatar saved"); return; }
   const ep = cl0("[data-editp]"); if (ep) { fillPersonForm(people.find(p => String(p.id) === ep.dataset.editp)); return; }
   const ts = cl0("[data-teamsel]"); if (ts) { teamSel = ts.dataset.teamsel; render(); return; }
@@ -1762,7 +1768,7 @@ document.addEventListener("click", async e => {
   const sh2 = cl0("[data-sghide]"); if (sh2) { const h = dismissed(); h.add(sh2.dataset.sghide); try { localStorage.setItem(dismissKey(), JSON.stringify([...h])); } catch (e) {} renderShell(); if ($("#pop").innerHTML) $("#pop").innerHTML = bellPop(); toast("Moved to Colleagues on the Team page"); return; }
   const gc = cl0("[data-gocol]"); if (gc) { e.preventDefault(); $("#pop").innerHTML = ""; location.hash = "team"; render(); setTimeout(() => { const c = $("#colleagues"); if (c) c.scrollIntoView({ behavior: "smooth" }); }, 50); return; }
   const mp = cl0("[data-mailp]"); if (mp) { const pid = +mp.dataset.mailp; openMail(tasks.filter(t => mine(t) && t.person_id === pid && needsAction(t))); return; }
-  const dc = cl0("[data-delcat]"); if (dc) { try { await api.deleteCategory(+dc.dataset.delcat); await reload(); } catch (err) { toast(errMsg(err)); } return; }
+  const dc = cl0("[data-delcat]"); if (dc && !allow("categories")) return toast(OFF_MSG); if (dc) { try { await api.deleteCategory(+dc.dataset.delcat); await reload(); } catch (err) { toast(errMsg(err)); } return; }
   const ut = cl0("[data-usetpl]"); if (ut) { const t = templates.find(x => String(x.id) === ut.dataset.usetpl); openTask(null, { title: t.title, category: t.category, priority: t.priority, recurrence: t.recurrence, checklist: t.checklist || [] }); return; }
   const dt = cl0("[data-deltpl]"); if (dt) { try { await api.deleteTemplate(+dt.dataset.deltpl); await reload(); toast("Template deleted"); } catch (err) { toast(errMsg(err)); } return; }
   const cm = cl0("[data-cal]"); if (cm) { const k = +cm.dataset.cal, b = calMonth || TODAY().slice(0, 7); if (!k) calMonth = null; else { const d = new Date(b + "-15T12:00:00"); d.setMonth(d.getMonth() + k); calMonth = iso(d).slice(0, 7); } render(); return; }
@@ -1777,6 +1783,7 @@ document.addEventListener("click", async e => {
   if (a) {
     const act = a.dataset.act;
     if (act === "pvexit") { try { sessionStorage.removeItem("tt_preview"); } catch (e) {} preview = null; paintPreview(); await reload(); toast("Preview closed. Back to your own tracker."); return; }
+    if (act === "bulkdel" && !allow("bulk")) { toast(OFF_MSG); return; }
     if (ACT_PERM[act] && !allow(ACT_PERM[act])) { toast(preview ? `${preview.name} cannot use this: switched off for them` : OFF_MSG); return; }
     const acts = {
       bell: () => toggleBell(a), sidemini: () => setMini(!$(".shell").classList.contains("mini")), new: () => openTask(null), kpi: () => { F = { ...blankF(), ...viewToday.k[+a.dataset.i][3] }; location.hash = "tasks"; render(); },
@@ -1894,6 +1901,7 @@ document.addEventListener("change", async e => {
   if (t.id === "e-can_see") { $$("[data-right]").forEach(x => x.disabled = !t.checked); const r = $(".rights"); if (r) r.style.opacity = t.checked ? "" : ".5"; return; }
   if (t.dataset.cli !== undefined && draft) { syncDraft(); draft.checklist[+t.dataset.cli].done = t.checked; t.closest(".cli").classList.toggle("done", t.checked); const c = draft.checklist, d = c.filter(x => x.done).length; const pr = $(".prog i"); if (pr) pr.style.width = d / c.length * 100 + "%"; const s = t.closest(".sec").querySelector("h3 .sub"); if (s) s.textContent = `${d} of ${c.length} done`; return; }
   if (t.id === "e-tpl") { const tp = templates.find(x => String(x.id) === t.value); if (tp) { syncDraft(); Object.assign(draft, { title: draft.title || tp.title, category: tp.category, priority: tp.priority, recurrence: tp.recurrence, checklist: (tp.checklist || []).map(x => ({ text: x.text, done: false })) }); drawPanel(); $("#e-tpl").value = t.value; } return; }
+  if (t.id === "a-photo" && !allow("change_picture")) { t.value = ""; return toast(OFF_MSG); }
   if (t.id === "a-photo") { const f = t.files[0]; t.value = ""; if (!f) return; if (!/^image\//.test(f.type)) return toast("Choose a picture file (JPG or PNG)"); if (f.size > 15 * 1048576) return toast("That picture is over 15 MB. Choose a smaller one.");
     try { toast("Saving your photo..."); await setAvatar(await photoToDataUrl(f), "Profile picture saved"); } catch (err) { toast(err.message || "Could not read that picture"); } return; }
   if (t.id === "fx-files") { const add = [...t.files]; const big = add.find(f => f.size > 10485760); if (big) { t.value = ""; return toast(`${big.name} is over 10 MB`); } fxSync(); FX.files.push(...add); t.value = ""; if (SPL) { syncSplit(); drawSplit(); } else redrawFx(); return; }
@@ -1915,7 +1923,7 @@ document.addEventListener("keydown", e => {
   if (e.target.id === "e-clnew" && e.key === "Enter") { e.preventDefault(); addChecklist(); return; }
   if (e.target.closest("input,textarea,select") || !me) return;
   if (e.key === "/") { e.preventDefault(); const q = window.innerWidth > 860 ? $("#q") : $("#q2"); if (q) q.focus(); }
-  if (e.key.toLowerCase() === "n" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openTask(null); }
+  if (e.key.toLowerCase() === "n" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); newTask(); }
 });
 /* Board drag and drop (computer). On phones, open the card and change it there. */
 let dragId = null;
@@ -1929,11 +1937,12 @@ new MutationObserver(() => addEyes()).observe(document.body, { childList: true, 
 $("#px").onclick = () => closePanel();
 $("#mx").addEventListener("click", e => { if (RSN) { e.stopImmediatePropagation(); endReason(null); } }, true); $("#shade").onclick = closePanel; $("#mx").onclick = closeModal;
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal") { if (RSN) endReason(null); else closeModal(); } });
-$("#add").onclick = () => openTask(null); $("#fab").onclick = () => openTask(null);
+const newTask = () => allow("create_tasks") ? openTask(null) : toast(OFF_MSG);
+$("#add").onclick = newTask; $("#fab").onclick = newTask;
 document.addEventListener("visibilitychange", () => { if (!document.hidden) reload(); });
 setInterval(() => { if (!document.hidden && !document.body.classList.contains("p-open") && !$("#modal").classList.contains("open")) reload(); }, 60000);
 function paintMode() { const d = document.documentElement.dataset.mode === "dark"; $$(".mode").forEach(b => { b.innerHTML = ic(d ? "sun" : "moon"); b.setAttribute("aria-label", d ? "Switch to light mode" : "Switch to dark mode"); b.title = d ? "Light mode" : "Dark mode"; }); }
-document.addEventListener("click", e => { const b = e.target.closest(".mode"); if (!b) return; const r = document.documentElement; if (r.dataset.mode === "dark") delete r.dataset.mode; else r.dataset.mode = "dark"; ls.set("tt-mode", r.dataset.mode || "light"); paintMode(); });
+document.addEventListener("click", e => { const b = e.target.closest(".mode"); if (!b) return; if (!allow("dark_mode")) return; const r = document.documentElement; if (r.dataset.mode === "dark") delete r.dataset.mode; else r.dataset.mode = "dark"; ls.set("tt-mode", r.dataset.mode || "light"); paintMode(); });
 /* Sidebar width: drag the right edge (180 to 380 px), double-click it to reset, or collapse to icons. Remembered on this computer. */
 const SW_MIN = 180, SW_MAX = 380, SW_DEF = 236;
 function setSw(w) { w = Math.round(Math.min(SW_MAX, Math.max(SW_MIN, w))); document.documentElement.style.setProperty("--sw", w + "px"); return w; }

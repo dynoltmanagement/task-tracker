@@ -11,8 +11,11 @@ function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = 
 /* Same keys the tracker uses. Unticked means that person cannot use it. */
 const PERMS = [
   ["Pages", [["calendar", "Calendar"], ["reports", "Reports"], ["team", "Team"], ["templates", "Templates"]]],
-  ["Features", [["import_export", "Import, export, backup and restore"], ["forward", "Forward and split tasks"], ["email", "Email tasks"], ["attachments", "Attachments"]]],
-  ["Own account", [["change_password", "Change own password"], ["change_email", "Request an email change"], ["change_username", "Change own username"], ["delete_account", "Delete own account"]]],
+  ["Tasks", [["create_tasks", "Create and duplicate tasks"], ["delete_tasks", "Delete tasks"], ["subtasks", "Subtasks and splitting a task"], ["bulk", "Select many tasks at once"], ["board", "Board view"],
+    ["recurring", "Repeating tasks"], ["blocked_by", "\"Blocked by\" links"], ["attachments", "Attachments"], ["forward", "Forward and split shared tasks"], ["email", "Email tasks"]]],
+  ["Team and data", [["share_tracker", "Let team members sign in to see their tasks"], ["categories", "Add and remove categories"], ["import_export", "Import, export, backup and restore"]]],
+  ["App", [["notifications", "Notifications bell"], ["install", "Download the app"], ["dark_mode", "Switch light and dark mode"]]],
+  ["Own account", [["change_name", "Change own name"], ["change_picture", "Change profile picture"], ["change_username", "Change own username"], ["change_password", "Change own password"], ["change_email", "Request an email change"], ["delete_account", "Delete own account"]]],
 ];
 const ALLKEYS = PERMS.flatMap(g => g[1].map(x => x[0]));
 
@@ -98,7 +101,8 @@ function vAccounts() {
       <td class="hide-sm">${esc(fmt(p.created_at))}</td><td class="hide-sm">${esc(u ? ago(u.last_sign_in_at) : "")}</td></tr>`; }).join("") || `<tr><td colspan="5" class="empty">No account matches.</td></tr>`}
     </tbody></table></div></div>`;
 }
-const permBoxes = (prefix, perms) => PERMS.map(([g, items]) => `<div class="ptitle">${g}</div><div class="perms">${items.map(([k, l]) => `<label class="chk"><input type="checkbox" data-${prefix}="${k}"${(perms || {})[k] === false ? "" : " checked"}> ${l}</label>`).join("")}</div>`).join("");
+const permBoxes = (prefix, perms) => `<div class="row" style="gap:6px;margin-top:6px"><span class="sub grow">Ticked means they can use it. Today, Tasks, Settings and My profile are always available. Admins always have everything.</span><button class="btn sm" type="button" data-pall="${prefix}" data-v="1">Tick all</button><button class="btn sm" type="button" data-pall="${prefix}" data-v="0">Untick all</button></div>`
+  + PERMS.map(([g, items], gi) => `<div class="ptitle row" style="gap:8px;margin-top:16px"><span class="grow">${g}</span><button class="linkb" type="button" data-pgrp="${prefix}:${gi}" data-v="1">All</button><button class="linkb" type="button" data-pgrp="${prefix}:${gi}" data-v="0">None</button></div><div class="perms">${items.map(([k, l]) => `<label class="chk"><input type="checkbox" data-${prefix}="${k}" data-g="${gi}"${(perms || {})[k] === false ? "" : " checked"}> ${l}</label>`).join("")}</div>`).join("");
 const genPw = () => { const c = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; const a = new Uint32Array(12); crypto.getRandomValues(a); return [...a].map(n => c[n % c.length]).join("") + "!7"; };
 function vCreate() {
   const d = settings ? settings.allowed_domain : "dynolt.com";
@@ -170,6 +174,8 @@ async function act(fn, okMsg, btn) {
   catch (e) { toast(errMsg(e)); return false; } finally { if (btn) btn.disabled = false; }
 }
 document.addEventListener("click", async e => {
+  const pa = e.target.closest("[data-pall],[data-pgrp]");
+  if (pa) { const on = pa.dataset.v === "1"; if (pa.dataset.pall) $$(`[data-${pa.dataset.pall}]`).forEach(c => c.checked = on); else { const [pre, gi] = pa.dataset.pgrp.split(":"); $$(`[data-${pre}][data-g="${gi}"]`).forEach(c => c.checked = on); } return; }
   const t = e.target.closest("[data-tab],[data-user],[data-act],[data-approve],[data-reject]"); if (!t) return;
   if (t.dataset.tab) { tab = t.dataset.tab; closeDrawer(); render(); return; }
   if (t.dataset.user) { openId = t.dataset.user; drawUser(openId); return; }
