@@ -859,6 +859,15 @@ body::before,body::after{opacity:.8!important}
 .fxf{display:inline-flex;align-items:center;gap:2px;padding-right:2px;max-width:260px}
 .fxf .btn{width:24px;min-height:24px;padding:0}
 .fx textarea{color:var(--ink)!important}
+
+/* download app */
+.installbtn{margin:10px 4px 0;justify-content:flex-start;gap:10px;width:calc(100% - 8px)}
+.installbtn .i{width:18px;height:18px}
+.shell.mini .installbtn{width:auto;justify-content:center}.shell.mini .installbtn .lbl{display:none}
+.iapp{display:flex;gap:14px;align-items:center;margin-bottom:6px}.iapp img{border-radius:14px;box-shadow:0 6px 16px -8px rgba(0,0,0,.4)}
+.isteps{margin:12px 0 0;padding-left:20px;line-height:1.6}.isteps li{margin:4px 0}
+[data-act-wrap][hidden],[data-act=install][hidden]{display:none!important}
+@media(max-width:860px){.installbtn{display:none!important}}
 </style>
 </head>
 <body>
@@ -877,7 +886,7 @@ body::before,body::after{opacity:.8!important}
     <div class="lerr" id="lerr" role="alert"></div>
     <div class="lok" id="lok" role="status"></div>
     <button type="button" class="linkbtn" id="lswitch">New here? Create an account</button>
-    <div class="row" style="margin-top:12px;justify-content:flex-end"><button type="button" class="btn icon ghost mode" aria-label="Dark mode"></button></div>
+    <div class="row" style="margin-top:12px;justify-content:space-between"><button type="button" class="linkbtn" data-act="install" hidden>Download the app</button><button type="button" class="btn icon ghost mode" aria-label="Dark mode"></button></div>
   </form>
 </section>
 
@@ -886,11 +895,12 @@ body::before,body::after{opacity:.8!important}
     <div class="shead"><img class="logo logo-l" src="logo.png" alt="Dynolt"><img class="logo logo-d" src="logo-dark.png" alt="Dynolt"><img class="logo-m" src="icon.png" alt="Dynolt"><button class="btn icon ghost sbtn" data-act="sidemini" aria-label="Collapse sidebar" title="Collapse sidebar"></button></div>
     <nav class="nav" id="nav"></nav>
     <div class="sideart" aria-hidden="true"></div>
+    <button class="btn installbtn" data-act="install" hidden><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span class="lbl">Download app</span></button>
     <div class="me"><div class="av" id="meav"></div><div class="who2"><div class="nm" id="menm"></div><div class="tiny" id="meem"></div></div><button class="btn icon ghost mode" aria-label="Dark mode"></button></div>
     <div class="sgrip" title="Drag to resize. Double-click to reset." aria-hidden="true"></div>
   </aside>
   <div class="main">
-    <div class="mtop"><img class="logo logo-l" src="logo.png" alt="Dynolt"><img class="logo logo-d" src="logo-dark.png" alt="Dynolt"><span class="grow"></span><button class="btn icon ghost mode" aria-label="Dark mode"></button><div class="bellw"><button class="btn icon ghost" data-act="bell" aria-label="Notifications"></button><span class="badge" data-badge hidden></span></div></div>
+    <div class="mtop"><img class="logo logo-l" src="logo.png" alt="Dynolt"><img class="logo logo-d" src="logo-dark.png" alt="Dynolt"><span class="grow"></span><button class="btn icon ghost" data-act="install" aria-label="Download app" title="Download app" hidden><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></button><button class="btn icon ghost mode" aria-label="Dark mode"></button><div class="bellw"><button class="btn icon ghost" data-act="bell" aria-label="Notifications"></button><span class="badge" data-badge hidden></span></div></div>
     <header class="top">
       <div class="grow"><h1 id="ptitle"></h1><span class="sub" id="psub"></span></div>
       <label class="search"><span class="sr" hidden>Search</span><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="q" placeholder="Search tasks  (press /)"></label>

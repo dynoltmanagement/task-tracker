@@ -49,6 +49,7 @@ const IC = {
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   check: '<path d="m4 12 5 5L20 6"/>',
   flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  dl: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
   more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
   out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
@@ -284,7 +285,7 @@ function render() {
   if (!me) { showLogin(); return; }
   $("#login").hidden = true; $("#app").hidden = false;
   const v = view();
-  document.body.dataset.page = v;
+  document.body.dataset.page = v; setTimeout(paintInstall, 0);
   renderShell();
   const T = tasks.filter(inScope);
   const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. Names only; they need no login."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Your account, lists and data"], accounts: ["Accounts", "Everyone who has signed up. You see names only, never their tasks."], more: ["More", ""] };
@@ -299,7 +300,7 @@ setInterval(() => { if (!me || document.hidden) return; if (view() === "today") 
 let lastMin = -1; setInterval(() => { const m = nowMin(); if (m === lastMin || !me || document.hidden) return; lastMin = m; const busy = document.body.classList.contains("p-open") || $("#modal").classList.contains("open") || (document.activeElement && document.activeElement.matches && document.activeElement.matches("#page input, #page textarea, #page select")); if (!busy && tasks.some(t => isOpen(t) && t.due_time && left(t) === 0)) render(); }, 15000);
 const greeting = () => { const h = new Date().getHours(), n = (me.full_name || "").split(" ")[0]; return `${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"}${n ? ", " + n : ""}`; };
 function showLogin() {
-  $("#app").hidden = true; $("#login").hidden = false;
+  $("#app").hidden = true; $("#login").hidden = false; setTimeout(paintInstall, 0);
   const fg = lmode === "forgot", rc = lmode === "recover", su = signup && !lmode;
   $("#lname-wrap").hidden = !su; $("#lname").required = su;
   $("#lemail-wrap").hidden = rc; $("#lemail").required = !rc;
@@ -395,6 +396,25 @@ function heroPanel(T, k) {
       <p class="chgcap">${N ? `One block per open task, most urgent first.${N > MAX ? ` Scaled to ${MAX} blocks.` : ""} Green is on track, grey has no due date.` : "No open tasks."}</p>
       <div class="reads">${k.map((x, i) => `<button class="read ${x[2]}" data-act="kpi" data-i="${i}"><b>${x[1]}</b><span>${sw[i] ? `<i class="sw s-${sw[i]}"></i>` : ""}${esc(x[0])}</span></button>`).join("")}</div>
     </div></section>`;
+}
+
+/* =========================================================== Download app (installable web app) */
+let installEvt = null;
+const isStandalone = () => { try { return matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; } catch (e) { return false; } };
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function paintInstall() { const hide = isStandalone(); $$("[data-act=install]").forEach(b => { b.hidden = hide; }); }
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; paintInstall(); });
+window.addEventListener("appinstalled", () => { installEvt = null; paintInstall(); closeModal(); toast("App installed. Open Dynolt Tasks from your home screen or apps list."); });
+if ("serviceWorker" in navigator && location.protocol === "https:") window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+async function installApp() {
+  if (isStandalone()) return toast("You are already using the app");
+  if (installEvt) { const e = installEvt; installEvt = null; e.prompt(); try { const r = await e.userChoice; if (r && r.outcome === "dismissed") toast("Not installed. You can install it any time from here."); } catch (err) {} paintInstall(); return; }
+  const ios = isIOS(), android = /android/i.test(navigator.userAgent);
+  const steps = ios ? `<ol class="isteps"><li>Open this site in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (the square with an arrow pointing up).</li><li>Scroll and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>`
+    : android ? `<ol class="isteps"><li>Open this site in <b>Chrome</b>, <b>Edge</b> or <b>Samsung Internet</b>.</li><li>Tap the browser menu (three dots or lines).</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>, then confirm.</li></ol>`
+    : `<ol class="isteps"><li>Open this site in <b>Microsoft Edge</b> or <b>Google Chrome</b>.</li><li>Click the install icon at the right end of the address bar (a small screen with an arrow), or open the menu (three dots) and choose <b>Apps</b> then <b>Install this site as an app</b>.</li><li>Click <b>Install</b>. Dynolt Tasks opens in its own window and appears in the Start menu.</li></ol>`;
+  openModal("Download the app", `<div class="iapp"><img src="icon-192.png" alt="" width="64" height="64"><div><b>Dynolt Task Tracker</b><div class="sub">Opens in its own window, with its own icon, like any other app.</div></div></div>${steps}
+    <p class="sub" style="margin:12px 0 0">The app always shows the latest version of the site. When the site is updated, the app updates on its own the next time it opens. No downloads from an app store.</p>`, `<button class="btn" data-act="mclose">Close</button>`);
 }
 
 /* =========================================================== Tasks */
@@ -637,6 +657,7 @@ function viewSettings() {
   return `<div class="grid2"><div class="stack">
   <div class="card"><h2>Your account</h2><div class="fgrid"><label class="f w">Your name<input id="a-name" value="${esc(me.full_name)}"></label><label class="f w">Email<input value="${esc(me.email)}" disabled></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button><span class="grow"></span><button class="btn danger" data-act="signout">${ic("out")} Sign out</button></div></div>
+  <div class="card" data-act-wrap="install"${isStandalone() ? " hidden" : ""}><h2>Download the app</h2><p class="sub" style="margin:-6px 0 12px">Install the tracker on this phone or computer. It opens in its own window with its own icon and updates on its own whenever the site is updated.</p><button class="btn pri" data-act="install">${ic("dl")} Download app</button></div>
   <div class="card"><h2>Change password</h2><div class="fgrid"><label class="f w">Current password<input type="password" id="a-p0" autocomplete="current-password"></label><label class="f">New password<input type="password" id="a-p1" autocomplete="new-password"></label><label class="f">Repeat it<input type="password" id="a-p2" autocomplete="new-password"></label></div>
     <div class="row" style="margin-top:12px;justify-content:space-between"><button class="btn pri" data-act="savepw">Change password</button><span class="sub" style="font-size:12.5px">Forgot it? Sign out and use "Forgot password?"</span></div></div>
   <div class="card"><h2>Categories</h2><div class="row" style="gap:6px">${cats.map(c => `<span class="tag" style="padding:4px 4px 4px 10px;gap:4px">${esc(c.name)} <button class="btn icon ghost sm" style="width:24px;min-height:24px" data-delcat="${c.id}" aria-label="Remove ${esc(c.name)}">${ic("x")}</button></span>`).join("") || `<span class="sub">No categories yet.</span>`}</div>
@@ -1630,7 +1651,7 @@ document.addEventListener("click", async e => {
       dupmerge: async () => { const { e, items } = DUP; try { const n = await applyMerge(e, items); closeModal(); DUP = null; closePanel(); await reload(); toast(n ? `#${e.no} updated with the new details` : `Nothing changed on #${e.no}`); } catch (err) { toast(errMsg(err)); } },
       savetplfrom: async () => { syncDraft(); const name = (draft.title || "Template").slice(0, 60); try { await api.addTemplate({ name: name + (templates.some(t => t.name === name) ? " " + Date.now() % 1000 : ""), title: draft.title, category: draft.category || null, priority: draft.priority || null, recurrence: draft.recurrence || null, checklist: draft.checklist.map(x => ({ text: x.text, done: false })) }); await reload(); toast("Saved as template"); } catch (err) { toast(errMsg(err)); } },
       dup: () => { syncDraft(); const d = { ...draft }; openTask(null, { title: d.title + " (copy)", category: d.category, priority: d.priority, person_id: d.person_id, due_date: d.due_date, due_time: d.due_time, recurrence: d.recurrence, checklist: d.checklist }); },
-      savep: savePerson,
+      savep: savePerson, install: () => installApp(),
       ntopen: () => { newTeamOpen = true; render(); setTimeout(() => $("#nt-name") && $("#nt-name").focus(), 0); }, ntcancel: () => { newTeamOpen = false; render(); },
       ntsave: () => { const n = ($("#nt-name").value || "").trim().replace(/\s+/g, " "); if (!n) return toast("Type a team name"); if (allTeams().some(x => x.toLowerCase() === n.toLowerCase())) return toast("That team already exists"); setExtraTeams([...extraTeams(), n]); newTeamOpen = false; teamSel = n; render(); toast(`Team ${n} created. Add people to it.`); },
       ntdel: () => { $("#ntcf").style.display = "flex"; }, ntdelno: () => { $("#ntcf").style.display = "none"; },
