@@ -25,6 +25,39 @@ const ls = { get(k) { try { return localStorage.getItem(k); } catch (e) { return
 const initials = n => (n || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase();
 const HUES = ["#e4f8f1:#0d7a5b", "#e8eefc:#3767d6", "#fff3dc:#8a5300", "#fdecec:#b42318", "#f1e8fc:#6b3fc4", "#e6f4fb:#126b93", "#fbe8f3:#a3326f"];
 const avStyle = n => { let h = 0; for (const c of n || "") h = (h * 31 + c.charCodeAt(0)) >>> 0; const [bg, fg] = HUES[h % HUES.length].split(":"); return `background:${bg};color:${fg}`; };
+/* Profile picture: an uploaded photo (small JPEG data URL), a built-in avatar ("preset:N"), or initials */
+const PRESETS = [
+  ["#d6f5ea", "#0f8a6b", "person"], ["#e4e9fb", "#3f5bb5", "person"], ["#fbe7de", "#b4532a", "person"], ["#efe3fb", "#7446b8", "person"],
+  ["#1a1a1a", "#3ff0bf", "bolt"], ["#d6f5ea", "#0f8a6b", "plug"], ["#fff1d6", "#a86d0b", "chart"], ["#e7ecea", "#2b3640", "gear"]];
+function presetSvg(i) {
+  const [bg, fg, kind] = PRESETS[i] || PRESETS[0];
+  const g = { person: `<circle cx="32" cy="25" r="11" fill="${fg}"/><path d="M12 56c2-12 10-18 20-18s18 6 20 18z" fill="${fg}"/>`,
+    bolt: `<path d="M36 10 20 36h11l-4 18 17-27H33z" fill="${fg}"/>`,
+    plug: `<rect x="22" y="18" width="20" height="22" rx="5" fill="${fg}"/><path d="M27 10v8M37 10v8M32 40v12" stroke="${fg}" stroke-width="4" stroke-linecap="round"/>`,
+    chart: `<rect x="15" y="34" width="8" height="14" rx="2" fill="${fg}"/><rect x="28" y="25" width="8" height="23" rx="2" fill="${fg}"/><rect x="41" y="16" width="8" height="32" rx="2" fill="${fg}"/>`,
+    gear: `<circle cx="32" cy="32" r="9" fill="none" stroke="${fg}" stroke-width="5"/><path d="M32 12v7M32 45v7M12 32h7M45 32h7M18 18l5 5M41 41l5 5M18 46l5-5M41 23l5-5" stroke="${fg}" stroke-width="5" stroke-linecap="round"/>` }[kind];
+  return `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" fill="${bg}"/>${g}</svg>`;
+}
+function meAv(cls) {
+  const nm = (me && (me.full_name || me.email)) || "", a = me && me.avatar;
+  if (a && a.startsWith("data:image/")) return `<span class="av pic ${cls || ""}"><img src="${esc(a)}" alt=""></span>`;
+  if (a && a.startsWith("preset:")) return `<span class="av pic ${cls || ""}">${presetSvg(+a.slice(7))}</span>`;
+  return `<span class="av ${cls || ""}" style="${avStyle(nm)}">${esc(initials(nm))}</span>`;
+}
+async function photoToDataUrl(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("That file is not a picture this browser can read. Use a JPG or PNG.")); i.src = url; });
+    const S = 256, c = document.createElement("canvas"); c.width = c.height = S;
+    const m = Math.min(img.naturalWidth, img.naturalHeight), sx = (img.naturalWidth - m) / 2, sy = (img.naturalHeight - m) / 2;
+    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, S, S); x.drawImage(img, sx, sy, m, m, 0, 0, S, S);
+    return c.toDataURL("image/jpeg", 0.85);
+  } finally { URL.revokeObjectURL(url); }
+}
+async function setAvatar(v, msg) {
+  try { await api.updateAvatar(me.id, v); me.avatar = v; render(); toast(msg); }
+  catch (e) { toast(/avatar/i.test(e.message || "") ? "Profile pictures need the latest database update (update_10.sql)" : errMsg(e)); }
+}
 const av = (n, sm) => `<span class="av${sm ? " sm" : ""}" style="${avStyle(n)}">${esc(initials(n))}</span>`;
 const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const IC = {
@@ -103,6 +136,7 @@ function makeApi() {
     async deleteTask(id) { ok(await sb.from("tasks").delete().eq("id", id)); },
     async addNote(task_id, body) { ok(await sb.from("task_updates").insert({ task_id, body })); },
     async updateName(id, full_name) { ok(await sb.from("profiles").update({ full_name }).eq("id", id)); },
+    async updateAvatar(id, avatar) { ok(await sb.from("profiles").update({ avatar }).eq("id", id)); },
     async addPerson(row) { return ok(await sb.from("people").insert(row).select().single()); },
     async updatePerson(id, patch) { ok(await sb.from("people").update(patch).eq("id", id)); },
     async suggestions() { const r = await sb.rpc("account_suggestions"); return r.error ? [] : r.data || []; },
@@ -259,7 +293,7 @@ function errMsg(e) {
 const undoTo = t => () => api.updateTask(t.id, { status: t.status, validated: !!t.validated && t.status === "Completed" });
 
 /* =========================================================== shell */
-const VIEWS = { today: ["Today", "home"], tasks: ["Tasks", "tasks"], calendar: ["Calendar", "cal"], reports: ["Reports", "chart"], team: ["Team", "team"], templates: ["Templates", "tpl"], settings: ["Settings", "gear"], accounts: ["Accounts", "invite"], more: ["More", "more"] };
+const VIEWS = { profile: ["My profile", "team"], today: ["Today", "home"], tasks: ["Tasks", "tasks"], calendar: ["Calendar", "cal"], reports: ["Reports", "chart"], team: ["Team", "team"], templates: ["Templates", "tpl"], settings: ["Settings", "gear"], accounts: ["Accounts", "invite"], more: ["More", "more"] };
 function view() { const v = (location.hash || "#today").slice(1); if (v === "accounts" && !me?.is_admin) return "today"; return VIEWS[v] ? v : "today"; }
 function attention() { const T = tasks.filter(mine); return T.filter(dropReq).length + T.filter(t => flag(t) === "Overdue").length + T.filter(dueToday).length + T.filter(awaiting).length; }
 function renderShell() {
@@ -267,9 +301,9 @@ function renderShell() {
   const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["calendar"], ["reports"], ["team", team().length], ["templates", templates.length || ""], ["settings"]];
   if (me.is_admin) nav.push(["accounts"]);
   $("#nav").innerHTML = nav.map(([k, c], i) => `${i === 4 ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("");
-  $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
+  $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
   const nm = me.full_name || me.email;
-  $("#meav").outerHTML = `<div class="av" id="meav" style="${avStyle(nm)}">${esc(initials(nm))}</div>`;
+  $("#meav").innerHTML = meAv(); const mav = $("#mav"); if (mav) mav.innerHTML = meAv("sm");
   $("#menm").textContent = nm; $("#meem").textContent = me.email; $("#meem").title = me.email;
   const mini = $(".shell").classList.contains("mini"), sb = $(".sbtn");
   sb.innerHTML = ic(mini ? "chevr" : "chevl"); sb.title = sb.ariaLabel = mini ? "Expand sidebar" : "Collapse sidebar";
@@ -288,10 +322,10 @@ function render() {
   document.body.dataset.page = v; setTimeout(paintInstall, 0); setTimeout(saveState, 0);
   renderShell();
   const T = tasks.filter(inScope);
-  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. Names only; they need no login."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Your account, lists and data"], accounts: ["Accounts", "Everyone who has signed up. You see names only, never their tasks."], more: ["More", ""] };
+  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. Names only; they need no login."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Everyone who has signed up. You see names only, never their tasks."], more: ["More", ""] };
   $("#ptitle").textContent = titles[v][0]; $("#psub").textContent = titles[v][1];
   const ae = document.activeElement, keep = ae && ae.id === "q2" ? ae.selectionStart : null;
-  $("#page").innerHTML = { today: viewToday, tasks: viewTasks, calendar: viewCalendar, reports: viewReports, team: viewTeam, templates: viewTemplates, settings: viewSettings, accounts: viewAccounts, more: viewMore }[v]();
+  $("#page").innerHTML = { today: viewToday, tasks: viewTasks, calendar: viewCalendar, reports: viewReports, team: viewTeam, templates: viewTemplates, settings: viewSettings, accounts: viewAccounts, more: viewMore, profile: viewProfile }[v]();
   if (keep !== null && $("#q2")) { const i = $("#q2"); i.focus(); i.setSelectionRange(keep, keep); }
 }
 const nowText = () => { const d = new Date(); return `${d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${hm(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"))}`; };
@@ -653,18 +687,29 @@ function viewTemplates() {
 }
 
 /* =========================================================== Settings, invites, more */
-function viewSettings() {
+function viewProfile() {
+  const a = me.avatar || "", cur = a.startsWith("preset:") ? +a.slice(7) : -1;
   return `<div class="grid2"><div class="stack">
+  <div class="card profhead"><div class="row" style="gap:18px;flex-wrap:nowrap">${meAv("xl")}<div class="grow"><h2 style="margin:0 0 2px">${esc(me.full_name || me.email)}</h2><div class="sub">${esc(me.email)}</div></div></div>
+    <h3 class="ph3">Profile picture</h3>
+    <div class="row" style="gap:8px"><label class="btn pri">${ic("up")} Upload a photo<input type="file" id="a-photo" accept="image/*" hidden></label>${a ? `<button class="btn" data-act="avclear">Use my initials</button>` : ""}</div>
+    <p class="sub" style="margin:12px 0 8px">Or pick an avatar</p>
+    <div class="avgrid">${PRESETS.map((_, i) => `<button class="avpick${cur === i ? " on" : ""}" data-avpick="${i}" aria-label="Avatar ${i + 1}" aria-pressed="${cur === i}">${presetSvg(i)}</button>`).join("")}</div></div>
   <div class="card"><h2>Your account</h2><div class="fgrid"><label class="f w">Your name<input id="a-name" value="${esc(me.full_name)}"></label><label class="f w">Email<input value="${esc(me.email)}" disabled></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button><span class="grow"></span><button class="btn danger" data-act="signout">${ic("out")} Sign out</button></div></div>
   <div class="card"><h2>Change password</h2><div class="fgrid"><label class="f w">Current password<input type="password" id="a-p0" autocomplete="current-password"></label><label class="f">New password<input type="password" id="a-p1" autocomplete="new-password"></label><label class="f">Repeat it<input type="password" id="a-p2" autocomplete="new-password"></label></div>
     <div class="row" style="margin-top:12px;justify-content:space-between"><button class="btn pri" data-act="savepw">Change password</button><span class="sub" style="font-size:12.5px">Forgot it? Sign out and use "Forgot password?"</span></div></div>
+  </div><div class="stack">
+  <div class="card danger-zone"><h2>Delete my account</h2><p class="sub" style="margin:-4px 0 10px">Removes your login and your whole tracker for good: tasks, team list, categories, templates and their history. Download a backup first if you may need any of it.</p>
+    <button class="btn danger" data-act="delacct">${ic("x")} Delete my account</button></div>
+  </div></div>`;
+}
+function viewSettings() {
+  return `<div class="grid2"><div class="stack">
   <div class="card"><h2>Categories</h2><div class="row" style="gap:6px">${cats.map(c => `<span class="tag" style="padding:4px 4px 4px 10px;gap:4px">${esc(c.name)} <button class="btn icon ghost sm" style="width:24px;min-height:24px" data-delcat="${c.id}" aria-label="Remove ${esc(c.name)}">${ic("x")}</button></span>`).join("") || `<span class="sub">No categories yet.</span>`}</div>
     <div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="a-cat" placeholder="New category, e.g. CQA"><button class="btn" data-act="addcat">Add</button></div></div></div>
   <div class="stack"><div class="card" id="data"><h2>Your data</h2><p class="sub" style="margin-top:-4px">Download a full backup now and then and keep it somewhere safe, such as OneDrive. If anything is ever lost, use <b>Restore from backup</b> with that file.</p>
     <div class="row"><button class="btn pri" data-act="backup">${ic("xls")} Download full backup</button><button class="btn" data-act="restore">${ic("up")} Restore from backup</button><button class="btn" data-act="export">${ic("xls")} Custom Excel export</button><button class="btn" data-act="import">${ic("up")} Import from Excel</button></div></div>
-  <div class="card danger-zone"><h2>Delete my account</h2><p class="sub" style="margin:-4px 0 10px">Removes your login and your whole tracker for good: tasks, team list, categories, templates and their history. Download a backup first if you may need any of it.</p>
-    <button class="btn danger" data-act="delacct">${ic("x")} Delete my account</button></div>
   <div class="card"><h2>How it works</h2><ol style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.7">
     <li>This tracker, your team list and every task are visible only to you.</li>
     <li>Team members are names. They need no login and see nothing.</li>
@@ -680,9 +725,9 @@ function viewAccounts() {
     <p class="tiny" style="margin-top:10px">To remove an account or reset a password, use the Supabase dashboard (Authentication, Users).</p></div>`;
 }
 function viewMore() {
-  const items = [["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Account, categories, backup"]];
+  const items = [["profile", "My profile", "Photo, account, password"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]];
   if (me.is_admin) items.push(["accounts", "Accounts", "Who has signed up"]);
-  return `<div class="tlist">${items.map(([k, l, s]) => `<a href="#${k}" class="trow" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--ink)">${ic(VIEWS[k][1])}<span><b>${l}</b><br><span class="sub">${s}</span></span></a>`).join("")}<a href="#settings" class="trow" data-act="signout" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--red)">${ic("out")}<b>Sign out</b></a></div>`;
+  return `<div class="tlist">${items.map(([k, l, s]) => `<a href="#${k}" class="trow" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--ink)">${ic(VIEWS[k][1])}<span><b>${l}</b><br><span class="sub">${s}</span></span></a>`).join("")}</div>`;
 }
 
 /* =========================================================== task panel */
@@ -1534,7 +1579,7 @@ async function reload() {
     fwd = new Map((FW || []).map(r => [r.parent_id, r])); sugg = SG || [];
     notesBy = new Map(); for (const n of N || []) { if (!notesBy.has(n.task_id)) notesBy.set(n.task_id, []); notesBy.get(n.task_id).push(n); }
     tasks = d.tasks; people = d.people; cats = d.categories; profiles = d.profiles; templates = d.templates || []; activity = A || [];
-    const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, has_weekly: "weekly_email" in p };
+    const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, avatar: p.avatar || null, has_weekly: "weekly_email" in p };
     const ids = new Set(tasks.map(t => t.id)); [...selected].forEach(id => { if (!ids.has(id)) selected.delete(id); });
     if (!sharedTasks().length) scope = "mine";
     else if (!reload.scoped && !tasks.some(mine)) scope = "shared";
@@ -1609,6 +1654,7 @@ document.addEventListener("click", async e => {
     if (location.hash.slice(1) !== v) location.hash = v; else render();
     if (anchor) setTimeout(() => { const el = document.getElementById(anchor); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }, 80);
     return; }
+  const ap = cl0("[data-avpick]"); if (ap) { setAvatar("preset:" + ap.dataset.avpick, "Avatar saved"); return; }
   const ep = cl0("[data-editp]"); if (ep) { fillPersonForm(people.find(p => String(p.id) === ep.dataset.editp)); return; }
   const ts = cl0("[data-teamsel]"); if (ts) { teamSel = ts.dataset.teamsel; render(); return; }
   const sa = cl0("[data-sgadd]"); if (sa) { const a = sugg.find(x => x.id === sa.dataset.sgadd); if (!a) return; sa.disabled = true; const row = { name: (a.full_name || a.email.split("@")[0]).trim(), email: a.email.toLowerCase(), shared: false }; if (teamSel) row.teams = [teamSel];
@@ -1668,7 +1714,7 @@ document.addEventListener("click", async e => {
       dupmerge: async () => { const { e, items } = DUP; try { const n = await applyMerge(e, items); closeModal(); DUP = null; closePanel(); await reload(); toast(n ? `#${e.no} updated with the new details` : `Nothing changed on #${e.no}`); } catch (err) { toast(errMsg(err)); } },
       savetplfrom: async () => { syncDraft(); const name = (draft.title || "Template").slice(0, 60); try { await api.addTemplate({ name: name + (templates.some(t => t.name === name) ? " " + Date.now() % 1000 : ""), title: draft.title, category: draft.category || null, priority: draft.priority || null, recurrence: draft.recurrence || null, checklist: draft.checklist.map(x => ({ text: x.text, done: false })) }); await reload(); toast("Saved as template"); } catch (err) { toast(errMsg(err)); } },
       dup: () => { syncDraft(); const d = { ...draft }; openTask(null, { title: d.title + " (copy)", category: d.category, priority: d.priority, person_id: d.person_id, due_date: d.due_date, due_time: d.due_time, recurrence: d.recurrence, checklist: d.checklist }); },
-      savep: savePerson, install: () => installApp(),
+      savep: savePerson, avclear: () => setAvatar(null, "Showing your initials"), install: () => installApp(),
       ntopen: () => { newTeamOpen = true; render(); setTimeout(() => $("#nt-name") && $("#nt-name").focus(), 0); }, ntcancel: () => { newTeamOpen = false; render(); },
       ntsave: () => { const n = ($("#nt-name").value || "").trim().replace(/\s+/g, " "); if (!n) return toast("Type a team name"); if (allTeams().some(x => x.toLowerCase() === n.toLowerCase())) return toast("That team already exists"); setExtraTeams([...extraTeams(), n]); newTeamOpen = false; teamSel = n; render(); toast(`Team ${n} created. Add people to it.`); },
       ntdel: () => { $("#ntcf").style.display = "flex"; }, ntdelno: () => { $("#ntcf").style.display = "none"; },
@@ -1733,6 +1779,8 @@ document.addEventListener("change", async e => {
   if (t.id === "e-can_see") { $$("[data-right]").forEach(x => x.disabled = !t.checked); const r = $(".rights"); if (r) r.style.opacity = t.checked ? "" : ".5"; return; }
   if (t.dataset.cli !== undefined && draft) { syncDraft(); draft.checklist[+t.dataset.cli].done = t.checked; t.closest(".cli").classList.toggle("done", t.checked); const c = draft.checklist, d = c.filter(x => x.done).length; const pr = $(".prog i"); if (pr) pr.style.width = d / c.length * 100 + "%"; const s = t.closest(".sec").querySelector("h3 .sub"); if (s) s.textContent = `${d} of ${c.length} done`; return; }
   if (t.id === "e-tpl") { const tp = templates.find(x => String(x.id) === t.value); if (tp) { syncDraft(); Object.assign(draft, { title: draft.title || tp.title, category: tp.category, priority: tp.priority, recurrence: tp.recurrence, checklist: (tp.checklist || []).map(x => ({ text: x.text, done: false })) }); drawPanel(); $("#e-tpl").value = t.value; } return; }
+  if (t.id === "a-photo") { const f = t.files[0]; t.value = ""; if (!f) return; if (!/^image\//.test(f.type)) return toast("Choose a picture file (JPG or PNG)"); if (f.size > 15 * 1048576) return toast("That picture is over 15 MB. Choose a smaller one.");
+    try { toast("Saving your photo..."); await setAvatar(await photoToDataUrl(f), "Profile picture saved"); } catch (err) { toast(err.message || "Could not read that picture"); } return; }
   if (t.id === "fx-files") { const add = [...t.files]; const big = add.find(f => f.size > 10485760); if (big) { t.value = ""; return toast(`${big.name} is over 10 MB`); } fxSync(); FX.files.push(...add); t.value = ""; if (SPL) { syncSplit(); drawSplit(); } else redrawFx(); return; }
   if (t.id === "e-files") { const files = [...t.files]; if (!files.length) return; const big = files.find(f => f.size > 10485760); if (big) return toast(`${big.name} is over 10 MB`); toast(`Uploading ${pl(files.length, "file")}...`); try { for (const f of files) await api.upload(editing.owner_id, editing.id, f); await loadFiles(editing); toast("Uploaded"); } catch (err) { toast(errMsg(err)); } return; }
   if (t.id === "imp-file" && t.files[0]) return impFile(t.files[0]);
