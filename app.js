@@ -210,7 +210,7 @@ function allow(k) {
   return true;
 }
 const OFF_MSG = "Your admin has switched this off for your account";
-const ACT_PERM = { bulkdel: "delete_tasks", backup: "import_export", restore: "import_export", export: "import_export", import: "import_export", exportsel: "import_export", exportrep: "import_export", xlgo: "import_export", impgo: "import_export", rstgo: "import_export",
+const ACT_PERM = { impundo: "import_export", impundogo: "import_export", bulkdel: "delete_tasks", backup: "import_export", restore: "import_export", export: "import_export", import: "import_export", exportsel: "import_export", exportrep: "import_export", xlgo: "import_export", impgo: "import_export", rstgo: "import_export",
   forward: "forward", bulkfwd: "forward", bfgo: "forward", mailone: "email", mailsel: "email", pmwrite: "email", mailgo: "email", mailcopy: "email", savepw: "change_password", delacct: "delete_account", delacctgo: "delete_account", emreq: "change_email", saveuser: "change_username",
   new: "create_tasks", dup: "create_tasks", del: "delete_tasks", delyes: "delete_tasks", addsub: "subtasks", splitsub: "subtasks", bulkdone: "bulk", bulkurgent: "bulk",
   addcat: "categories", install: "install", savename: "change_name", avclear: "change_picture", bell: "notifications" };
@@ -797,7 +797,7 @@ function viewSettings() {
   <div class="card" id="catcard"><h2>Categories</h2><div class="row" style="gap:6px">${cats.map(c => `<span class="tag" style="padding:4px 4px 4px 10px;gap:4px">${esc(c.name)} <button class="btn icon ghost sm" style="width:24px;min-height:24px" data-delcat="${c.id}" aria-label="Remove ${esc(c.name)}">${ic("x")}</button></span>`).join("") || `<span class="sub">No categories yet.</span>`}</div>
     <div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="a-cat" placeholder="New category, e.g. CQA"><button class="btn" data-act="addcat">Add</button></div></div></div>
   <div class="stack"><div class="card" id="data"><h2>Your data</h2><p class="sub" style="margin-top:-4px">Download a full backup now and then and keep it somewhere safe, such as OneDrive. If anything is ever lost, use <b>Restore from backup</b> with that file.</p>
-    <div class="row"><button class="btn pri" data-act="backup">${ic("xls")} Download full backup</button><button class="btn" data-act="restore">${ic("up")} Restore from backup</button><button class="btn" data-act="export">${ic("xls")} Custom Excel export</button><button class="btn" data-act="import">${ic("up")} Import from Excel</button></div></div>
+    <div class="row"><button class="btn pri" data-act="backup">${ic("xls")} Download full backup</button><button class="btn" data-act="restore">${ic("up")} Restore from backup</button><button class="btn" data-act="export">${ic("xls")} Custom Excel export</button><button class="btn" data-act="import">${ic("up")} Import from Excel</button></div>${impUndoCard()}</div>
   <div class="card"><h2>How it works</h2><ol style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.7">
     <li>This tracker, your team list and every task are visible only to you.</li>
     <li>Team members are names. They need no login and see nothing.</li>
@@ -1742,6 +1742,50 @@ function impPreview() {
     ${newNames.length ? `<label class="chk" style="margin-top:12px"><input type="checkbox" id="imp-newp" checked> Add ${pl(newNames.length, "new team member")}: ${esc(newNames.join(", "))}</label>` : ""}`;
   go.disabled = !fresh.length && !dups.length;
 }
+/* The last Excel import is remembered on this device so it can be undone: the tasks it created are
+   deleted, the tasks it changed get their earlier values back, and team members and categories it
+   added are removed if nothing uses them any more. */
+const impKey = () => `tt_lastimport_${me.id}`;
+function getImpLog() { try { return JSON.parse(localStorage.getItem(impKey()) || "null"); } catch (e) { return null; } }
+function saveImpLog(l) { try { localStorage.setItem(impKey(), JSON.stringify(l)); } catch (e) {} }
+function impUndoCard() {
+  const L = getImpLog(); if (!L) return "";
+  const live = L.created.filter(id => tById(id)).length, ch = L.merged.filter(m => tById(m.id)).length;
+  if (!live && !ch) return "";
+  return `<div class="impundo"><div class="grow"><b>Last import:</b> ${esc(L.file)}, ${esc(fmtTime(L.at))}<br><span class="sub">${[live ? pl(live, "task") + " it created" : "", ch ? pl(ch, "task") + " it changed" : ""].filter(Boolean).join(", ")}</span></div><button class="btn danger" data-act="impundo">${ic("x")} Undo this import</button></div>`;
+}
+function impUndoAsk() {
+  const L = getImpLog(); if (!L) return toast("There is no import to undo");
+  const made = L.created.map(tById).filter(Boolean), ch = L.merged.filter(m => tById(m.id));
+  const at = new Date(L.at).getTime(), touched = made.filter(t => t.changed_at && new Date(t.changed_at).getTime() > at + 60000);
+  openModal("Undo this import?", `<p style="margin-top:0">From <b>${esc(L.file)}</b>, imported ${esc(fmtTime(L.at))}.</p><ul style="margin:0 0 10px;padding-left:18px;line-height:1.7">
+    ${made.length ? `<li><b>${pl(made.length, "task")}</b> it created will be deleted, with their updates and attachments.</li>` : ""}
+    ${ch.length ? `<li><b>${pl(ch.length, "task")}</b> it changed get their earlier details back (title, person, category, urgency, status, due date, waiting on, checklist). Updates it added stay in their history.</li>` : ""}
+    ${L.people.length || L.cats.length ? `<li>Team members and categories it added are removed if nothing else uses them.</li>` : ""}</ul>
+    ${touched.length ? `<p class="warnp">${pl(touched.length, "imported task")} ${touched.length === 1 ? "was" : "were"} changed after the import (${touched.slice(0, 4).map(t => esc(t.title)).join(", ")}${touched.length > 4 ? ", ..." : ""}). ${touched.length === 1 ? "It" : "They"} will be deleted too.</p>` : ""}
+    <p class="sub" style="margin:0">This cannot be undone.</p>`,
+    `<button class="btn danger" data-act="impundogo">${ic("x")} Undo import</button><button class="btn" data-act="mclose">Keep everything</button>`);
+}
+async function impUndoGo() {
+  const L = getImpLog(); if (!L) return;
+  const b = $('[data-act="impundogo"]'); if (b) b.disabled = true;
+  let del = 0, back = 0, fail = 0;
+  try {
+    for (const id of L.created) { if (!tById(id) || !mine(tById(id))) continue; try { await api.deleteTask(id); del++; } catch (e) { fail++; } }
+    for (const m of L.merged) {
+      const t = tById(m.id); if (!t || !mine(t)) continue;
+      const patch = {}; for (const [k, v] of Object.entries(m.before)) if (JSON.stringify(k === "checklist" ? cl(t).map(x => ({ text: x.text, done: !!x.done, person_id: x.person_id || null })) : (t[k] ?? null)) !== JSON.stringify(k === "checklist" ? v.map(x => ({ text: x.text, done: !!x.done, person_id: x.person_id || null })) : v)) patch[k] = v;
+      if (!Object.keys(patch).length) continue;
+      try { await api.updateTask(t.id, importantChanges(t, patch).length ? withReason(patch, `Undo of Excel import (${L.file})`) : patch); back++; } catch (e) { fail++; }
+    }
+    await reload();
+    for (const pid of L.people) if (people.some(p => p.id === pid) && !tasks.some(t => t.person_id === pid || cl(t).some(x => x.person_id === pid))) { try { await api.deletePerson(pid); } catch (e) {} }
+    for (const c of L.cats) { const k = cats.find(x => x.name.toLowerCase() === c.toLowerCase()); if (k && k.id && !tasks.some(t => mine(t) && (t.category || "").toLowerCase() === c.toLowerCase())) { try { await api.deleteCategory(k.id); } catch (e) {} } }
+    try { localStorage.removeItem(impKey()); } catch (e) {}
+    closeModal(); await reload();
+    toast(`Import undone: ${pl(del, "task")} deleted${back ? `, ${pl(back, "task")} put back` : ""}${fail ? `. ${fail} could not be changed` : ""}`);
+  } catch (e) { toast(errMsg(e)); if (b) b.disabled = false; }
+}
 async function impGo() {
   if (!IMP || !IMP.C) return;
   const btn = $('[data-act="impgo"]'); btn.disabled = true;
@@ -1751,23 +1795,27 @@ async function impGo() {
   const dups = IMP.dups.map((d, i) => ({ ...d, act: ($(`[data-dupact="${i}"]`) || {}).value || d.act }));
   const toNew = [...fresh, ...dups.filter(d => d.act === "new").map(d => d.g)], toMerge = dups.filter(d => d.act === "merge");
   const total = toNew.length + toMerge.length; if (!total) { btn.disabled = false; return toast("Nothing to import with these choices"); }
-  const ensureCat = async c => { if (c && !cats.some(x => x.name.toLowerCase() === c.toLowerCase())) { try { await api.addCategory(c); } catch (e) {} cats.push({ name: c }); } };
+  const log = { file: IMP.file || "Excel file", at: new Date().toISOString(), created: [], merged: [], people: [], cats: [] };
+  const peopleBefore = new Set(team().map(p => p.id));
+  const ensureCat = async c => { if (c && !cats.some(x => x.name.toLowerCase() === c.toLowerCase())) { try { await api.addCategory(c); log.cats.push(c); } catch (e) {} cats.push({ name: c }); } };
   const pid = async name => { if (!name) return null; const k = name.toLowerCase(); if (cache.has(k)) return cache.get(k); if (!addNewP) return null; const p = await api.addPerson({ name }); cache.set(k, p.id); return p.id; };
   let n = 0, created = 0, updated = 0;
   try {
     for (const g of toNew) {
       await ensureCat(g.category);
       const t = await api.insertTask({ title: g.title, person_id: await pid(g.person), category: g.category || null, priority: g.urgent ? "HIGH" : null, status: g.status, due_date: g.due, due_time: g.due ? g.time : null, waiting_on: g.waiting || null, owner_id: me.id, checklist: [] });
-      await api.addNotes(t.id, g.notes); created++; n++; btn.textContent = `Working ${n} of ${total}`;
+      log.created.push(t.id); await api.addNotes(t.id, g.notes); created++; n++; btn.textContent = `Working ${n} of ${total}`;
     }
     for (const d of toMerge) {
       const items = d.items.map(x => ({ ...x, on: x.kind === "add" || replace }));
       if (items.some(x => x.on && x.key === "person_id" && String(x.val).startsWith("__new:") && !addNewP)) items.forEach(x => { if (x.key === "person_id" && String(x.val).startsWith("__new:")) x.on = false; });
       const cItem = items.find(x => x.on && x.key === "category"); if (cItem) await ensureCat(cItem.val);
-      if (await applyMerge(d.e, items, cache, `Updated from Excel import (${IMP.file})`)) updated++; n++; btn.textContent = `Working ${n} of ${total}`;
+      const before = {}; ["title", "person_id", "category", "priority", "status", "due_date", "due_time", "waiting_on", "checklist"].forEach(k => before[k] = k === "checklist" ? cl(d.e).map(x => ({ ...x })) : (d.e[k] ?? null));
+      if (await applyMerge(d.e, items, cache, `Updated from Excel import (${IMP.file})`)) { updated++; log.merged.push({ id: d.e.id, before }); } n++; btn.textContent = `Working ${n} of ${total}`;
     }
-    closeModal(); await reload(); toast(`${pl(created, "task")} created, ${updated} existing ${updated === 1 ? "task" : "tasks"} updated`);
-  } catch (e) { toast(`Stopped after ${n}: ${errMsg(e)}`); await reload(); } finally { btn.disabled = false; btn.textContent = "Import"; }
+    closeModal(); await reload(); log.people = team().filter(p => !peopleBefore.has(p.id)).map(p => p.id); saveImpLog(log); render();
+    toast(`${pl(created, "task")} created, ${updated} existing ${updated === 1 ? "task" : "tasks"} updated. Undo it anytime from Settings, Your data`);
+  } catch (e) { await reload(); log.people = team().filter(p => !peopleBefore.has(p.id)).map(p => p.id); if (log.created.length || log.merged.length) saveImpLog(log); render(); toast(`Stopped after ${n}: ${errMsg(e)}${log.created.length || log.merged.length ? ". You can undo what was imported from Settings, Your data" : ""}`); } finally { btn.disabled = false; btn.textContent = "Import"; }
 }
 
 function paintPreview() {
@@ -1924,7 +1972,7 @@ document.addEventListener("click", async e => {
       selnone: () => { selected.clear(); render(); },
       bulkurgent: async () => { const L = tasks.filter(t => selected.has(t.id) && can(t, "priority")), on = !L.every(urgentT); if (!L.length) return toast("You may not change urgency on the selected tasks"); try { await api.updateMany(L.map(t => t.id), { priority: on ? "HIGH" : null }); await reload(); toast(`${L.length} tasks ${on ? "marked urgent" : "no longer urgent"}`); } catch (err) { toast(errMsg(err)); } },
       export: () => exportModal(false), exportsel: () => exportModal(true), xlgo: exportGo, xlreset: () => { ls.set("tt-xl", "null"); exportModal(!!$("#x-sel")); },
-      exportrep: exportReport, backup, import: importModal, impgo: impGo,
+      exportrep: exportReport, backup, import: importModal, impgo: impGo, impundo: impUndoAsk, impundogo: impUndoGo,
       cladd: () => addChecklist(),
       dropask: async () => { const t = editing, r = await askReason(["status"], `#${t.no}`, "Why should this task be dropped? The owner sees this and decides."); if (!r) return; try { await api.updateTask(t.id, withReason({ drop_requested: true }, r)); closePanel(); await reload(); toast(`Drop requested for #${t.no}. The owner will confirm`); } catch (e) { toast(errMsg(e)); } },
       dropcancel: async () => { const t = editing; try { await api.updateTask(t.id, { drop_requested: false }); closePanel(); await reload(); toast("Drop request withdrawn"); } catch (e) { toast(errMsg(e)); } },

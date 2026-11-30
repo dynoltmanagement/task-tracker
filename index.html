@@ -915,6 +915,12 @@ body::before,body::after{opacity:.6!important}
 .sec h3{flex-wrap:wrap;row-gap:2px}.sec h3 .sub{white-space:nowrap}
 .btn{white-space:nowrap}
 .hist>div{overflow-wrap:anywhere}
+/* v47: undo an Excel import */
+.impundo{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.45)}
+.impundo .grow{min-width:200px;font-size:13.5px;line-height:1.5}
+:root[data-mode=dark] .impundo{background:rgba(255,255,255,.05)}
+.warnp{margin:0 0 10px;padding:9px 12px;border-radius:12px;background:rgba(245,194,107,.22);color:#8a5a06;font-size:13.5px}
+:root[data-mode=dark] .warnp{color:#f3c879}
 /* v46: subtask shows the task it belongs to */
 .ptag{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* v45: email one person everything they have */
