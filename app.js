@@ -285,7 +285,7 @@ function render() {
   if (!me) { showLogin(); return; }
   $("#login").hidden = true; $("#app").hidden = false;
   const v = view();
-  document.body.dataset.page = v; setTimeout(paintInstall, 0);
+  document.body.dataset.page = v; setTimeout(paintInstall, 0); setTimeout(saveState, 0);
   renderShell();
   const T = tasks.filter(inScope);
   const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. Names only; they need no login."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Your account, lists and data"], accounts: ["Accounts", "Everyone who has signed up. You see names only, never their tasks."], more: ["More", ""] };
@@ -351,7 +351,7 @@ function toggleBell(btn) {
 function viewToday() {
   const T = tasks.filter(inScope), O = T.filter(isOpen);
   let h = scopeBar();
-  if (!tasks.length) return h + `<div class="card"><h2>Welcome. This tracker is private to you.</h2><p class="sub" style="margin:0 0 12px">Your team members do not need a login and cannot see it.</p><div class="row"><a class="btn pri" href="#team">${ic("team")} Add your team</a><button class="btn" data-act="new">${ic("plus")} Create the first task</button><button class="btn" data-act="import">${ic("xls")} Import from Excel</button></div></div>`;
+  if (!tasks.length) return h + `<div class="card"><h2>Welcome. This tracker is private to you.</h2><p class="sub" style="margin:0 0 12px">Your team members do not need a login and cannot see it.</p><div class="row"><a class="btn pri" href="#team">${ic("team")} Add your team</a><button class="btn" data-act="new">${ic("plus")} Create the first task</button><button class="btn" data-goto="settings#data">${ic("xls")} Import from Excel</button></div></div>`;
   const k = [["Open", O.length, "", { view: "open" }], ["Overdue", T.filter(t => flag(t) === "Overdue").length, "red", { flag: "Overdue" }], ["Due in 10 days", T.filter(t => flag(t) === "Due soon").length, "amber", { flag: "Due soon" }],
     ["To validate", T.filter(awaiting).length, "orange", { flag: "Awaiting validation" }], [`No update ${STALE_DAYS}+ days`, O.filter(isStale).length, "orange", { flag: "stale" }], ["Closed this week", T.filter(closed7).length, "green", { flag: "closed7", view: "closed" }]];
   viewToday.k = k;
@@ -474,7 +474,7 @@ function viewTasks() {
   ${laySeg("tasks", [["list", "List", "list"], ["board", "Board", "board"]])}
   <button class="btn" data-act="ftog">${ic("list")} Filters${nf ? ` (${nf})` : ""}</button>
   ${LAY.tasks === "board" ? `<select data-boardby style="width:auto;min-height:38px;font-size:13.5px" aria-label="Board columns">${opt([["status", "Columns: status"], ["person", "Columns: person"]], LAY.board, null)}</select>` : `<select data-group style="width:auto;min-height:38px;font-size:13.5px" aria-label="Group by">${opt([["none", "No grouping"], ["person", "Group by person"], ["category", "Group by category"], ["status", "Group by status"], ["due", "Group by due week"]], F.group, null)}</select>`}
-  <span class="grow"></span><button class="btn" data-act="import">${ic("up")} Import</button><button class="btn" data-act="export">${ic("xls")} Export to Excel</button></div>`;
+  <span class="grow"></span><button class="btn" data-goto="settings#data" title="Import and export live in Settings, Your data">${ic("xls")} Import / export</button></div>`;
   if (showF || nf) h += `<div class="filters">
     ${scope === "mine" ? `<select data-f="person">${opt([...team().map(p => [p.id, p.name]), [0, "Unassigned"]], F.person, "Everyone")}</select>` : ""}
     ${scope === "mine" && allTeams().length ? `<select data-f="team">${opt(allTeams().map(x => [x, x]), F.team, "All teams")}</select>` : ""}
@@ -582,7 +582,7 @@ function stats(G, since) {
 function viewReports() {
   const T = tasks.filter(mine), since = addDays(TODAY(), -repDays), all = stats(T, since);
   let h = `<div class="toolbar"><div class="seg">${[[30, "30 days"], [90, "90 days"], [180, "6 months"], [365, "12 months"]].map(([d, l]) => `<button class="${repDays === d ? "on" : ""}" data-rep="${d}">${l}</button>`).join("")}</div><span class="grow"></span><button class="btn" data-act="exportrep">${ic("xls")} Export report</button></div>`;
-  h += `<div class="kpis">${[["Created", all.created, ""], ["Completed", all.closed, "green"], ["On time", all.onTime === null ? "n/a" : all.onTime + "%", all.onTime !== null && all.onTime < 70 ? "red" : "green"], ["Avg days to close", all.avg ?? "n/a", ""], ["Overdue now", all.od, all.od ? "red" : ""], ["Dropped", all.dropped, ""]].map(x => `<div class="kpi ${x[2]}"><b>${x[1]}</b><span>${x[0]}</span></div>`).join("")}</div>`;
+  h += `<div class="kpis">${[["Created", all.created, ""], ["Completed", all.closed, "green"], ["On time", all.onTime === null ? "n/a" : all.onTime + "%", all.onTime !== null && all.onTime < 70 ? "red" : "green"], ["Avg days to close", all.avg ?? "n/a", ""], ["Overdue now", all.od, all.od ? "red" : "", "od"], ["Dropped", all.dropped, ""]].map(x => x[3] ? `<button class="kpi ${x[2]}" data-goto="tasks" data-gof="Overdue" title="Open the overdue tasks"><b>${x[1]}</b><span>${x[0]}</span></button>` : `<div class="kpi ${x[2]}"><b>${x[1]}</b><span>${x[0]}</span></div>`).join("")}</div>`;
   const rows = [...team().map(p => [p.name, T.filter(t => t.person_id === p.id)]), ["Unassigned", T.filter(t => !t.person_id)]].filter(r => r[1].length).map(([n, G]) => [n, stats(G, since)]);
   h += `<div class="grid2"><div class="card"><h2>By person <span class="sub">completed in the last ${repDays} days</span></h2><p class="tiny mhint" style="margin:-4px 0 6px">Swipe the table sideways to see On time, Avg days and To validate.</p><div class="tw"><table class="t"><thead><tr><th>Person</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Completed</th><th>On time</th><th class="n">Avg days</th><th class="n">To validate</th></tr></thead><tbody>${rows.map(([n, s]) => `<tr><td><span class="row" style="gap:8px">${av(n, 1)}${esc(n)}</span></td><td class="n">${s.open}</td><td class="n${s.od ? " hot" : ""}">${s.od}</td><td class="n">${s.closed}</td><td>${s.onTime === null ? `<span class="sub">n/a</span>` : `<div class="row" style="gap:8px;flex-wrap:nowrap"><div class="meter grow"><i style="width:${s.onTime}%;background:${s.onTime < 70 ? "var(--red)" : "var(--brand)"}"></i></div><b style="font-size:12.5px">${s.onTime}%</b></div>`}</td><td class="n">${s.avg ?? "-"}</td><td class="n">${s.av}</td></tr>`).join("") || `<tr><td colspan="7" class="sub">No data yet.</td></tr>`}</tbody></table></div><p class="tiny" style="margin-top:10px">On time = completed on or before the due date. Avg days = from creation to completion.</p></div>`;
   const months = []; for (let i = 5; i >= 0; i--) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i); months.push(iso(d).slice(0, 7)); }
@@ -612,10 +612,10 @@ function viewTeam() {
     ${newTeamOpen ? `<span class="row" style="gap:6px"><input id="nt-name" placeholder="New team name" style="width:200px;min-height:36px"><button class="btn sm pri" data-act="ntsave">Create</button><button class="btn sm" data-act="ntcancel">Cancel</button></span>` : `<button class="btn" data-act="ntopen">${ic("plus")} New team</button>`}
     ${teamSel ? `<button class="btn ghost" data-act="ntdel">Delete team</button>` : ""}<span class="grow"></span>${laySeg("team", [["cards", "Cards", "team"], ["list", "List", "list"]])}</div>
     <div class="confirm" id="ntcf"><span>Delete the team "${esc(teamSel)}"? People stay on your list; only the team label is removed.</span><button class="btn danger sm" data-act="ntdelyes">Delete team</button><button class="btn sm" data-act="ntdelno">Keep</button></div>`;
-  if (LAY.team === "list") return h + colleagues() + (T.length ? `<div class="card" style="padding:6px 14px"><div class="tw"><table class="t"><thead><tr><th>Name</th><th>Email</th><th>Sign-in</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">To validate</th><th class="n">Hidden from them</th><th></th></tr></thead><tbody>${T.map(p => { const P = tasks.filter(t => mine(t) && t.person_id === p.id), o = P.filter(isOpen), od = o.filter(t => flag(t) === "Overdue").length; return `<tr><td><span class="row" style="gap:8px;flex-wrap:nowrap">${av(p.name, 1)}<b>${esc(p.name)}</b></span></td><td class="sub">${esc(p.email || "")}</td><td>${p.shared ? `<span class="chip c-blue">On</span>` : `<span class="sub">Off</span>`}</td><td class="n">${o.length}</td><td class="n${od ? " hot" : ""}">${od}</td><td class="n">${P.filter(awaiting).length}</td><td class="n">${P.filter(t => t.assignee_can_see === false).length}</td><td style="white-space:nowrap;text-align:right"><button class="btn sm" data-pf-person="${p.id}">Tasks</button> ${o.length ? `<button class="btn sm" data-mailp="${p.id}" aria-label="Email tasks">${ic("mail")}</button> ` : ""}<button class="btn sm ghost" data-editp="${p.id}">Edit</button></td></tr>`; }).join("")}</tbody></table></div></div>` : `<div class="empty">${teamSel ? `Nobody in ${esc(teamSel)} yet. Add someone above, or edit a person and tick ${esc(teamSel)}.` : "No team members yet. Add the first one above."}</div>`);
+  if (LAY.team === "list") return h + colleagues() + (T.length ? `<div class="card" style="padding:6px 14px"><div class="tw"><table class="t"><thead><tr><th>Name</th><th>Email</th><th>Sign-in</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">To validate</th><th class="n">Hidden from them</th><th></th></tr></thead><tbody>${T.map(p => { const P = tasks.filter(t => mine(t) && t.person_id === p.id), o = P.filter(isOpen), od = o.filter(t => flag(t) === "Overdue").length; return `<tr><td><span class="row" style="gap:8px;flex-wrap:nowrap">${av(p.name, 1)}<b>${esc(p.name)}</b></span></td><td class="sub">${esc(p.email || "")}</td><td>${p.shared ? `<span class="chip c-blue">On</span>` : `<span class="sub">Off</span>`}</td><td class="n">${o.length}</td><td class="n${od ? " hot" : ""}">${od}</td><td class="n">${P.filter(awaiting).length}</td><td class="n">${P.filter(t => t.assignee_can_see === false).length}</td><td style="white-space:nowrap;text-align:right"><button class="btn sm" data-pf-person="${p.id}">Tasks</button> <button class="btn sm ghost" data-editp="${p.id}">Edit</button></td></tr>`; }).join("")}</tbody></table></div></div>` : `<div class="empty">${teamSel ? `Nobody in ${esc(teamSel)} yet. Add someone above, or edit a person and tick ${esc(teamSel)}.` : "No team members yet. Add the first one above."}</div>`);
   h += `<div class="pgrid">${T.map(p => { const P = tasks.filter(t => mine(t) && t.person_id === p.id); const o = P.filter(isOpen); return `<div class="pcard"><div class="hd">${av(p.name)}<div class="grow"><b>${esc(p.name)}</b><div class="sub">${esc(p.email || "No email saved")}</div></div>${p.shared ? `<span class="chip c-blue">Can see own tasks</span>` : ""}</div>${pTeams(p).length ? `<div class="row" style="gap:5px">${pTeams(p).map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>` : ""}
     <div class="pstats"><div><b>${o.length}</b><span>Open</span></div><div><b class="${o.some(t => flag(t) === "Overdue") ? "hot" : ""}">${o.filter(t => flag(t) === "Overdue").length}</b><span>Overdue</span></div><div><b>${P.filter(awaiting).length}</b><span>To validate</span></div></div>
-    <div class="row"><button class="btn sm" data-pf-person="${p.id}">View tasks</button>${o.length || P.filter(awaiting).length ? `<button class="btn sm" data-mailp="${p.id}">${ic("mail")} Email tasks</button>` : ""}<span class="grow"></span><button class="btn sm ghost" data-editp="${p.id}">Edit</button></div></div>`; }).join("") || `<div class="empty">${teamSel ? `Nobody in ${esc(teamSel)} yet. Add someone above, or edit a person and tick ${esc(teamSel)}.` : "No team members yet. Add the first one above."}</div>`}</div>`;
+    <div class="row"><button class="btn sm" data-pf-person="${p.id}">View tasks</button><span class="grow"></span><button class="btn sm ghost" data-editp="${p.id}">Edit</button></div></div>`; }).join("") || `<div class="empty">${teamSel ? `Nobody in ${esc(teamSel)} yet. Add someone above, or edit a person and tick ${esc(teamSel)}.` : "No team members yet. Add the first one above."}</div>`}</div>`;
   return h + colleagues();
 }
 let editP = null;
@@ -657,12 +657,11 @@ function viewSettings() {
   return `<div class="grid2"><div class="stack">
   <div class="card"><h2>Your account</h2><div class="fgrid"><label class="f w">Your name<input id="a-name" value="${esc(me.full_name)}"></label><label class="f w">Email<input value="${esc(me.email)}" disabled></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button><span class="grow"></span><button class="btn danger" data-act="signout">${ic("out")} Sign out</button></div></div>
-  <div class="card" data-act-wrap="install"${isStandalone() ? " hidden" : ""}><h2>Download the app</h2><p class="sub" style="margin:-6px 0 12px">Install the tracker on this phone or computer. It opens in its own window with its own icon and updates on its own whenever the site is updated.</p><button class="btn pri" data-act="install">${ic("dl")} Download app</button></div>
   <div class="card"><h2>Change password</h2><div class="fgrid"><label class="f w">Current password<input type="password" id="a-p0" autocomplete="current-password"></label><label class="f">New password<input type="password" id="a-p1" autocomplete="new-password"></label><label class="f">Repeat it<input type="password" id="a-p2" autocomplete="new-password"></label></div>
     <div class="row" style="margin-top:12px;justify-content:space-between"><button class="btn pri" data-act="savepw">Change password</button><span class="sub" style="font-size:12.5px">Forgot it? Sign out and use "Forgot password?"</span></div></div>
   <div class="card"><h2>Categories</h2><div class="row" style="gap:6px">${cats.map(c => `<span class="tag" style="padding:4px 4px 4px 10px;gap:4px">${esc(c.name)} <button class="btn icon ghost sm" style="width:24px;min-height:24px" data-delcat="${c.id}" aria-label="Remove ${esc(c.name)}">${ic("x")}</button></span>`).join("") || `<span class="sub">No categories yet.</span>`}</div>
     <div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="a-cat" placeholder="New category, e.g. CQA"><button class="btn" data-act="addcat">Add</button></div></div></div>
-  <div class="stack"><div class="card"><h2>Your data</h2><p class="sub" style="margin-top:-4px">Download a full backup now and then and keep it somewhere safe, such as OneDrive. If anything is ever lost, use <b>Restore from backup</b> with that file.</p>
+  <div class="stack"><div class="card" id="data"><h2>Your data</h2><p class="sub" style="margin-top:-4px">Download a full backup now and then and keep it somewhere safe, such as OneDrive. If anything is ever lost, use <b>Restore from backup</b> with that file.</p>
     <div class="row"><button class="btn pri" data-act="backup">${ic("xls")} Download full backup</button><button class="btn" data-act="restore">${ic("up")} Restore from backup</button><button class="btn" data-act="export">${ic("xls")} Custom Excel export</button><button class="btn" data-act="import">${ic("up")} Import from Excel</button></div></div>
   <div class="card danger-zone"><h2>Delete my account</h2><p class="sub" style="margin:-4px 0 10px">Removes your login and your whole tracker for good: tasks, team list, categories, templates and their history. Download a backup first if you may need any of it.</p>
     <button class="btn danger" data-act="delacct">${ic("x")} Delete my account</button></div>
@@ -689,14 +688,27 @@ function viewMore() {
 /* =========================================================== task panel */
 let draft = null;
 function openPanel() { document.body.classList.add("p-open"); }
-function closePanel() { document.body.classList.remove("p-open"); editing = null; draft = null; }
+/* Back button: each history entry remembers the page, its filters and scroll position, and an open task.
+   Opening a task adds an entry, so Back closes the task first and then returns to exactly where you were. */
+let popIgnore = 0;
+const panelOpen = () => document.body.classList.contains("p-open");
+function snapState(extra) { return { tt: 1, v: view(), F: JSON.parse(JSON.stringify(F)), scope, teamSel, y: Math.round(window.scrollY || 0), layer: null, id: null, ...(extra || {}) }; }
+function saveState() { if (!me) return; const st = history.state && history.state.tt ? history.state : {}; try { history.replaceState(snapState({ layer: st.layer || null, id: st.id || null }), ""); } catch (e) {} }
+let scrollT = 0; window.addEventListener("scroll", () => { clearTimeout(scrollT); scrollT = setTimeout(saveState, 150); }, { passive: true });
+function closePanel(fromHistory) {
+  const wasLayer = panelOpen() && history.state && history.state.layer === "panel";
+  document.body.classList.remove("p-open"); editing = null; draft = null;
+  if (fromHistory !== true && wasLayer) { popIgnore++; history.back(); }
+}
 async function openTask(id, preset) {
   histAll = false;
   const t0 = id ? tById(+id) : { id: null, no: "", title: "", category: "", priority: null, status: "Not Started", due_date: "", waiting_on: "", latest_update: "", person_id: null, owner_id: me.id, assignee_can_see: true, assignee_can: DEF_CAN.slice(), parent_id: null, validated: false, checklist: [], recurrence: null, blocked_by: null };
   if (!t0) return;
   editing = t0; draft = { ...t0, checklist: cl(t0).map(x => ({ ...x })), ...(preset || {}) };
   if (preset && preset.checklist) draft.checklist = preset.checklist.map(x => ({ text: x.text, done: false }));
+  const replacing = panelOpen() && history.state && history.state.layer === "panel";
   drawPanel(preset); openPanel();
+  if (!arguments[2]) { try { if (replacing) history.replaceState(snapState({ layer: "panel", id: id ? +id : null }), ""); else { saveState(); history.pushState(snapState({ layer: "panel", id: id ? +id : null }), ""); } } catch (e) {} }
   setTimeout(() => (id ? $("#e-new") : $("#e-title"))?.focus(), 60);
   if (id && mine(t0)) loadFiles(t0);
   if (id) loadHistory(t0);
@@ -1266,7 +1278,7 @@ async function deleteAccountGo() {
   try {
     for (const t of tasks.filter(mine)) { try { const F = await api.files(me.id, t.id); for (const f of F) await api.removeFile(me.id, t.id, f.name); } catch (e) {} }
     await api.deleteAccount();
-    closeModal(); closePanel(); me = null; tasks = []; people = []; selected.clear(); reload.scoped = false; scope = "mine";
+    closeModal(); closePanel(true); me = null; tasks = []; people = []; selected.clear(); reload.scoped = false; scope = "mine";
     history.replaceState(null, "", location.pathname); render();
     $("#lerr").textContent = "Your account and tracker have been deleted.";
   } catch (e) { toast(errMsg(e)); btn.disabled = false; btn.textContent = "Delete my account for good"; }
@@ -1592,6 +1604,11 @@ document.addEventListener("click", async e => {
   const crow = cl0("[data-clrow]"); if (crow) { const id = +crow.dataset.clrow; openCl.has(id) ? openCl.delete(id) : openCl.add(id); render(); return; }
   const rca = cl0("[data-rclall]"); if (rca) { const t = tById(+rca.dataset.rclall); try { await api.updateTask(t.id, { checklist: allTicked(t) }); await reload(); toast(`All checklist items on #${t.no} ticked`); } catch (err) { toast(errMsg(err)); } return; }
   const ub = cl0("[data-upd]"); if (ub) { const id = +ub.dataset.upd; openUpd.has(id) ? openUpd.delete(id) : openUpd.add(id); render(); return; }
+  const go = cl0("[data-goto]"); if (go) { e.preventDefault(); const [v, anchor] = go.dataset.goto.split("#"); $("#pop").innerHTML = "";
+    if (go.dataset.gof) F = { ...blankF(), flag: go.dataset.gof };
+    if (location.hash.slice(1) !== v) location.hash = v; else render();
+    if (anchor) setTimeout(() => { const el = document.getElementById(anchor); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }, 80);
+    return; }
   const ep = cl0("[data-editp]"); if (ep) { fillPersonForm(people.find(p => String(p.id) === ep.dataset.editp)); return; }
   const ts = cl0("[data-teamsel]"); if (ts) { teamSel = ts.dataset.teamsel; render(); return; }
   const sa = cl0("[data-sgadd]"); if (sa) { const a = sugg.find(x => x.id === sa.dataset.sgadd); if (!a) return; sa.disabled = true; const row = { name: (a.full_name || a.email.split("@")[0]).trim(), email: a.email.toLowerCase(), shared: false }; if (teamSel) row.teams = [teamSel];
@@ -1647,7 +1664,7 @@ document.addEventListener("click", async e => {
       spgo: () => { syncSplit(); splitGo(); },
       dupcancel: () => { closeModal(); DUP = null; },
       dupnew: () => { closeModal(); DUP = null; draft._force = true; save(); },
-      dupopen: () => { const e = DUP.e; closeModal(); DUP = null; closePanel(); openTask(e.id); },
+      dupopen: () => { const e = DUP.e; closeModal(); DUP = null; openTask(e.id); },
       dupmerge: async () => { const { e, items } = DUP; try { const n = await applyMerge(e, items); closeModal(); DUP = null; closePanel(); await reload(); toast(n ? `#${e.no} updated with the new details` : `Nothing changed on #${e.no}`); } catch (err) { toast(errMsg(err)); } },
       savetplfrom: async () => { syncDraft(); const name = (draft.title || "Template").slice(0, 60); try { await api.addTemplate({ name: name + (templates.some(t => t.name === name) ? " " + Date.now() % 1000 : ""), title: draft.title, category: draft.category || null, priority: draft.priority || null, recurrence: draft.recurrence || null, checklist: draft.checklist.map(x => ({ text: x.text, done: false })) }); await reload(); toast("Saved as template"); } catch (err) { toast(errMsg(err)); } },
       dup: () => { syncDraft(); const d = { ...draft }; openTask(null, { title: d.title + " (copy)", category: d.category, priority: d.priority, person_id: d.person_id, due_date: d.due_date, due_time: d.due_time, recurrence: d.recurrence, checklist: d.checklist }); },
@@ -1658,7 +1675,7 @@ document.addEventListener("click", async e => {
       ntdelyes: async () => { const n = teamSel; try { for (const p of team().filter(p => pTeams(p).includes(n))) await api.updatePerson(p.id, { teams: pTeams(p).filter(x => x !== n) }); setExtraTeams(extraTeams().filter(x => x !== n)); teamSel = ""; await reload(); toast(`Team ${n} deleted`); } catch (err) { toast(errMsg(err)); } }, cancelp: () => fillPersonForm(null), delp: () => { $("#pcf").style.display = "flex"; }, delpno: () => { $("#pcf").style.display = "none"; },
       delpyes: async () => { try { await api.deletePerson(editP.id); editP = null; await reload(); toast("Removed"); } catch (err) { toast(errMsg(err)); } },
       savetpl: async () => { const name = $("#tp-name").value.trim(); if (!name) return toast("Give the template a name"); try { await api.addTemplate({ name, title: $("#tp-title").value.trim() || name, category: $("#tp-cat").value || null, priority: $("#tp-urg").checked ? "HIGH" : null, recurrence: $("#tp-rep").value || null, checklist: $("#tp-cl").value.split("\n").map(s => s.trim()).filter(Boolean).map(text => ({ text, done: false })) }); await reload(); toast("Template saved"); } catch (err) { toast(/duplicate/i.test(err.message || "") ? "A template with that name exists" : errMsg(err)); } },
-      signout: async () => { await api.signOut(); reload.scoped = false; scope = "mine"; me = null; tasks = []; people = []; selected.clear(); history.replaceState(null, "", location.pathname); closePanel(); render(); },
+      signout: async () => { await api.signOut(); closePanel(true); reload.scoped = false; scope = "mine"; me = null; tasks = []; people = []; selected.clear(); history.replaceState(null, "", location.pathname); closePanel(); render(); },
       savename: async () => { const n = $("#a-name").value.trim(); if (!n) return toast("Name cannot be empty"); try { await api.updateName(me.id, n); await reload(); toast("Name saved"); } catch (err) { toast(errMsg(err)); } },
       savepw: async () => {
         const p0 = $("#a-p0").value, p1 = $("#a-p1").value, p2 = $("#a-p2").value, b = $('[data-act="savepw"]');
@@ -1745,7 +1762,7 @@ document.addEventListener("drop", e => { const col = e.target.closest && e.targe
 /* Show or hide any password field. */
 function addEyes() { $$('input[type="password"]:not([data-eye]), input[data-pw]:not([data-eye])').forEach(i => { i.dataset.eye = "1"; i.dataset.pw = "1"; const w = document.createElement("span"); w.className = "pw"; i.parentNode.insertBefore(w, i); w.appendChild(i); const b = document.createElement("button"); b.type = "button"; b.className = "pweye"; b.setAttribute("aria-label", "Show password"); b.title = "Show password"; b.innerHTML = ic("eye"); w.appendChild(b); b.onclick = () => { const show = i.type === "password"; i.type = show ? "text" : "password"; b.innerHTML = ic(show ? "eyeoff" : "eye"); b.title = show ? "Hide password" : "Show password"; b.setAttribute("aria-label", b.title); i.focus(); }; }); }
 new MutationObserver(() => addEyes()).observe(document.body, { childList: true, subtree: true }); addEyes();
-$("#px").onclick = closePanel;
+$("#px").onclick = () => closePanel();
 $("#mx").addEventListener("click", e => { if (RSN) { e.stopImmediatePropagation(); endReason(null); } }, true); $("#shade").onclick = closePanel; $("#mx").onclick = closeModal;
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal") { if (RSN) endReason(null); else closeModal(); } });
 $("#add").onclick = () => openTask(null); $("#fab").onclick = () => openTask(null);
@@ -1778,6 +1795,22 @@ function badgeCheck() {
 [300, 1200, 2500, 5000, 9000, 15000].forEach(t => setTimeout(badgeCheck, t));
 setInterval(badgeCheck, 8000); window.addEventListener("resize", () => setTimeout(badgeCheck, 200));
 document.addEventListener("click", () => setTimeout(badgeCheck, 400));
-window.addEventListener("hashchange", () => { closePanel(); $("#pop").innerHTML = ""; if (me) render(); window.scrollTo(0, 0); });
+let navAt = "";
+window.addEventListener("popstate", e => {
+  if (popIgnore > 0) { popIgnore--; return; }
+  navAt = location.href; $("#pop").innerHTML = "";
+  if ($("#modal").classList.contains("open") && !RSN) closeModal();
+  if (!me) return;
+  const st = e.state;
+  if (st && st.tt) {
+    F = { ...blankF(), ...(st.F || {}) }; if (st.scope) scope = st.scope; teamSel = st.teamSel || "";
+    const keepPanel = st.layer === "panel" && st.id && panelOpen() && editing && editing.id === st.id;
+    if (!keepPanel) closePanel(true);
+    render();
+    requestAnimationFrame(() => window.scrollTo(0, st.y || 0)); setTimeout(() => window.scrollTo(0, st.y || 0), 60);
+    if (st.layer === "panel" && st.id && !keepPanel && tById(st.id)) openTask(st.id, undefined, true);
+  } else { closePanel(true); render(); window.scrollTo(0, 0); saveState(); }
+});
+window.addEventListener("hashchange", () => { if (navAt === location.href) { navAt = ""; return; } closePanel(true); $("#pop").innerHTML = ""; if (me) render(); window.scrollTo(0, 0); });
 start();
 }
