@@ -167,11 +167,12 @@ const api = window.TT_MOCK_API || makeApi();
 /* In admin preview nothing is saved: every write is refused with a clear message. */
 /* Admin accounts are admin-only: their tracker always shows sample tasks and saves nothing.
    Real work happens in each person's own (non-admin) account. */
+const ADMIN_ONLY = false; // turn on once the admin uses a separate account from their personal tracker
 const PREVIEW_MSG = "Preview only: nothing is saved here.";
 const ADMIN_MSG = "This is the admin account. The tracker here shows sample tasks and saves nothing. Use your personal account for real work.";
 if (api) ["insertTask", "updateTask", "updateMany", "deleteTask", "addNote", "addNotes", "updateName", "updateAvatar", "addPerson", "updatePerson", "deletePerson", "addCategory", "deleteCategory", "addTemplate", "deleteTemplate", "upload", "removeFile", "changePassword", "verifyPassword", "deleteAccount", "setUsername", "requestEmailChange", "cancelEmailChange"].forEach(k => {
   const f = api[k]; if (typeof f !== "function") return;
-  api[k] = function (...a) { if (me && me.is_admin) return Promise.reject(new Error(preview ? PREVIEW_MSG : ADMIN_MSG)); return f.apply(api, a); };
+  api[k] = function (...a) { if (preview || (ADMIN_ONLY && me && me.is_admin)) return Promise.reject(new Error(preview ? PREVIEW_MSG : ADMIN_MSG)); return f.apply(api, a); };
 });
 /* Sample tracker shown during admin preview, so the admin's own tasks never mix in. */
 function sampleData(owner) {
@@ -400,9 +401,11 @@ function showLogin() {
   $("#lswitch").textContent = lmode ? "Back to sign in" : su ? "I already have an account" : "New here? Create an account";
   $("#lforgot").hidden = !!lmode || su;
   $("#lswitch").hidden = !lmode && !su && rules && rules.allow_signup === false;
-  $("#lemail-lbl").textContent = su ? "Company email" : "Email or username";
+  if (showLogin.unames === undefined && api && api.loginEmail) { showLogin.unames = null; api.loginEmail("__probe__").then(() => { showLogin.unames = true; if ($("#app").hidden) showLogin(); }).catch(() => { showLogin.unames = false; if ($("#app").hidden) showLogin(); }); }
+  const un = showLogin.unames === true;
+  $("#lemail-lbl").textContent = su ? "Company email" : un ? "Email or username" : "Email";
   $("#lemail").type = su ? "email" : "text";
-  $("#lemail").placeholder = su ? `name@${(rules && rules.domain) || "dynolt.com"}` : `name@${(rules && rules.domain) || "dynolt.com"} or username`;
+  $("#lemail").placeholder = su || !un ? `name@${(rules && rules.domain) || "dynolt.com"}` : `name@${(rules && rules.domain) || "dynolt.com"} or username`;
   if (!rules && api && api.signupRules && !showLogin.asked) { showLogin.asked = 1; api.signupRules().then(r => { rules = r; if (r && $("#app").hidden) showLogin(); }).catch(() => {}); }
   $("#lpass").autocomplete = rc || su ? "new-password" : "current-password";
   paintMode();
@@ -767,8 +770,8 @@ function viewProfile() {
       : `${a ? `<button class="btn pri" data-act="avclear">Use my initials</button>` : `<p class="sub" style="margin:0">Showing your initials.</p>`}`}</div></div>
   <div class="card"><h2>Your account</h2><div class="fgrid"><label class="f w">Your name<input id="a-name" value="${esc(me.full_name)}"></label><label class="f w">Email<input value="${esc(me.email)}" disabled></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button></div>
-    <div class="f w" style="margin-top:16px"><span>Username for signing in</span>${allow("change_username") ? `<div class="row nowrap"><input id="a-user" value="${esc(me.username || "")}" autocapitalize="none" spellcheck="false" aria-label="Username"><button class="btn" data-act="saveuser">Save username</button></div>` : `<input value="${esc(me.username || "")}" disabled aria-label="Username">`}</div>
-    <p class="sub" style="margin:6px 0 0">Sign in with this or your email.${allow("change_username") ? " 3 to 30 letters, numbers, dots, dashes or underscores." : " Ask your admin to change it."}</p></div>
+    ${me.has_user ? `<div class="f w" style="margin-top:16px"><span>Username for signing in</span>${allow("change_username") ? `<div class="row nowrap"><input id="a-user" value="${esc(me.username || "")}" autocapitalize="none" spellcheck="false" aria-label="Username"><button class="btn" data-act="saveuser">Save username</button></div>` : `<input value="${esc(me.username || "")}" disabled aria-label="Username">`}</div>
+    <p class="sub" style="margin:6px 0 0">Sign in with this or your email.${allow("change_username") ? " 3 to 30 letters, numbers, dots, dashes or underscores." : " Ask your admin to change it."}</p>` : ""}</div>
   ${emailCard}
   ${allow("change_password") ? `<div class="card"><h2>Change password</h2><div class="fgrid"><label class="f w">Current password<input type="password" id="a-p0" autocomplete="current-password"></label><label class="f">New password<input type="password" id="a-p1" autocomplete="new-password"></label><label class="f">Repeat it<input type="password" id="a-p2" autocomplete="new-password"></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savepw">Change password</button><span class="sub" style="font-size:12.5px">Forgot it? Sign out and use "Forgot password?"</span></div></div>` : `<div class="card"><h2>Password</h2><p class="sub" style="margin:-4px 0 0">To change your password, ask your admin.</p></div>`}
@@ -1651,7 +1654,7 @@ function paintPreview() {
   if (id && !t && me && profiles.length) { try { sessionStorage.removeItem("tt_preview"); } catch (e) {} }
   preview = t ? { id: t.id, name: t.full_name || t.email, perms: t.perms || {} } : null;
   const b = $("#pvbar"); if (!b) return;
-  const on = !!(me && me.is_admin);
+  const on = !!(preview || (ADMIN_ONLY && me && me.is_admin));
   b.hidden = !on; document.body.classList.toggle("pv", on);
   if (on && !preview) b.innerHTML = `<span><b>Admin account</b><span class="pvlong">: the whole app with sample tasks. Nothing is saved; your own tasks are in your personal account.</span></span><span class="grow"></span><a class="btn" href="admin.html">Admin console</a>`;
   if (preview) { const off = Object.entries(preview.perms).filter(([, v]) => v === false).length;
@@ -1667,9 +1670,9 @@ async function reload() {
     fwd = new Map((FW || []).map(r => [r.parent_id, r])); sugg = SG || [];
     notesBy = new Map(); for (const n of N || []) { if (!notesBy.has(n.task_id)) notesBy.set(n.task_id, []); notesBy.get(n.task_id).push(n); }
     tasks = d.tasks; people = d.people; cats = d.categories; profiles = d.profiles; templates = d.templates || []; activity = A || [];
-    const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, avatar: p.avatar || null, perms: p.perms || {}, username: p.username || "", has_weekly: "weekly_email" in p };
+    const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, avatar: p.avatar || null, perms: p.perms || {}, username: p.username || "", has_user: "username" in p, has_weekly: "weekly_email" in p };
     paintPreview();
-    if (me.is_admin) { const S = sampleData(me.id); tasks = S.tasks; people = S.people; cats = S.categories; templates = S.templates; activity = []; notesBy = new Map(); fwd = new Map(); sugg = []; if (preview) me.full_name = preview.name; }
+    if (preview || (ADMIN_ONLY && me.is_admin)) { const S = sampleData(me.id); tasks = S.tasks; people = S.people; cats = S.categories; templates = S.templates; activity = []; notesBy = new Map(); fwd = new Map(); sugg = []; if (preview) me.full_name = preview.name; }
     if (api.siteSettings) [site, emailReq] = await Promise.all([api.siteSettings().catch(() => null), api.emailRequest ? api.emailRequest().catch(() => null) : null]);
     const ids = new Set(tasks.map(t => t.id)); [...selected].forEach(id => { if (!ids.has(id)) selected.delete(id); });
     if (!sharedTasks().length) scope = "mine";
@@ -1695,7 +1698,7 @@ $("#lform").addEventListener("submit", async e => {
   try {
     if (!signup && lmode !== "recover" && email && !email.includes("@")) {
       const em = api.loginEmail ? await api.loginEmail(email).catch(() => null) : null;
-      if (!em) throw new Error(lmode === "forgot" ? "No account has that username. Enter your email instead." : "Wrong username or password.");
+      if (!em) throw new Error(showLogin.unames === false ? "Enter your full email address." : lmode === "forgot" ? "No account has that username. Enter your email instead." : "Wrong username or password.");
       email = em;
     }
     if (lmode === "forgot") {
@@ -1773,7 +1776,7 @@ document.addEventListener("click", async e => {
   const a = cl0("[data-act]");
   if (a) {
     const act = a.dataset.act;
-    if (act === "pvexit") { try { sessionStorage.removeItem("tt_preview"); } catch (e) {} preview = null; paintPreview(); await reload(); toast("Preview closed. Showing the full app again."); return; }
+    if (act === "pvexit") { try { sessionStorage.removeItem("tt_preview"); } catch (e) {} preview = null; paintPreview(); await reload(); toast("Preview closed. Back to your own tracker."); return; }
     if (ACT_PERM[act] && !allow(ACT_PERM[act])) { toast(preview ? `${preview.name} cannot use this: switched off for them` : OFF_MSG); return; }
     const acts = {
       bell: () => toggleBell(a), sidemini: () => setMini(!$(".shell").classList.contains("mini")), new: () => openTask(null), kpi: () => { F = { ...blankF(), ...viewToday.k[+a.dataset.i][3] }; location.hash = "tasks"; render(); },
