@@ -164,6 +164,27 @@ function makeApi() {
   };
 }
 const api = window.TT_MOCK_API || makeApi();
+/* In admin preview nothing is saved: every write is refused with a clear message. */
+/* Admin accounts are admin-only: their tracker always shows sample tasks and saves nothing.
+   Real work happens in each person's own (non-admin) account. */
+const PREVIEW_MSG = "Preview only: nothing is saved here.";
+const ADMIN_MSG = "This is the admin account. The tracker here shows sample tasks and saves nothing. Use your personal account for real work.";
+if (api) ["insertTask", "updateTask", "updateMany", "deleteTask", "addNote", "addNotes", "updateName", "updateAvatar", "addPerson", "updatePerson", "deletePerson", "addCategory", "deleteCategory", "addTemplate", "deleteTemplate", "upload", "removeFile", "changePassword", "verifyPassword", "deleteAccount", "setUsername", "requestEmailChange", "cancelEmailChange"].forEach(k => {
+  const f = api[k]; if (typeof f !== "function") return;
+  api[k] = function (...a) { if (me && me.is_admin) return Promise.reject(new Error(preview ? PREVIEW_MSG : ADMIN_MSG)); return f.apply(api, a); };
+});
+/* Sample tracker shown during admin preview, so the admin's own tasks never mix in. */
+function sampleData(owner) {
+  const d = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+  const now = new Date().toISOString();
+  const people = ["Arjun Rao", "Priya Nair", "Gagan S", "Murli K"].map((name, i) => ({ id: -(i + 1), name, email: null, shared: false, owner_id: owner, teams: [i < 2 ? "Quality" : "Production"] }));
+  const T = [["Close supplier SCAR for connector defect", "Quality", "High", "In Progress", 0, -2], ["Burn-in report for weekly review", "Quality", "Urgent", "Not Started", 1, 0], ["Line 2 shift plan", "Production", "Medium", "In Progress", 2, 4],
+    ["Calibration records for test benches", "Quality", "Low", "On Hold", 3, 9], ["Operator skill test for new joiners", "Production", "Medium", "Completed", 2, -1], ["Update incoming inspection checklist", "Quality", "Medium", "Not Started", 0, 2]];
+  const tasks = T.map(([title, category, priority, status, pi, du], i) => ({ id: -(i + 1), no: i + 1, title, category, priority, status, due_date: d(du), person_id: -(pi + 1), owner_id: owner,
+    checklist: i === 0 ? [{ text: "Get 8D from supplier", done: true }, { text: "Verify containment", done: false }] : [], validated: false, assignee_can_see: true, assignee_can: ["status", "waiting_on", "checklist", "notes"], parent_id: null,
+    created_on: d(-10), updated_on: d(-1), changed_at: now, completed_on: status === "Completed" ? d(-1) : null, latest_update: "", waiting_on: "", recurrence: null, blocked_by: null }));
+  return { tasks, people, categories: [{ id: -1, name: "Quality" }, { id: -2, name: "Production" }], templates: [] };
+}
 
 /* =========================================================== state */
 let site = null, emailReq = null, rules = null, avMode = null;
@@ -738,14 +759,14 @@ function viewProfile() {
     ${last ? `<p class="sub">${last.status === "approved" ? `Your last request was approved.` : last.status === "rejected" ? `Your request for ${esc(last.new_email)} was rejected${last.note ? `: ${esc(last.note)}` : ""}.` : ""}</p>` : ""}
     <div class="row nowrap"><input type="email" id="a-newemail" placeholder="name@${esc((site && site.allowed_domain) || "dynolt.com")}" aria-label="New email"><button class="btn pri" data-act="emreq">Request change</button></div>`}</div>` : "";
   return `<div class="grid2"><div class="stack">
-  <div class="card profhead"><div class="row" style="gap:18px;flex-wrap:nowrap">${meAv("xl")}<div class="grow" style="min-width:0"><h2 style="margin:0 0 2px">${esc(me.full_name || me.email)}</h2><div class="sub ellip">${esc(me.email)}</div></div></div>
+  <div class="card profhead"><div class="row" style="gap:18px;flex-wrap:nowrap">${meAv("xl")}<div class="grow" style="min-width:0"><h2 style="margin:0 0 2px">${esc(me.full_name || me.email)}</h2><div class="sub ellip">${esc(me.email)}</div></div><button class="btn danger sm" data-act="signout">${ic("out")} Sign out</button></div>
     <h3 class="ph3">Profile picture</h3>
     <div class="seg avseg" role="tablist">${[["initials", "Initials"], ["photo", "Photo"], ["avatar", "Avatar"]].map(([k, l]) => `<button class="${mode === k ? "on" : ""}" data-avmode="${k}" role="tab" aria-selected="${mode === k}">${l}</button>`).join("")}</div>
     <div class="avbody">${mode === "photo" ? `<label class="btn pri">${ic("up")} ${a.startsWith("data:") ? "Change photo" : "Upload a photo"}<input type="file" id="a-photo" accept="image/*" hidden></label><p class="sub" style="margin:8px 0 0">JPG or PNG. It is cropped to a circle.</p>`
       : mode === "avatar" ? `<div class="avgrid">${PRESETS.map((_, i) => `<button class="avpick${cur === i ? " on" : ""}" data-avpick="${i}" aria-label="Avatar ${i + 1}" aria-pressed="${cur === i}">${presetSvg(i)}</button>`).join("")}</div>`
       : `${a ? `<button class="btn pri" data-act="avclear">Use my initials</button>` : `<p class="sub" style="margin:0">Showing your initials.</p>`}`}</div></div>
   <div class="card"><h2>Your account</h2><div class="fgrid"><label class="f w">Your name<input id="a-name" value="${esc(me.full_name)}"></label><label class="f w">Email<input value="${esc(me.email)}" disabled></label></div>
-    <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button><span class="grow"></span><button class="btn danger" data-act="signout">${ic("out")} Sign out</button></div>
+    <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button></div>
     <div class="f w" style="margin-top:16px"><span>Username for signing in</span>${allow("change_username") ? `<div class="row nowrap"><input id="a-user" value="${esc(me.username || "")}" autocapitalize="none" spellcheck="false" aria-label="Username"><button class="btn" data-act="saveuser">Save username</button></div>` : `<input value="${esc(me.username || "")}" disabled aria-label="Username">`}</div>
     <p class="sub" style="margin:6px 0 0">Sign in with this or your email.${allow("change_username") ? " 3 to 30 letters, numbers, dots, dashes or underscores." : " Ask your admin to change it."}</p></div>
   ${emailCard}
@@ -779,7 +800,8 @@ function viewAccounts() {
 function viewMore() {
   const items = [["profile", "My profile", "Photo, account, password"], ["calendar", "Calendar", "Due dates by day"], ["reports", "Reports", "How the team is delivering"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
   if (isAdmin()) items.push(["admin.html", "Admin console", "Accounts, permissions, sign-up, email requests"]);
-  return `<div class="tlist">${items.map(([k, l, s]) => `<a href="${k.endsWith(".html") ? k : "#" + k}" class="trow" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--ink)">${ic(k.endsWith(".html") ? "invite" : VIEWS[k][1])}<span><b>${l}</b><br><span class="sub">${s}</span></span></a>`).join("")}</div>`;
+  return `<div class="tlist">${items.map(([k, l, s]) => `<a href="${k.endsWith(".html") ? k : "#" + k}" class="trow" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--ink)">${ic(k.endsWith(".html") ? "invite" : VIEWS[k][1])}<span><b>${l}</b><br><span class="sub">${s}</span></span></a>`).join("")}
+    <button class="trow out" data-act="signout" style="grid-template-columns:28px 1fr;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:inherit;cursor:pointer">${ic("out")}<span><b>Sign out</b><br><span class="sub">${esc(me.email)}</span></span></button></div>`;
 }
 
 /* =========================================================== task panel */
@@ -1629,9 +1651,11 @@ function paintPreview() {
   if (id && !t && me && profiles.length) { try { sessionStorage.removeItem("tt_preview"); } catch (e) {} }
   preview = t ? { id: t.id, name: t.full_name || t.email, perms: t.perms || {} } : null;
   const b = $("#pvbar"); if (!b) return;
-  b.hidden = !preview; document.body.classList.toggle("pv", !!preview);
+  const on = !!(me && me.is_admin);
+  b.hidden = !on; document.body.classList.toggle("pv", on);
+  if (on && !preview) b.innerHTML = `<span><b>Admin account</b><span class="pvlong">: the whole app with sample tasks. Nothing is saved; your own tasks are in your personal account.</span></span><span class="grow"></span><a class="btn" href="admin.html">Admin console</a>`;
   if (preview) { const off = Object.entries(preview.perms).filter(([, v]) => v === false).length;
-    b.innerHTML = `<span>Previewing as <b>${esc(preview.name)}</b><span class="pvlong">: their pages and buttons${off ? `, ${off} switched off` : ", nothing switched off"}. Tasks shown are yours, not theirs.</span></span><span class="grow"></span><button class="btn" data-act="pvexit">Exit preview</button>`; }
+    b.innerHTML = `<span>Previewing as <b>${esc(preview.name)}</b><span class="pvlong">: their pages and buttons${off ? `, ${off} switched off` : ", nothing switched off"}. Sample tasks; nothing is saved.</span></span><span class="grow"></span><button class="btn" data-act="pvexit">Exit preview</button>`; }
 }
 /* Server-side refusals carry a code before the colon; show the readable part. */
 function friendly(err) { const m = (err && err.message) || String(err); const k = m.match(/^TT_[A-Z_]+:\s*(.*)$/s); return k ? k[1][0].toUpperCase() + k[1].slice(1) : errMsg(err); }
@@ -1645,6 +1669,7 @@ async function reload() {
     tasks = d.tasks; people = d.people; cats = d.categories; profiles = d.profiles; templates = d.templates || []; activity = A || [];
     const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, avatar: p.avatar || null, perms: p.perms || {}, username: p.username || "", has_weekly: "weekly_email" in p };
     paintPreview();
+    if (me.is_admin) { const S = sampleData(me.id); tasks = S.tasks; people = S.people; cats = S.categories; templates = S.templates; activity = []; notesBy = new Map(); fwd = new Map(); sugg = []; if (preview) me.full_name = preview.name; }
     if (api.siteSettings) [site, emailReq] = await Promise.all([api.siteSettings().catch(() => null), api.emailRequest ? api.emailRequest().catch(() => null) : null]);
     const ids = new Set(tasks.map(t => t.id)); [...selected].forEach(id => { if (!ids.has(id)) selected.delete(id); });
     if (!sharedTasks().length) scope = "mine";
@@ -1748,7 +1773,7 @@ document.addEventListener("click", async e => {
   const a = cl0("[data-act]");
   if (a) {
     const act = a.dataset.act;
-    if (act === "pvexit") { try { sessionStorage.removeItem("tt_preview"); } catch (e) {} preview = null; paintPreview(); render(); toast("Preview closed. You see everything again."); return; }
+    if (act === "pvexit") { try { sessionStorage.removeItem("tt_preview"); } catch (e) {} preview = null; paintPreview(); await reload(); toast("Preview closed. Showing the full app again."); return; }
     if (ACT_PERM[act] && !allow(ACT_PERM[act])) { toast(preview ? `${preview.name} cannot use this: switched off for them` : OFF_MSG); return; }
     const acts = {
       bell: () => toggleBell(a), sidemini: () => setMini(!$(".shell").classList.contains("mini")), new: () => openTask(null), kpi: () => { F = { ...blankF(), ...viewToday.k[+a.dataset.i][3] }; location.hash = "tasks"; render(); },

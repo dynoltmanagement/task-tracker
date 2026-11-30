@@ -915,6 +915,10 @@ body::before,body::after{opacity:.6!important}
 .sec h3{flex-wrap:wrap;row-gap:2px}.sec h3 .sub{white-space:nowrap}
 .btn{white-space:nowrap}
 .hist>div{overflow-wrap:anywhere}
+/* v41: sign out within reach */
+.side .me .meout{flex:none;color:var(--red-ink)}.side .me .melink{min-width:0;flex:1}
+.side .me{gap:6px}
+.trow.out b{color:var(--red-ink)}
 /* v40: admin preview banner */
 .pvbar{position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 16px;background:#1f2a33;color:#fff;font-size:13.5px}
 .pvbar b{font-weight:700}.pvbar .grow{flex:1}
@@ -960,7 +964,7 @@ body.np-attachments #fx-files,body.np-attachments label:has(> #fx-files){display
     <nav class="nav" id="nav"></nav>
     <div class="sideart" aria-hidden="true"></div>
     <button class="btn installbtn" data-act="install" hidden><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span class="lbl">Download app</span></button>
-    <div class="me"><a href="#profile" class="melink" title="My profile"><span id="meav"></span><div class="who2"><div class="nm" id="menm"></div><div class="tiny" id="meem"></div></div></a><button class="btn icon ghost mode" aria-label="Dark mode"></button></div>
+    <div class="me"><a href="#profile" class="melink" title="My profile"><span id="meav"></span><div class="who2"><div class="nm" id="menm"></div><div class="tiny" id="meem"></div></div></a><button class="btn icon ghost mode" aria-label="Dark mode"></button><button class="btn icon ghost meout" data-act="signout" aria-label="Sign out" title="Sign out"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></button></div>
     <div class="sgrip" title="Drag to resize. Double-click to reset." aria-hidden="true"></div>
   </aside>
   <div class="main">
