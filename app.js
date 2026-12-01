@@ -1507,21 +1507,12 @@ function involvement(list) {
   return [...E.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 const FULL = ["main", "co", "owner", "fwdby"];
-function taskBlock(t, n, v, who) {
+function taskBlock(t, n, v) {
   const full = FULL.some(r => v.roles.has(r));
   const bits = [`Due: ${t.due_date ? dueText(t) + (cdText(t) ? " (" + cdText(t) + ")" : "") : "not set"}`, `Status: ${t.status}`]; if (urgentT(t)) bits.push("URGENT");
   const main = t.person_id ? pName(t.person_id) : "", others = coNames(t);
   let o = `${n}. ${t.title}\n   ${bits.join(" | ")}`;
-  if (main || others.length) o += `\n   ${main ? "Main person: " + main : ""}${main && others.length ? " | " : ""}${others.length ? "Also working on it: " + others.join(", ") : ""}`;
-  const role = [];
-  if (v.roles.has("main")) role.push("you are the main person on this task");
-  if (v.roles.has("co")) role.push(`you are working on it with ${[main, ...others].filter(Boolean).filter(x => nmKey(x) !== nmKey(who)).join(", ") || "others"}`);
-  if (v.roles.has("owner")) role.push("it is your task; this is where it stands");
-  if (v.items.length) role.push(`${pl(v.items.length, "checklist item")} for you`);
-  if (v.subs.length) role.push(`${pl(v.subs.length, "subtask")} for you`);
-  if (v.fwd.length) role.push(`forwarded to you by ${[...new Set(v.fwd.map(r => r.by_name))].join(", ")}`);
-  if (v.fwdby.length) role.push(`you forwarded it to ${[...new Set(v.fwdby.map(r => r.person_name || "your team"))].join(", ")}`);
-  if (role.length) o += `\n   Your role: ${role.join("; ")}`;
+  if (main || others.length) o += `\n   Assigned to: ${[main, ...others].filter(Boolean).join(", ")}`;
   if (t.waiting_on) o += `\n   Waiting on: ${t.waiting_on}`;
   if (t.latest_update) o += `\n   Latest update: ${t.latest_update}`;
   const itemLine = x => `\n     [${x.done ? "x" : " "}] ${x.text}${itemPid(t, x) && !guessItemPid(t, x) ? " (" + (pName(itemPid(t, x)) || x.person_name || "") + ")" : ""}${x.due && !x.done ? ` | Due: ${fmt(x.due)}` : ""}${x.note ? ` | ${x.note}` : ""}`;
@@ -1532,19 +1523,18 @@ function taskBlock(t, n, v, who) {
     if (K.length) o += `\n   Subtasks (${K.filter(x => x.status === "Completed").length} of ${K.length} done):` + K.map(subLine).join("");
     if (F.length) o += `\n   Forwarded or split to others:` + F.map(r => `\n     ${"  ".repeat(r.depth - 1)}- ${r.by_name || "Someone"} to ${r.person_name || "their team"}: ${r.title} | ${r.status}${r.due_date ? " | Due: " + fmt(r.due_date) : ""}`).join("");
   } else {
-    if (v.items.length) o += `\n   Your checklist item${v.items.length > 1 ? "s" : ""}:` + v.items.map(itemLine).join("");
-    if (v.subs.length) o += `\n   Your subtask${v.subs.length > 1 ? "s" : ""}:` + v.subs.map(subLine).join("");
-    if (v.fwd.length) o += `\n   Your part:` + v.fwd.map(r => `\n     - ${r.title} | ${r.status}${r.due_date ? " | Due: " + fmt(r.due_date) : ""}`).join("");
+    if (v.items.length) o += `\n   Checklist item${v.items.length > 1 ? "s" : ""}:` + v.items.map(itemLine).join("");
+    if (v.subs.length) o += `\n   Subtask${v.subs.length > 1 ? "s" : ""}:` + v.subs.map(subLine).join("");
+    if (v.fwd.length) o += `\n   Forwarded:` + v.fwd.map(r => `\n     - ${r.title} | ${r.status}${r.due_date ? " | Due: " + fmt(r.due_date) : ""}`).join("");
   }
   return o;
 }
 function composeFor(e) {
   const P = [...e.per.values()].sort((a, b) => urgency(a.t) - urgency(b.t)), first = (e.name || "").split(" ")[0];
-  const full = P.some(v => FULL.some(r => v.roles.has(r)));
   const owner = P.length && P.every(v => v.roles.has("owner") && v.roles.size === 1);
-  const intro = P.length === 1 ? (owner ? "Here is where your task stands." : "Please find the task below and your part in it.") : `Please find the ${P.length} tasks you are part of below, most urgent first.`;
-  const body = `Hi${first ? " " + first : ""},\n\n${intro}${owner ? "" : " Kindly share an update."}\n\n${P.map((v, i) => taskBlock(v.t, i + 1, v, e.name)).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
-  const subject = P.length === 1 ? `${full ? "Task" : "Your part in"}: ${P[0].t.title}` : `Tasks you are part of (${P.length})${P.some(v => flag(v.t) === "Overdue") ? ", includes overdue" : ""}`;
+  const intro = P.length === 1 ? (owner ? "Here is where your task stands." : "Please find the task below.") : `Please find the ${P.length} tasks below, most urgent first.`;
+  const body = `Hi${first ? " " + first : ""},\n\n${intro}${owner ? "" : " Kindly share an update."}\n\n${P.map((v, i) => taskBlock(v.t, i + 1, v)).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
+  const subject = P.length === 1 ? `Task: ${P[0].t.title}` : `Tasks (${P.length})${P.some(v => flag(v.t) === "Overdue") ? ", includes overdue" : ""}`;
   const roleTag = [...new Set(P.flatMap(v => [...v.roles]))].map(r => ({ main: "main", co: "with", item: "items", sub: "subtasks", fwd: "forwarded", fwdby: "forwarded it", owner: "owner" })[r]).join(", ");
   return { key: e.key, name: e.name, n: 0, tag: roleTag, to: e.email || "", subject, body, pids: e.pids };
 }
