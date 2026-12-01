@@ -520,6 +520,56 @@ function toggleBell(btn) {
   if (!open) { ls.set("tt-seen-" + me.id, new Date().toISOString()); setTimeout(renderShell, 50); }
 }
 
+/* =========================================================== popup alerts */
+/* After every refresh (live updates, the one-minute check, coming back to the tab) look for:
+   tasks that just went overdue, and tasks, checklist items or subtasks newly given to you.
+   Each thing pops up once per device. The first run after installing this only marks what is
+   already assigned, so nobody gets a flood. With permission, the same alert also shows as a
+   phone or desktop notification while the tracker is in the background. */
+const alertKey = () => "tt-alerts-" + me.id;
+const popsOn = () => ls.get("tt-pops") !== "off" && allow("notifications");
+function alertCandidates() {
+  const od = tasks.filter(t => isOpen(t) && flag(t) === "Overdue" && (mine(t) || isAssignee(t)));
+  const asg = tasks.filter(t => !mine(t) && isOpen(t) && isAssignee(t));
+  const its = []; tasks.filter(t => !mine(t) && isOpen(t)).forEach(t => cl(t).forEach(x => { if (!x.done && myItem(t, x)) its.push({ t, x }); }));
+  return { od: od.map(t => ({ t, k: `od:${t.id}:${t.due_date}${t.due_time || ""}` })), asg: asg.map(t => ({ t, k: `as:${t.id}` })), its: its.map(o => ({ ...o, k: `it:${o.t.id}:${nmKey(o.x.text)}` })) };
+}
+function checkAlerts() {
+  if (!me || preview || (ADMIN_ONLY && me.is_admin) || !tasks) return;
+  let st; try { st = JSON.parse(ls.get(alertKey()) || "null"); } catch (e) { st = null; }
+  const first = !st, seen = new Set(st ? st.seen : []), C = alertCandidates();
+  const fresh = k => !seen.has(k);
+  const nOd = C.od.filter(o => fresh(o.k)), nAs = first ? [] : C.asg.filter(o => fresh(o.k)), nIt = first ? [] : C.its.filter(o => fresh(o.k));
+  [...C.od, ...C.asg, ...C.its].forEach(o => seen.add(o.k));
+  ls.set(alertKey(), JSON.stringify({ seen: [...seen].slice(-800) }));
+  if (!popsOn()) return;
+  const giver = t => { const o = sugg.find(x => x.id === t.owner_id); return o ? o.full_name || o.email : ""; };
+  if (nAs.length === 1) { const t = nAs[0].t; showAlert("new", "New task for you", `#${t.no} ${t.title}${giver(t) ? " · from " + giver(t) : ""}${t.due_date ? " · due " + fmt(t.due_date) : ""}`, { open: t.id }); }
+  else if (nAs.length > 1) showAlert("new", `${pl(nAs.length, "new task")} for you`, nAs.slice(0, 3).map(o => o.t.title).join(", ") + (nAs.length > 3 ? "..." : ""), { scope: "shared" });
+  if (nIt.length === 1) { const { t, x } = nIt[0]; showAlert("new", "New checklist item for you", `${x.text} · in ${t.title}${x.due ? " · due " + fmt(x.due) : ""}`, { open: t.id }); }
+  else if (nIt.length > 1) showAlert("new", `${pl(nIt.length, "new checklist item")} for you`, nIt.slice(0, 3).map(o => o.x.text).join(", ") + (nIt.length > 3 ? "..." : ""), { scope: "shared" });
+  if (nOd.length === 1) { const t = nOd[0].t; showAlert("od", "Task overdue", `#${t.no} ${t.title} · ${cdText(t) || "past its due date"}`, { open: t.id }); }
+  else if (nOd.length > 1) showAlert("od", `${pl(nOd.length, "task")} overdue`, nOd.slice(0, 3).map(o => o.t.title).join(", ") + (nOd.length > 3 ? "..." : ""), { flag: "Overdue" });
+}
+let alertN = 0;
+function showAlert(kind, title, body, go) {
+  const box = $("#alerts"), id = "al" + (++alertN);
+  const act = go.open ? `data-alopen="${go.open}"` : go.scope ? `data-alscope="${go.scope}"` : `data-alflag="${go.flag}"`;
+  box.insertAdjacentHTML("afterbegin", `<div class="alert ${kind}" id="${id}" role="status"><span class="ai">${ic(kind === "od" ? "flag" : "bell")}</span><span class="grow"><b>${esc(title)}</b><span>${esc(body)}</span></span><span class="aa"><button class="btn sm pri" ${act} data-alid="${id}">${go.open ? "Open" : "View"}</button><button class="btn icon ghost sm" data-alx="${id}" aria-label="Dismiss">${ic("x")}</button></span></div>`);
+  [...box.children].slice(4).forEach(x => x.remove());
+  const el = $("#" + id); let t = setTimeout(() => el && el.remove(), 15000);
+  el.addEventListener("mouseenter", () => clearTimeout(t)); el.addEventListener("mouseleave", () => { t = setTimeout(() => el.remove(), 6000); });
+  sysNotify(title, body, go.open || null);
+}
+async function sysNotify(title, body, taskId) {
+  if (!("Notification" in window) || Notification.permission !== "granted" || ls.get("tt-sys") === "off" || (!document.hidden && document.hasFocus())) return;
+  const opts = { body, icon: "icon-192.png", badge: "icon-192.png", tag: "tt-" + (taskId || title), data: { id: taskId, url: location.pathname + (taskId ? "?open=" + taskId : "") } };
+  try { const r = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (r) return r.showNotification(title, opts); new Notification(title, opts); } catch (e) {}
+}
+document.body.insertAdjacentHTML("beforeend", `<div id="alerts" aria-live="polite"></div>`);
+setInterval(() => { if (me) checkAlerts(); }, 30000);
+if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.tt === "open" && me) openTask(+e.data.id); });
+
 /* =========================================================== Today */
 function viewToday() {
   const T = tasks.filter(inScope), O = T.filter(isOpen);
@@ -852,7 +902,9 @@ function viewTemplates() {
 /* =========================================================== Settings, invites, more */
 function viewProfile() {
   const a = me.avatar || "", cur = a.startsWith("preset:") ? +a.slice(7) : -1;
-  const mode = avMode || (a.startsWith("preset:") ? "avatar" : a.startsWith("data:") ? "photo" : "initials");
+  /* no photo or avatar means initials; there is no separate initials option */
+  const mode = avMode || (a.startsWith("preset:") ? "avatar" : a.startsWith("data:") ? "photo" : "");
+  const rm = what => `<button class="btn danger sm" data-act="avclear">${ic("x")} Remove ${what}</button>`;
   const R = emailReq && emailReq.status === "pending" ? emailReq : null, last = emailReq && !R && emailReq.decided_at && Date.now() - new Date(emailReq.decided_at) < 14 * 864e5 ? emailReq : null;
   const emailCard = allow("change_email") ? `<div class="card"><h2>Change my email</h2>
     ${R ? `<p class="sub" style="margin-top:-4px">Waiting for admin approval: <b>${esc(R.new_email)}</b>. Keep signing in with ${esc(me.email)} until it is approved.</p><button class="btn" data-act="emcancel">Cancel request</button>`
@@ -862,10 +914,10 @@ function viewProfile() {
   return `<div class="grid2"><div class="stack">
   <div class="card profhead"><div class="row" style="gap:18px;flex-wrap:nowrap">${meAv("xl")}<div class="grow" style="min-width:0"><h2 style="margin:0 0 2px">${esc(me.full_name || me.email)}</h2><div class="sub ellip">${esc(me.email)}</div></div><button class="btn danger sm" data-act="signout">${ic("out")} Sign out</button></div>
     <h3 class="ph3">Profile picture</h3>
-    <div class="seg avseg" role="tablist">${[["initials", "Initials"], ["photo", "Photo"], ["avatar", "Avatar"]].map(([k, l]) => `<button class="${mode === k ? "on" : ""}" data-avmode="${k}" role="tab" aria-selected="${mode === k}">${l}</button>`).join("")}</div>
-    <div class="avbody">${mode === "photo" ? `<label class="btn pri">${ic("up")} ${a.startsWith("data:") ? "Change photo" : "Upload a photo"}<input type="file" id="a-photo" accept="image/*" hidden></label><p class="sub" style="margin:8px 0 0">JPG or PNG. It is cropped to a circle.</p>`
-      : mode === "avatar" ? `<div class="avgrid">${PRESETS.map((_, i) => `<button class="avpick${cur === i ? " on" : ""}" data-avpick="${i}" aria-label="Avatar ${i + 1}" aria-pressed="${cur === i}">${presetSvg(i)}</button>`).join("")}</div>`
-      : `${a ? `<button class="btn pri" data-act="avclear">Use my initials</button>` : `<p class="sub" style="margin:0">Showing your initials.</p>`}`}</div></div>
+    <div class="seg avseg" role="tablist">${[["photo", "Photo"], ["avatar", "Avatar"]].map(([k, l]) => `<button class="${mode === k ? "on" : ""}" data-avmode="${k}" role="tab" aria-selected="${mode === k}">${l}</button>`).join("")}</div>
+    <div class="avbody">${mode === "photo" ? `<div class="row" style="gap:8px"><label class="btn pri">${ic("up")} ${a.startsWith("data:") ? "Change photo" : "Upload a photo"}<input type="file" id="a-photo" accept="image/*" hidden></label>${a.startsWith("data:") ? rm("photo") : ""}</div><p class="sub" style="margin:8px 0 0">JPG or PNG. It is cropped to a circle.${a.startsWith("data:") ? "" : " Until you add one, your initials show."}</p>`
+      : mode === "avatar" ? `<div class="avgrid">${PRESETS.map((_, i) => `<button class="avpick${cur === i ? " on" : ""}" data-avpick="${i}" aria-label="Avatar ${i + 1}" aria-pressed="${cur === i}">${presetSvg(i)}</button>`).join("")}</div>${cur >= 0 ? `<div style="margin-top:12px">${rm("avatar")}</div>` : `<p class="sub" style="margin:10px 0 0">Until you pick one, your initials show.</p>`}`
+      : `<p class="sub" style="margin:0">Showing your initials. Upload a photo or pick an avatar to change it.</p>`}</div></div>
   <div class="card"><h2>Your account</h2><div class="fgrid"><label class="f w">Your name<input id="a-name" value="${esc(me.full_name)}"${allow("change_name") ? "" : " disabled"}></label><label class="f w">Email<input value="${esc(me.email)}" disabled></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button></div>
     ${me.has_user ? `<div class="f w" style="margin-top:16px"><span>Username for signing in</span>${allow("change_username") ? `<div class="row nowrap"><input id="a-user" value="${esc(me.username || "")}" autocapitalize="none" spellcheck="false" aria-label="Username"><button class="btn" data-act="saveuser">Save username</button></div>` : `<input value="${esc(me.username || "")}" disabled aria-label="Username">`}</div>
@@ -878,10 +930,21 @@ function viewProfile() {
     <button class="btn danger" data-act="delacct">${ic("x")} Delete my account</button></div>` : ""}
   </div></div>`;
 }
+function notifCard() {
+  const has = "Notification" in window, perm = has ? Notification.permission : "unsupported";
+  const sys = perm === "granted" ? `<label class="chk"><input type="checkbox" id="a-sys"${ls.get("tt-sys") !== "off" ? " checked" : ""}> Also alert me on this device when the tracker is in the background</label>`
+    : perm === "denied" ? `<p class="sub" style="margin:0">Alerts on this device are blocked. Allow notifications for this site in your browser settings, then reload.</p>`
+    : perm === "default" ? `<div class="row" style="gap:10px"><button class="btn" data-act="sysask">${ic("bell")} Allow alerts on this device</button><span class="sub">Shows them even when the tracker is in the background.</span></div>`
+    : `<p class="sub" style="margin:0">This browser cannot show alerts outside the page. On iPhone, install the app first (Download app), then allow alerts here.</p>`;
+  return `<div class="card" id="notifcard"><h2>Notifications</h2><div class="stack" style="gap:12px">
+    <label class="chk"><input type="checkbox" id="a-pops"${ls.get("tt-pops") !== "off" ? " checked" : ""}> Pop up when a task goes overdue or a new task, checklist item or subtask is given to me</label>
+    ${sys}<p class="tiny" style="margin:0">Alerts come while the tracker is open, in a tab or as the installed app, including in the background. Closed fully, it catches up the next time you open it.</p></div></div>`;
+}
 function viewSettings() {
   return `<div class="grid2"><div class="stack">
   <div class="card" id="catcard"><h2>Categories</h2><div class="row" style="gap:6px">${cats.map(c => `<span class="tag" style="padding:4px 4px 4px 10px;gap:4px">${esc(c.name)} <button class="btn icon ghost sm" style="width:24px;min-height:24px" data-delcat="${c.id}" aria-label="Remove ${esc(c.name)}">${ic("x")}</button></span>`).join("") || `<span class="sub">No categories yet.</span>`}</div>
-    <div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="a-cat" placeholder="New category, e.g. CQA"><button class="btn" data-act="addcat">Add</button></div></div></div>
+    <div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="a-cat" placeholder="New category, e.g. CQA"><button class="btn" data-act="addcat">Add</button></div></div>
+  ${allow("notifications") ? notifCard() : ""}</div>
   <div class="stack"><div class="card" id="data"><h2>Your data</h2><p class="sub" style="margin-top:-4px">Download a full backup now and then and keep it somewhere safe, such as OneDrive. If anything is ever lost, use <b>Restore from backup</b> with that file.</p>
     <div class="row"><button class="btn pri" data-act="backup">${ic("xls")} Download full backup</button><button class="btn" data-act="restore">${ic("up")} Restore from backup</button><button class="btn" data-act="export">${ic("xls")} Custom Excel export</button><button class="btn" data-act="import">${ic("up")} Import from Excel</button></div>${impUndoCard()}</div>
   <div class="card"><h2>How it works</h2><ol style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.7">
@@ -2134,12 +2197,15 @@ async function reload() {
   finally { loading = false; }
   const ae = document.activeElement, typing = ae && ae.matches && ae.matches("#page input:not(#q2):not([type=checkbox]), #page textarea");
   if (!typing) render(); else renderShell();
+  checkAlerts();
 }
 async function start() {
   if (!api) { render(); return; }
   if (lmode === "recover") { me = null; render(); return; }
   const u = await api.user().catch(() => null);
-  if (u) { me = { id: u.id, email: u.email, full_name: "", is_admin: false }; await reload(); api.subscribe(() => { clearTimeout(start.t); start.t = setTimeout(reload, 500); }); }
+  if (u) { me = { id: u.id, email: u.email, full_name: "", is_admin: false }; await reload(); api.subscribe(() => { clearTimeout(start.t); start.t = setTimeout(reload, 500); });
+    /* a tap on a phone or desktop notification opens its task */
+    const oq = +new URLSearchParams(location.search).get("open"); if (oq) { try { history.replaceState(history.state, "", location.pathname + location.hash); } catch (e) {} if (tById(oq)) openTask(oq); } }
   else render();
 }
 
@@ -2221,6 +2287,11 @@ document.addEventListener("click", async e => {
     askSightEmails([p], on); return; }
   const idt = cl0("[data-cldet]"); if (idt && editing) { openItem(editing.id, +idt.dataset.cldet); return; }
   const itk = e.target.closest("[data-itick]"); if (itk) return;
+  const alx = cl0("[data-alx]"); if (alx) { $("#" + alx.dataset.alx)?.remove(); return; }
+  const alo = cl0("[data-alid]"); if (alo) { $("#" + alo.dataset.alid)?.remove();
+    if (alo.dataset.alopen) { openTask(+alo.dataset.alopen); return; }
+    if (alo.dataset.alscope) { scope = alo.dataset.alscope; F = { ...blankF() }; location.hash = "tasks"; render(); return; }
+    if (alo.dataset.alflag) { scope = "mine"; F = { ...blankF(), flag: alo.dataset.alflag }; location.hash = "tasks"; render(); return; } }
   const nsd = cl0("[data-nsubdel]"); if (nsd && draft) { syncDraft(); draft._subs = (draft._subs || []).filter((_, i) => i !== +nsd.dataset.nsubdel); redrawKeep(); return; }
   const irow = cl0("[data-item]"); if (irow) { const [a, b] = irow.dataset.item.split(":"); openItem(+a, +b); return; }
   const crm = cl0("[data-corm]"); if (crm && draft) { syncDraft(); draft.co_people = (draft.co_people || []).filter(id => id !== +crm.dataset.corm); redrawKeep(); return; }
@@ -2287,6 +2358,7 @@ document.addEventListener("click", async e => {
       histall: () => { histAll = true; loadHistory(editing); },
       close: () => closeOrSave(),
       nsubadd: () => addNewSub(),
+      sysask: async () => { try { const r = await Notification.requestPermission(); toast(r === "granted" ? "Alerts on for this device" : "Alerts not allowed. You can change this in your browser settings"); } catch (e) { toast("This browser cannot show alerts"); } render(); },
       addsub: () => { const p = editing; syncDraft(); openTask(null, { parent_id: p.id, category: p.category, due_date: p.due_date, due_time: p.due_time, priority: p.priority }); },
       splitsub: () => splitModal(editing, "sub"),
       forward: () => { $("#pmenu") && $("#pmenu").classList.remove("open"); splitModal(editing, "fwd"); },
@@ -2298,7 +2370,7 @@ document.addEventListener("click", async e => {
       dupmerge: async () => { const { e, items } = DUP; try { const n = await applyMerge(e, items); closeModal(); DUP = null; closePanel(); await reload(); toast(n ? `#${e.no} updated with the new details` : `Nothing changed on #${e.no}`); } catch (err) { toast(errMsg(err)); } },
       savetplfrom: async () => { syncDraft(); const name = (draft.title || "Template").slice(0, 60); try { await api.addTemplate({ name: name + (templates.some(t => t.name === name) ? " " + Date.now() % 1000 : ""), title: draft.title, category: draft.category || null, priority: draft.priority || null, recurrence: draft.recurrence || null, checklist: draft.checklist.map(x => ({ text: x.text, done: false })) }); await reload(); toast("Saved as template"); } catch (err) { toast(errMsg(err)); } },
       dup: () => { syncDraft(); const d = { ...draft }; openTask(null, { title: d.title + " (copy)", category: d.category, priority: d.priority, person_id: d.person_id, due_date: d.due_date, due_time: d.due_time, recurrence: d.recurrence, checklist: d.checklist }); },
-      savep: savePerson, avclear: () => { avMode = "initials"; setAvatar(null, "Showing your initials"); },
+      savep: savePerson, avclear: () => { avMode = ""; setAvatar(null, "Picture removed. Showing your initials"); },
       emreq: async () => { const v = ($("#a-newemail").value || "").trim().toLowerCase(), d = (site && site.allowed_domain) || "dynolt.com";
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return toast("Enter a valid email address"); if (!v.endsWith("@" + d)) return toast(`Use an @${d} email address`); if (v === me.email.toLowerCase()) return toast("That is already your email");
         try { await api.requestEmailChange(v); emailReq = await api.emailRequest(); render(); toast("Request sent. You will sign in with the new email once an admin approves it."); } catch (err) { toast(friendly(err)); } },
@@ -2362,6 +2434,8 @@ document.addEventListener("change", async e => {
   if (t.dataset.mf !== undefined) { const k = t.dataset.mf; F[k] = $$(`[data-mf="${k}"]:checked`).map(c => c.value).join("|"); openMS = k;
     if (k === "flag") { const f = fv("flag"); if (f.length && f.every(x => ["closed7", "Done", "Dropped"].includes(x))) F.view = "closed"; else if (f.length && f.every(x => !["closed7", "Done", "Dropped"].includes(x)) && F.view === "closed") F.view = "open"; }
     render(); return; }
+  if (t.id === "a-pops") { ls.set("tt-pops", t.checked ? "on" : "off"); toast(t.checked ? "Popups on" : "Popups off"); return; }
+  if (t.id === "a-sys") { ls.set("tt-sys", t.checked ? "on" : "off"); toast(t.checked ? "Device alerts on" : "Device alerts off"); return; }
   if (t.matches("[data-tsort]")) { teamSort = t.value; ls.set("tt-team-sort", teamSort); render(); return; }
   if (t.dataset.f !== undefined) { F[t.dataset.f] = t.value; if (["closed7", "Done", "Dropped"].includes(F.flag)) F.view = "closed"; else if (F.flag) F.view = "open"; render(); return; }
   if (t.dataset.t) { F[t.dataset.t] = t.checked; render(); return; }

@@ -24,3 +24,14 @@ self.addEventListener("fetch", e => {
     }
   })());
 });
+
+/* Tapping a task alert focuses the open tracker and opens that task, or starts the tracker on it. */
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const d = e.notification.data || {};
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const w of wins) { if ("focus" in w) { w.postMessage({ tt: "open", id: d.id }); return w.focus(); } }
+    return self.clients.openWindow(d.url || "./");
+  })());
+});
