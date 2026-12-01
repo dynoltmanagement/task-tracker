@@ -285,7 +285,6 @@ const sgRow = (a, inPop) => `<div class="sgi">${av(sgName(a), 1)}<div class="gro
 const pName = id => (people.find(p => p.id === id) || {}).name || "";
 const tById = id => tasks.find(t => t.id === id);
 const mine = t => t.owner_id === me.id;
-const sharedTasks = () => tasks.filter(t => !mine(t));
 /* "You" on your own team list: same email as your account, or the same name (spaces and capitals ignored). */
 const nmKey = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const selfPids = () => !me ? [] : people.filter(p => p.owner_id === me.id && ((p.email && me.email && p.email.toLowerCase() === me.email.toLowerCase()) || (nmKey(p.name) && nmKey(p.name) === nmKey(me.full_name)))).map(p => p.id);
@@ -453,13 +452,12 @@ function render() {
   document.body.dataset.page = v; setTimeout(paintInstall, 0); setTimeout(saveState, 0);
   renderShell();
   const T = tasks.filter(inScope);
-  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. Names only; they need no login."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""] };
+  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. They sign in only if you let them."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""] };
   $("#ptitle").textContent = titles[v][0]; $("#psub").textContent = titles[v][1];
   const ae = document.activeElement, keep = ae && ae.id === "q2" ? ae.selectionStart : null;
-  $("#page").innerHTML = { today: viewToday, tasks: viewTasks, calendar: viewCalendar, reports: viewReports, team: viewTeam, templates: viewTemplates, settings: viewSettings, accounts: viewAccounts, more: viewMore, profile: viewProfile }[v]();
+  $("#page").innerHTML = { today: viewToday, tasks: viewTasks, calendar: viewCalendar, reports: viewReports, team: viewTeam, templates: viewTemplates, settings: viewSettings, more: viewMore, profile: viewProfile }[v]();
   if (keep !== null && $("#q2")) { const i = $("#q2"); i.focus(); i.setSelectionRange(keep, keep); }
 }
-const nowText = () => { const d = new Date(); return `${d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${hm(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"))}`; };
 /* Keep the clock, greeting and time-based countdowns current. */
 setInterval(() => { if (!me || document.hidden) return; if (view() === "today") { $("#ptitle").textContent = greeting(); const c = heroClock(); if ($("#hclock")) { $("#hclock").textContent = c.t; $("#hdate").textContent = c.d; } } }, 10000);
 let lastMin = -1; setInterval(() => { const m = nowMin(); if (m === lastMin || !me || document.hidden) return; lastMin = m; const busy = document.body.classList.contains("p-open") || $("#modal").classList.contains("open") || (document.activeElement && document.activeElement.matches && document.activeElement.matches("#page input, #page textarea, #page select")); if (!busy && tasks.some(t => isOpen(t) && t.due_time && left(t) === 0)) render(); }, 15000);
@@ -532,10 +530,12 @@ function viewToday() {
   const sortU = a => a.sort((x, y) => urgency(x) - urgency(y));
   const att = sec("Overdue", sortU(T.filter(t => flag(t) === "Overdue")), "flag") + sec("Due in the next 3 days", sortU(O.filter(t => left(t) !== null && left(t) >= 0 && left(t) <= 3 && flag(t) !== "Overdue")), "cal") + sec("Drop requests to confirm", T.filter(dropReq), "flag") + sec("Awaiting your validation", T.filter(awaiting), "check") + sec("Blocked", O.filter(blockedT), "lock") + sec("Urgent, no due date", O.filter(t => urgentT(t) && !t.due_date), "flag");
   h += `<div class="grid2"><div class="card"><h2>Needs your attention</h2><div class="alist">${att || `<div class="empty">Nothing urgent. Good week.</div>`}</div></div><div class="stack">`;
-  const groups = {}; for (const t of T.filter(needsAction)) { const p = mine(t) ? t.person_id || 0 : -1; (groups[p] = groups[p] || []).push(t); }
-  const rows = Object.entries(groups).map(([p, G]) => ({ p: +p, open: G.filter(isOpen).length, od: G.filter(t => flag(t) === "Overdue").length, av: G.filter(awaiting).length })).sort((a, b) => b.od - a.od || b.open - a.open);
-  const lab = p => p === -1 ? "Shared with me" : p ? pName(p) : "Unassigned";
-  h += `<div class="card"><h2>Team workload</h2><div class="tw"><table class="t"><thead><tr><th>Person</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">To validate</th></tr></thead><tbody>${rows.map(r => `<tr class="click" data-pf-person="${r.p}"><td><span class="row" style="gap:8px">${av(lab(r.p), 1)}${esc(lab(r.p))}</span></td><td class="n">${r.open}</td><td class="n${r.od ? " hot" : ""}">${r.od}</td><td class="n">${r.av}</td></tr>`).join("") || `<tr><td colspan="4" class="sub">Nothing open.</td></tr>`}</tbody></table></div></div>`;
+  /* my tasks group by person; tasks shared with me group by the person who gave them */
+  const groups = {}; for (const t of T.filter(needsAction)) { const p = mine(t) ? String(t.person_id || 0) : "s" + t.owner_id; (groups[p] = groups[p] || []).push(t); }
+  const giver = id => { const o = sugg.find(x => x.id === id); return o ? o.full_name || o.email : "Shared with me"; };
+  const rows = Object.entries(groups).map(([p, G]) => ({ p, open: G.filter(isOpen).length, od: G.filter(t => flag(t) === "Overdue").length, av: G.filter(awaiting).length })).sort((a, b) => b.od - a.od || b.open - a.open);
+  const lab = p => p[0] === "s" ? giver(p.slice(1)) : +p ? pName(+p) : "Unassigned", pf = p => p[0] === "s" ? -1 : p;
+  h += `<div class="card"><h2>${scope === "shared" ? "Who gave you work" : "Team workload"}</h2><div class="tw"><table class="t"><thead><tr><th>${scope === "shared" ? "From" : "Person"}</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">To validate</th></tr></thead><tbody>${rows.map(r => `<tr class="click" data-pf-person="${pf(r.p)}"><td><span class="row" style="gap:8px">${av(lab(r.p), 1)}${esc(lab(r.p))}</span></td><td class="n">${r.open}</td><td class="n${r.od ? " hot" : ""}">${r.od}</td><td class="n">${r.av}</td></tr>`).join("") || `<tr><td colspan="4" class="sub">Nothing open.</td></tr>`}</tbody></table></div></div>`;
   const ids = new Set(T.map(t => t.id)), A = activity.filter(a => ids.has(a.task_id)).slice(0, 10);
   h += `<div class="card act"><h2>Recent activity</h2>${A.map(a => { const t = tById(a.task_id), other = byOther(a); return `<a href="#today" data-open="${t.id}" class="${other ? "other" : ""}">${av(a.author_name || "?", 1)}<span class="body"><b>#${t.no} ${esc(t.title)}</b><div>${esc(a.body)}</div><span class="tiny">${esc(a.author_name || "")} · ${ago(a.created_at)}</span></span></a>`; }).join("") || `<span class="sub">Changes and updates will show here.</span>`}</div></div></div>`;
   return h;
@@ -815,7 +815,7 @@ async function savePerson() {
 /* =========================================================== Templates */
 function viewTemplates() {
   const tplCards = () => `<div class="pgrid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">${templates.map(t => `<div class="pcard"><b>${esc(t.name)}</b><div class="sub">${esc(t.title)}</div><div class="row" style="gap:6px">${t.category ? `<span class="tag">${esc(t.category)}</span>` : ""}${(t.checklist || []).length ? `<span class="tag">${ic("check")} ${(t.checklist || []).length} items</span>` : ""}${t.recurrence ? `<span class="tag">${ic("repeat")} ${esc(REPEAT.find(r => r[0] === t.recurrence)[1])}</span>` : ""}</div><div class="row"><button class="btn sm pri" data-usetpl="${t.id}">Use</button><span class="grow"></span><button class="btn sm ghost" data-deltpl="${t.id}" aria-label="Delete template">${ic("x")}</button></div></div>`).join("")}</div>`;
-  let h = `<div class="grid2"><div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Your templates</h2>${laySeg("templates", [["list", "List", "list"], ["cards", "Cards", "tpl"]])}</div>${templates.length && LAY.templates === "cards" ? tplCards() : templates.length ? `<div class="tw"><table class="t"><thead><tr><th>Name</th><th>Category</th><th class="n">Checklist</th><th>Repeats</th><th></th></tr></thead><tbody>${templates.map(t => `<tr><td><b>${esc(t.name)}</b><div class="sub">${esc(t.title)}</div></td><td>${esc(t.category || "")}</td><td class="n">${(t.checklist || []).length}</td><td>${esc((REPEAT.find(r => r[0] === (t.recurrence || "")) || ["", ""])[1])}</td><td style="white-space:nowrap;text-align:right"><button class="btn sm pri" data-usetpl="${t.id}">Use</button> <button class="btn sm ghost" data-deltpl="${t.id}" aria-label="Delete template">${ic("x")}</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No templates yet. Create one on the right, or open any task and choose More, then Save as template.</div>`}</div>`;
+  let h = `<div class="grid2"><div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Your templates</h2>${laySeg("templates", [["list", "List", "list"], ["cards", "Cards", "tpl"]])}</div>${templates.length && LAY.templates === "cards" ? tplCards() : templates.length ? `<div class="tw"><table class="t"><thead><tr><th>Name</th><th>Category</th><th class="n">Checklist</th><th>Repeats</th><th></th></tr></thead><tbody>${templates.map(t => `<tr><td><b>${esc(t.name)}</b><div class="sub">${esc(t.title)}</div></td><td>${esc(t.category || "")}</td><td class="n">${(t.checklist || []).length}</td><td>${esc((REPEAT.find(r => r[0] === (t.recurrence || "")) || ["", ""])[1])}</td><td style="white-space:nowrap;text-align:right"><button class="btn sm pri" data-usetpl="${t.id}">Use</button> <button class="btn sm ghost" data-deltpl="${t.id}" aria-label="Delete template">${ic("x")}</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No templates yet. Create one in New template, or open any task and choose More, then Save as template.</div>`}</div>`;
   h += `<div class="card"><h2>New template</h2><div class="fgrid">
     <label class="f w">Template name<input id="tp-name" placeholder="e.g. PPAP submission"></label>
     <label class="f w">Task title<input id="tp-title" placeholder="e.g. PPAP documents for ..."></label>
@@ -848,10 +848,10 @@ function viewProfile() {
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button></div>
     ${me.has_user ? `<div class="f w" style="margin-top:16px"><span>Username for signing in</span>${allow("change_username") ? `<div class="row nowrap"><input id="a-user" value="${esc(me.username || "")}" autocapitalize="none" spellcheck="false" aria-label="Username"><button class="btn" data-act="saveuser">Save username</button></div>` : `<input value="${esc(me.username || "")}" disabled aria-label="Username">`}</div>
     <p class="sub" style="margin:6px 0 0">Sign in with this or your email.${allow("change_username") ? " 3 to 30 letters, numbers, dots, dashes or underscores." : " Ask your admin to change it."}</p>` : ""}</div>
+  </div><div class="stack">
   ${emailCard}
   ${allow("change_password") ? `<div class="card"><h2>Change password</h2><div class="fgrid"><label class="f w">Current password<input type="password" id="a-p0" autocomplete="current-password"></label><label class="f">New password<input type="password" id="a-p1" autocomplete="new-password"></label><label class="f">Repeat it<input type="password" id="a-p2" autocomplete="new-password"></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savepw">Change password</button><span class="sub" style="font-size:12.5px">Forgot it? Sign out and use "Forgot password?"</span></div></div>` : `<div class="card"><h2>Password</h2><p class="sub" style="margin:-4px 0 0">To change your password, ask your admin.</p></div>`}
-  </div><div class="stack">
   ${allow("delete_account") ? `<div class="card danger-zone"><h2>Delete my account</h2><p class="sub" style="margin:-4px 0 10px">Removes your login and your whole tracker for good: tasks, team list, categories, templates and their history. Download a backup first if you may need any of it.</p>
     <button class="btn danger" data-act="delacct">${ic("x")} Delete my account</button></div>` : ""}
   </div></div>`;
@@ -863,18 +863,14 @@ function viewSettings() {
   <div class="stack"><div class="card" id="data"><h2>Your data</h2><p class="sub" style="margin-top:-4px">Download a full backup now and then and keep it somewhere safe, such as OneDrive. If anything is ever lost, use <b>Restore from backup</b> with that file.</p>
     <div class="row"><button class="btn pri" data-act="backup">${ic("xls")} Download full backup</button><button class="btn" data-act="restore">${ic("up")} Restore from backup</button><button class="btn" data-act="export">${ic("xls")} Custom Excel export</button><button class="btn" data-act="import">${ic("up")} Import from Excel</button></div>${impUndoCard()}</div>
   <div class="card"><h2>How it works</h2><ol style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.7">
-    <li>This tracker, your team list and every task are visible only to you.</li>
-    <li>Team members are names. They need no login and see nothing.</li>
-    <li>When you mark a task Completed, it closes straight away. When the person you gave it to marks it Completed from their own login, it stays open, marked "Awaiting validation", until you check the work and press <b>Validate &amp; close</b>. Only you can validate.</li>
-    <li>Only you can drop a task, and dropping needs a reason. Nothing disappears silently; closed work stays under the Closed tab.</li>
+    <li>Your tracker is private. A person sees a task only when you tick "can see this task", and a checklist item only when you turn on its eye.</li>
+    <li>Team members can be just names. Add their @dynolt.com email when you want to email them or let them sign in.</li>
+    <li>You choose what each person can change on a task they can see: status, checklist, updates, due date and more. Only you see the change history.</li>
+    <li>When you mark a task Completed, it closes straight away. When the person you gave it to marks it Completed from their own login, it stays open, marked "Awaiting validation", until you check the work and press <b>Validate &amp; close</b>.</li>
+    <li>Only you can drop a task, and dropping needs a reason. Others can ask you to drop it. Closed work stays under the Closed tab.</li>
     <li>Repeating tasks create the next one when completed.</li>
     <li>"Blocked by" links a task to another that must finish first.</li>
     <li class="kbhint">Press <b>/</b> to search and <b>N</b> for a new task.</li></ol></div></div></div>`;
-}
-function viewAccounts() {
-  return `<div class="card"><h2>Accounts on this site <span class="sub">${profiles.length}</span></h2><p class="sub" style="margin-top:-4px">Only you see this page, because you are the site admin. Other users never see it. Anyone with the link can create an account; each account is a separate private tracker, and you see who has joined, never their tasks.</p>
-    <div class="tw"><table class="t"><thead><tr><th>Name</th><th>Email</th><th>Joined</th></tr></thead><tbody>${profiles.map(p => `<tr><td>${av(p.full_name || p.email, 1)} ${esc(p.full_name)}${p.is_admin ? ` <span class="chip c-ok">Admin</span>` : ""}</td><td>${esc(p.email)}</td><td>${esc(fmt(p.created_at))}</td></tr>`).join("")}</tbody></table></div>
-    <p class="tiny" style="margin-top:10px">To remove an account or reset a password, use the Supabase dashboard (Authentication, Users).</p></div>`;
 }
 function viewMore() {
   const items = [["profile", "My profile", "Photo, account, password"], ["calendar", "Calendar", "Due dates by day"], ["reports", "Reports", "How the team is delivering"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
@@ -907,8 +903,11 @@ async function openTask(id, preset) {
   const replacing = panelOpen() && history.state && history.state.layer === "panel";
   drawPanel(preset); openPanel();
   if (!arguments[2]) { try { if (replacing) history.replaceState(snapState({ layer: "panel", id: id ? +id : null }), ""); else { saveState(); history.pushState(snapState({ layer: "panel", id: id ? +id : null }), ""); } } catch (e) {} }
-  setTimeout(() => (id ? $("#e-new") : $("#e-title"))?.focus(), 60);
-  if (id && mine(t0)) loadFiles(t0);
+  /* open at the top; on a keyboard device put the cursor in the update box without scrolling, on a phone don't pop the keyboard for an existing task */
+  $("#pb").scrollTop = 0;
+  const fine = matchMedia("(hover:hover) and (pointer:fine)").matches;
+  setTimeout(() => { const f = id ? (fine ? $("#e-new") : null) : $("#e-title"); if (f) f.focus({ preventScroll: true }); }, 60);
+  if (id) loadFiles(t0);
   if (id) loadHistory(t0);
 }
 function drawPanel(preset) {
@@ -971,6 +970,8 @@ function drawPanel(preset) {
       <div class="row" style="gap:8px;margin-top:8px"><button type="button" class="btn" data-act="addsub">${ic("plus")} Add subtask</button><button type="button" class="btn" data-act="splitsub">Split into several</button></div></div>`;
   }
   if (own && !isNew && allow("attachments")) h += `<div class="sec"><h3>${ic("clip")} Attachments <span class="sub">optional · up to 10 MB each</span></h3><div class="files" id="files"><span class="sub">Loading...</span></div><label class="btn" style="margin-top:4px">${ic("up")} Add files<input type="file" id="e-files" multiple hidden></label></div>`;
+  /* people the task is shared with can open its files; the section shows only when there are some */
+  else if (!own && !isNew) h += `<div class="sec" id="filesec" hidden><h3>${ic("clip")} Attachments</h3><div class="files" id="files"></div></div>`;
   if (own && t0.status === "Completed") h += `<label class="valbox"><input type="checkbox" id="e-validated"${t0.validated ? " checked" : ""}> <span><b>Validated</b>: I have checked this is really done${t0.validated_on ? ` (${esc(fmt(t0.validated_on))})` : ""}</span></label>`;
   if (!isNew) { const N = notesBy.get(t0.id) || []; h += `<div class="sec"><h3>Updates <span class="sub">${N.length ? pl(N.length, "update") + ", newest first" : ""}</span></h3>${N.length ? `<div class="hist updall">${N.map((n, i) => `<div${i === 0 ? ' class="latest"' : ""}><span>${esc(fmtTime(n.created_at))}${n.author_name ? " · " + esc(n.author_name) : ""}${i === 0 ? " · latest" : ""}</span>${esc(n.body)}</div>`).join("")}</div>` : t0.latest_update ? `<div style="font-size:13.5px">${esc(t0.latest_update)}</div>` : `<span class="sub">No updates yet.</span>`}</div>`; }
   if (cn("notes")) h += `<div class="sec"><label class="f">${preset && preset.status === "Dropped" ? "Reason for dropping" : "New update"}<textarea id="e-new" placeholder="What did they report? What did you check? Next step?"></textarea></label></div>`;
@@ -993,10 +994,12 @@ function syncDraft() {
 }
 async function loadFiles(t) {
   const el = $("#files"); if (!el) return;
+  const own = mine(t);
   try {
     const F2 = await api.files(t.owner_id, t.id); if (editing !== t || !$("#files")) return;
-    $("#files").innerHTML = F2.map(f => `<div class="fi">${ic("clip")}<span>${esc(f.name.replace(/^\d+_/, ""))}</span><span class="tiny">${f.metadata && f.metadata.size ? Math.max(1, Math.round(f.metadata.size / 1024)) + " KB" : ""}</span><button class="btn sm" data-fopen="${esc(f.name)}">Open</button><button class="btn sm ghost" data-fdel="${esc(f.name)}" aria-label="Delete file">${ic("x")}</button></div>`).join("") || `<span class="sub">No files attached. Optional: add photos or reports if useful.</span>`;
-  } catch (e) { el.innerHTML = `<span class="sub">Attachments are not available: ${esc(errMsg(e))}. Run update_3.sql in Supabase.</span>`; }
+    $("#files").innerHTML = F2.map(f => `<div class="fi">${ic("clip")}<span>${esc(f.name.replace(/^\d+_/, ""))}</span><span class="tiny">${f.metadata && f.metadata.size ? Math.max(1, Math.round(f.metadata.size / 1024)) + " KB" : ""}</span><button class="btn sm" data-fopen="${esc(f.name)}">Open</button>${own ? `<button class="btn sm ghost" data-fdel="${esc(f.name)}" aria-label="Delete file">${ic("x")}</button>` : ""}</div>`).join("") || (own ? `<span class="sub">No files attached. Optional: add photos or reports if useful.</span>` : "");
+    if (!own && $("#filesec")) $("#filesec").hidden = !F2.length;
+  } catch (e) { if (own) el.innerHTML = `<span class="sub">Attachments could not load: ${esc(errMsg(e))}</span>`; }
 }
 let histAll = false;
 async function loadHistory(t) {
@@ -1448,29 +1451,6 @@ function mailText(list) {
   const body = `Hi${first ? " " + first : ""},\n\n${list.length === 1 ? "Please find the task below." : `Please find the ${list.length} tasks below, most urgent first.`} ${list.length === 1 ? "Kindly share an update." : "Kindly share an update on each."}\n\n${sorted.map(line).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
   const subject = list.length === 1 ? `Task: ${list[0].title}` : `${list.length} open tasks${single ? " for " + single.name : ""}${sorted[0] && flag(sorted[0]) === "Overdue" ? " (includes overdue)" : ""}`;
   return { to: single && single.email ? single.email : "", cc, subject, body, lines: sorted.map(line).join("\n\n") };
-}
-/* People who hold a checklist item or a subtask on these tasks but are not the task's own person.
-   Each gets a separate email about just their part. */
-function partMails(list, start) {
-  start = start || 0;
-  const ids = new Set(list.map(t => t.id)); list = list.filter(t => !(t.parent_id && ids.has(t.parent_id)));
-  const by = new Map();
-  const slot = (pid, t) => { if (!by.has(pid)) by.set(pid, new Map()); const m = by.get(pid); if (!m.has(t.id)) m.set(t.id, { t, items: [], subs: [] }); return m.get(t.id); };
-  list.slice().sort((a, b) => urgency(a) - urgency(b)).forEach(t => {
-    cl(t).forEach(x => { const ip = itemPid(t, x); if (!x.done && ip && ip !== t.person_id) slot(ip, t).items.push(x); });
-    kids(t).forEach(k => { if (k.person_id && k.person_id !== t.person_id && !["Completed", "Dropped"].includes(k.status)) slot(k.person_id, t).subs.push(k); });
-  });
-  return [...by.entries()].map(([pid, m]) => {
-    const p = people.find(x => x.id === pid) || { name: pName(pid) || "Colleague" }, first = (p.name || "").split(" ")[0];
-    const parts = [...m.values()], n = parts.reduce((a, x) => a + x.items.length + x.subs.length, 0);
-    const owners = [...new Set(parts.map(x => pName(x.t.person_id)).filter(Boolean))];
-    const block = ({ t, items, subs }, i) => `${start + i + 1}. ${t.title}${t.due_date ? ` (due ${dueText(t)})` : ""}`
-      + (subs.length ? `\n   Your subtask${subs.length > 1 ? "s" : ""}:` + subs.sort((a, b) => a.no - b.no).map((x, j) => `\n     ${start + i + 1}.${j + 1} ${x.title} | Due: ${x.due_date ? dueText(x) + (cdText(x) ? " (" + cdText(x) + ")" : "") : "not set"} | ${x.status}${cl(x).filter(y => !y.done).map(y => `\n         [ ] ${y.text}`).join("")}`).join("") : "")
-      + (items.length ? `\n   Your checklist item${items.length > 1 ? "s" : ""}:` + items.map(x => `\n     [ ] ${x.text}${x.due ? ` | Due: ${fmt(x.due)}` : ""}${x.note ? ` | ${x.note}` : ""}`).join("") : "");
-    const body = `Hi${first ? " " + first : ""},\n\nYou have ${n === 1 ? "a part" : "parts"} in the ${parts.length === 1 ? "task" : "tasks"} below${owners.length === 1 ? `, which ${owners[0]} is handling` : ""}. Kindly share an update.\n\n${parts.map(block).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
-    const subject = parts.length === 1 ? `Your part in: ${parts[0].t.title}` : `Your part in ${parts.length} tasks`;
-    return { key: String(pid), name: p.name, n, to: p.email || "", subject, body, blocks: parts.map(block).join("\n\n"), owners };
-  });
 }
 let MAILS = null, MCUR = "main";
 /* Everyone involved in these tasks, each with their role: main person, also working on it, checklist items,
@@ -2328,7 +2308,7 @@ document.addEventListener("click", async e => {
 });
 function redrawFx() { const box = $("#mb .fx"); if (box) box.outerHTML = fxHtml(); }
 function syncSplit() { fxSync(); if (!SPL) return; $$("#mb [data-sp]").forEach(el => { SPL.rows[+el.dataset.i][el.dataset.sp] = el.value; }); }
-function redrawKeep() { const note = $("#e-new")?.value || ""; drawPanel(); $("#e-new").value = note; if (editing.id) { loadHistory(editing); if (mine(editing)) loadFiles(editing); } }
+function redrawKeep() { const note = $("#e-new")?.value || ""; drawPanel(); $("#e-new").value = note; if (editing.id) { loadHistory(editing); loadFiles(editing); } }
 function addChecklist() { const i = $("#e-clnew"), v = i.value.trim(); if (!v) return; syncDraft(); draft.checklist.push({ text: v, done: false }); redrawKeep(); $("#e-clnew").focus(); }
 document.addEventListener("input", e => {
   if (e.target.id !== "colq") return;
