@@ -923,6 +923,24 @@ html body .filters label.chk input[type=checkbox]{width:18px!important;max-width
 .cleye .i{width:15px;height:15px}.cleye:hover{opacity:1;background:rgba(255,255,255,.6)}
 .cleye.on{opacity:1;color:var(--brand-ink,#0f8a6b);background:var(--brand-soft,rgba(47,196,160,.14));border-color:transparent}
 .cleye.locked{cursor:default}
+/* v49: filters with several choices */
+html body .filters{position:relative;z-index:30;overflow:visible}
+html body .mopts{background:var(--solid,#fff)!important;opacity:1!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;isolation:isolate}
+html body .mopts label.chk{background:transparent}
+.msel{position:relative;flex:1 1 150px;min-width:140px}
+.msel summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;min-height:34px;padding:5px 30px 5px 10px;border-radius:12px;border:1px solid var(--edge,rgba(255,255,255,.75));background:rgba(255,255,255,.7);font-size:13.5px;position:relative;white-space:nowrap}
+.msel summary::-webkit-details-marker{display:none}
+.msel summary::after{content:"";position:absolute;right:12px;top:50%;width:7px;height:7px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:translateY(-70%) rotate(45deg);opacity:.6}
+.msel[open] summary::after{transform:translateY(-20%) rotate(225deg)}
+.msel .ml{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.msel.on summary{border-color:var(--brand,#1ec79a);background:var(--brand-soft,rgba(47,196,160,.14));color:var(--brand-ink,#0f8a6b);font-weight:600}
+.mopts{position:absolute;z-index:40;top:calc(100% + 6px);left:0;min-width:100%;max-width:min(320px,86vw);max-height:300px;overflow:auto;padding:8px;border-radius:14px;
+  background:rgba(255,255,255,.97);border:1px solid var(--line);box-shadow:0 18px 40px -18px rgba(20,40,35,.45);display:grid;gap:2px}
+.mopts label.chk{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:9px;font-size:13.5px;white-space:nowrap;cursor:pointer}
+.mopts label.chk:hover{background:rgba(31,42,51,.05)}
+html body .mopts label.chk input[type=checkbox]{width:17px!important;height:17px!important;min-width:0!important;min-height:0!important;flex:0 0 17px!important;margin:0!important;padding:0!important;accent-color:var(--brand,#1ec79a)}
+.mopts .linkb{justify-self:start;margin:4px 8px}
+:root[data-mode=dark] .msel summary{background:rgba(255,255,255,.06)}:root[data-mode=dark] .mopts{background:rgba(28,33,32,.98)}:root[data-mode=dark] .mopts label.chk:hover{background:rgba(255,255,255,.06)}
 /* v48: more people on a task; checklist items as small tasks */
 .coplus{display:inline-block;margin-left:4px;padding:0 6px;border-radius:99px;background:rgba(31,42,51,.08);font-size:11.5px;font-weight:700;color:var(--ink2)}
 .cochips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:38px}

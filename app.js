@@ -247,6 +247,22 @@ let sort = { k: "urgency", d: 1 }, showF = false;
 const LAY = { tasks: ls.get("tt-lay-tasks") || "list", team: ls.get("tt-lay-team") || "cards", templates: ls.get("tt-lay-templates") || "list", board: ls.get("tt-board") || "status" };
 const laySeg = (k, opts) => `<div class="seg lay" role="group" aria-label="Layout">${opts.map(([v, l, i]) => `<button class="${LAY[k] === v ? "on" : ""}" data-lay="${k}:${v}" title="${l}">${ic(i)} ${l}</button>`).join("")}</div>`;
 const selected = new Set();
+/* Filters hold several choices, kept as "a|b|c" so every existing shortcut that sets one value still works.
+   A task shows when it matches any ticked choice in a filter, and every filter that has choices. */
+const fv = k => String(F[k] ?? "").split("|").filter(x => x !== "");
+function flagIs(f, t) {
+  if (f === "stale") return isStale(t); if (f === "closed7") return closed7(t); if (f === "missing") return missing(t); if (f === "blocked") return !!blockedT(t);
+  if (f === "today") return isOpen(t) && left(t) === 0; if (f === "repeat") return !!t.recurrence; if (f === "dropreq") return !!dropReq(t);
+  return flag(t) === f;
+}
+let openMS = "";
+function msel(key, items, allLabel, noun) {
+  const cur = fv(key), names = items.filter(([v]) => cur.includes(String(v))).map(([, l]) => l);
+  const label = !cur.length ? allLabel : names.length <= 2 ? names.join(", ") : `${names.length} ${noun}`;
+  return `<details class="msel${cur.length ? " on" : ""}" data-ms="${key}"${openMS === key ? " open" : ""}><summary title="${esc(names.join(", ") || allLabel)}"><span class="ml">${esc(label)}</span></summary><div class="mopts">
+    ${items.map(([v, l]) => `<label class="chk"><input type="checkbox" data-mf="${key}" value="${esc(v)}"${cur.includes(String(v)) ? " checked" : ""}> ${esc(l)}</label>`).join("")}
+    ${cur.length ? `<button type="button" class="linkb" data-mclear="${key}">Clear</button>` : ""}</div></details>`;
+}
 const blankF = () => ({ q: "", person: "", team: "", cat: "", status: "", urgent: false, flag: "", view: "open", group: F.group });
 
 const team = () => people.filter(p => p.owner_id === me.id);
@@ -579,19 +595,12 @@ function filtered(src) {
   return (src || tasks.filter(inScope)).filter(t => {
     if (F.view === "open" && !needsAction(t)) return false;
     if (F.view === "closed" && needsAction(t)) return false;
-    if (F.person !== "" && String(t.person_id || 0) !== String(F.person) && !coP(t).map(String).includes(String(F.person))) return false;
-    if (F.team && !(t.person_id && pTeams(people.find(p => p.id === t.person_id) || {}).includes(F.team))) return false;
-    if (F.cat && (t.category || "(none)") !== F.cat) return false;
-    if (F.status && t.status !== F.status) return false;
+    const fp = fv("person"); if (fp.length && !fp.includes(String(t.person_id || 0)) && !coP(t).some(id => fp.includes(String(id)))) return false;
+    const ft = fv("team"); if (ft.length && !(t.person_id && pTeams(people.find(p => p.id === t.person_id) || {}).some(x => ft.includes(x)))) return false;
+    const fc = fv("cat"); if (fc.length && !fc.includes(t.category || "(none)")) return false;
+    const fs = fv("status"); if (fs.length && !fs.includes(t.status)) return false;
     if (F.urgent && !urgentT(t)) return false;
-    if (F.flag === "stale" && !isStale(t)) return false;
-    if (F.flag === "closed7" && !closed7(t)) return false;
-    if (F.flag === "missing" && !missing(t)) return false;
-    if (F.flag === "blocked" && !blockedT(t)) return false;
-    if (F.flag === "today" && !(isOpen(t) && left(t) === 0)) return false; /* includes ones whose time has passed */
-    if (F.flag === "repeat" && !t.recurrence) return false;
-    if (F.flag === "dropreq" && !dropReq(t)) return false;
-    if (F.flag && !["stale", "closed7", "missing", "blocked", "today", "repeat", "dropreq"].includes(F.flag) && flag(t) !== F.flag) return false;
+    const ff = fv("flag"); if (ff.length && !ff.some(f => flagIs(f, t))) return false;
     if (q && !`${t.no} ${t.title} ${t.latest_update || ""} ${t.waiting_on || ""} ${pName(t.person_id)} ${t.category || ""} ${cl(t).map(c => c.text).join(" ")}`.toLowerCase().includes(q)) return false;
     return true;
   }).sort((a, b) => { if (sort.k === "urgency") return urgency(a) - urgency(b) || a.no - b.no; const x = a[sort.k] ?? "", y = b[sort.k] ?? ""; if (x === y) return a.no - b.no; if (x === "") return 1; if (y === "") return -1; return (x < y ? -1 : 1) * sort.d; });
@@ -633,11 +642,11 @@ function viewTasks() {
   ${LAY.tasks === "board" ? `<select data-boardby style="width:auto;min-height:38px;font-size:13.5px" aria-label="Board columns">${opt([["status", "Columns: status"], ["person", "Columns: person"]], LAY.board, null)}</select>` : `<select data-group style="width:auto;min-height:38px;font-size:13.5px" aria-label="Group by">${opt([["none", "No grouping"], ["person", "Group by person"], ["category", "Group by category"], ["status", "Group by status"], ["due", "Group by due week"]], F.group, null)}</select>`}
   <span class="grow"></span><button class="btn" data-goto="settings#data" title="Import and export live in Settings, Your data">${ic("xls")} Import / export</button></div>`;
   if (showF || nf) h += `<div class="filters">
-    ${scope === "mine" ? `<select data-f="person">${opt([...team().map(p => [p.id, p.name]), [0, "Unassigned"]], F.person, "Everyone")}</select>` : ""}
-    ${scope === "mine" && allTeams().length ? `<select data-f="team">${opt(allTeams().map(x => [x, x]), F.team, "All teams")}</select>` : ""}
-    <select data-f="cat">${opt([...allCats(), "(none)"].map(c => [c, c]), F.cat, "All categories")}</select>
-    <select data-f="status">${opt(STAT.map(s => [s, s]), F.status, "All statuses")}</select>
-    <select data-f="flag">${opt(fl, F.flag, "Any flag")}</select>
+    ${scope === "mine" ? msel("person", [...team().map(p => [p.id, p.name]), [0, "Unassigned"]], "Everyone", "people") : ""}
+    ${scope === "mine" && allTeams().length ? msel("team", allTeams().map(x => [x, x]), "All teams", "teams") : ""}
+    ${msel("cat", [...allCats(), "(none)"].map(c => [c, c]), "All categories", "categories")}
+    ${msel("status", STAT.map(s => [s, s]), "All statuses", "statuses")}
+    ${msel("flag", fl, "Any flag", "flags")}
     <label class="chk" style="flex:0 0 auto"><input type="checkbox" data-t="urgent"${F.urgent ? " checked" : ""}> Urgent only</label>
     <button class="btn sm ghost" data-act="clear">Clear filters</button></div>`;
   const SEL = tasks.filter(t => selected.has(t.id)), selOwn = SEL.filter(mine).length, selShared = SEL.length - selOwn;
@@ -657,7 +666,7 @@ function viewTasks() {
   if (LAY.tasks === "board") return h + viewBoard(R);
   const allSel = R.length && R.every(t => selected.has(t.id));
   const head = `<div class="thead"><span><input type="checkbox" data-selall="1" aria-label="Select all shown"${allSel ? " checked" : ""}></span><span data-sort="no">No.</span><span data-sort="title">Task</span><span data-sort="status">Status</span><span data-sort="due_date">Due</span><span data-sort="updated_on">Updated</span></div>`;
-  if (!R.length) { const pib = personItemsBlock(); return h + `<div class="tlist">${head}<div class="empty">${pib && scope === "mine" && +F.person ? `No tasks with ${esc(pName(+F.person))} as the person. Their checklist items are below.` : S.length ? "No tasks match. Try another tab or clear the filters." : "No tasks yet."}</div></div>${pib}`; }
+  if (!R.length) { const pib = personItemsBlock(); return h + `<div class="tlist">${head}<div class="empty">${pib && scope === "mine" && fv("person").some(Number) ? `No tasks with ${esc(fv("person").map(Number).filter(Boolean).map(pName).join(", "))} as the person. Their checklist items are below.` : S.length ? "No tasks match. Try another tab or clear the filters." : "No tasks yet."}</div></div>${pib}`; }
   let body = "";
   if (F.group === "none") body = R.map(taskRow).join("");
   else {
@@ -1029,7 +1038,8 @@ function itemsFor(pred) {
 }
 function personItemsBlock() {
   if (F.view === "closed") return "";
-  if (scope === "mine" && F.person !== "" && +F.person) { const pid = +F.person; return itemSection(`Checklist items for ${pName(pid)}`, itemsFor((t, x) => mine(t) && itemPid(t, x) === pid)); }
+  const fps = fv("person").map(Number).filter(Boolean);
+  if (scope === "mine" && fps.length) return itemSection(`Checklist items for ${fps.map(pName).join(", ")}`, itemsFor((t, x) => mine(t) && fps.includes(itemPid(t, x))));
   if (scope === "shared") return itemSection("Your checklist items", itemsFor((t, x) => mine(t) ? selfPids().includes(itemPid(t, x)) : myItem(t, x)));
   return "";
 }
@@ -1642,9 +1652,9 @@ function exportModal(onlySelected) {
   openModal(onlySelected ? `Export ${selected.size} selected tasks` : "Export to Excel", `
   ${onlySelected ? `<input type="hidden" id="x-sel" value="1">` : `
   <fieldset class="fs"><legend>Which tasks</legend><div class="opts">${[["open", "Open"], ["closed", "Closed"], ["all", "All"]].map(([v, l]) => `<label class="chk"><input type="radio" name="x-view" value="${v}"${v === (F.view || "open") ? " checked" : ""}> ${l}</label>`).join("")}</div></fieldset>
-  <fieldset class="fs"><legend>People</legend><div class="opts">${P.map(([v, l]) => ck("x-person", v, l, !F.person || String(F.person) === v)).join("")}</div></fieldset>
-  <fieldset class="fs"><legend>Status</legend><div class="opts">${STAT.map(s => ck("x-status", s, s, !F.status || F.status === s)).join("")}</div></fieldset>
-  <fieldset class="fs"><legend>Category</legend><div class="opts">${[...allCats(), "(none)"].map(c => ck("x-cat", c, c, !F.cat || F.cat === c)).join("")}</div></fieldset>
+  <fieldset class="fs"><legend>People</legend><div class="opts">${P.map(([v, l]) => ck("x-person", v, l, !fv("person").length || fv("person").includes(String(v)))).join("")}</div></fieldset>
+  <fieldset class="fs"><legend>Status</legend><div class="opts">${STAT.map(s => ck("x-status", s, s, !fv("status").length || fv("status").includes(s))).join("")}</div></fieldset>
+  <fieldset class="fs"><legend>Category</legend><div class="opts">${[...allCats(), "(none)"].map(c => ck("x-cat", c, c, !fv("cat").length || fv("cat").includes(c))).join("")}</div></fieldset>
   <fieldset class="fs"><legend>Narrow down (optional)</legend><div class="fgrid">
     <label class="f">Flag<select id="x-flag">${opt([["Overdue", "Overdue"], ["Due soon", "Due in 10 days"], ["Awaiting validation", "Awaiting validation"], ["No due date", "No due date"], ["stale", `No update ${STALE_DAYS}+ days`], ["blocked", "Blocked"]], F.flag, "Any")}</select></label>
     <label class="chk" style="align-self:end"><input type="checkbox" id="x-urgent"${F.urgent ? " checked" : ""}> Urgent only</label>
@@ -2173,7 +2183,7 @@ document.addEventListener("click", async e => {
   const pp = cl0("[data-pf-person]"); if (pp) { const p = +pp.dataset.pfPerson; scope = p === -1 ? "shared" : "mine"; F = { ...blankF(), person: p === -1 ? "" : String(p) }; location.hash = "tasks"; render(); return; }
   const o = cl0("[data-open]"); if (o) { e.preventDefault(); $("#pop").innerHTML = ""; openTask(o.dataset.open); return; }
   const sc = cl0("[data-scope]"); if (sc) { reload.scoped = true; scope = sc.dataset.scope; render(); return; }
-  const vw = cl0("[data-view]"); if (vw) { F.view = vw.dataset.view; if (["closed7", "Done", "Dropped"].includes(F.flag) && F.view === "open") F.flag = ""; render(); return; }
+  const vw = cl0("[data-view]"); if (vw) { F.view = vw.dataset.view; if (F.view === "open") F.flag = fv("flag").filter(x => !["closed7", "Done", "Dropped"].includes(x)).join("|"); render(); return; }
   const vb = cl0("[data-val]"); if (vb) { quickValidate(vb.dataset.val); return; }
   const rs = cl0("[data-rset]"); if (rs) { const v = rs.dataset.rset, set = v === "none" ? [] : v === "all" ? RIGHTS.map(r => r[0]) : DEF_CAN; $$("[data-right]").forEach(x => x.checked = set.includes(x.dataset.right)); return; }
   const fr = cl0("[data-fxrm]"); if (fr) { fxSync(); FX.files.splice(+fr.dataset.fxrm, 1); if (SPL) { syncSplit(); drawSplit(); } else redrawFx(); return; }
@@ -2187,6 +2197,8 @@ document.addEventListener("click", async e => {
     if (location.hash.slice(1) !== v) location.hash = v; else render();
     if (anchor) setTimeout(() => { const el = document.getElementById(anchor); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }, 80);
     return; }
+  const mcl = cl0("[data-mclear]"); if (mcl) { F[mcl.dataset.mclear] = ""; openMS = ""; render(); return; }
+  if (!cl0(".msel")) { $$("details.msel[open]").forEach(d => d.open = false); openMS = ""; }
   const mr = cl0("[data-mrec]"); if (mr) { mailSwitch(mr.dataset.mrec); return; }
   const eye = cl0("[data-cleye]"); if (eye && draft && editing) { syncDraft(); const it = draft.checklist[+eye.dataset.cleye]; if (!it) return;
     const pid = it.person_id || guessItemPid(editing, it), p = people.find(q => q.id === pid); if (!p) return;
@@ -2322,6 +2334,8 @@ document.addEventListener("input", e => {
   $$("#collist .colr").forEach(r => { const hit = q ? r.dataset.q.includes(q) : !r.classList.contains("onteam"); r.hidden = !hit; if (hit) n++; });
   const none = $("#colnone"); if (none) none.hidden = n > 0 || !q;
 });
+document.addEventListener("toggle", e => { const d = e.target; if (!(d instanceof HTMLElement) || !d.matches("details.msel")) return;
+  if (d.open) { openMS = d.dataset.ms; $$("details.msel[open]").forEach(x => { if (x !== d) x.open = false; }); } else if (openMS === d.dataset.ms) openMS = ""; }, true);
 document.addEventListener("change", async e => {
   if (e.target.id === "p-shared") paintParts();
   if (e.target.matches && e.target.matches("[data-pm]")) { pmCount(); return; }
@@ -2329,6 +2343,9 @@ document.addEventListener("change", async e => {
   if (t.dataset.sel) { const id = +t.dataset.sel; t.checked ? selected.add(id) : selected.delete(id); render(); return; }
   if (t.dataset.selall) { const ids = filtered().map(x => x.id); ids.forEach(id => t.checked ? selected.add(id) : selected.delete(id)); render(); return; }
   if (t.dataset.qs) { const x = tById(+t.dataset.qs); if (!x) return; if (t.value === "Dropped" && x.status !== "Dropped") { t.value = x.status; openTask(x.id, { status: "Dropped" }); return; } quickStatus(x, t.value); return; }
+  if (t.dataset.mf !== undefined) { const k = t.dataset.mf; F[k] = $$(`[data-mf="${k}"]:checked`).map(c => c.value).join("|"); openMS = k;
+    if (k === "flag") { const f = fv("flag"); if (f.length && f.every(x => ["closed7", "Done", "Dropped"].includes(x))) F.view = "closed"; else if (f.length && f.every(x => !["closed7", "Done", "Dropped"].includes(x)) && F.view === "closed") F.view = "open"; }
+    render(); return; }
   if (t.dataset.f !== undefined) { F[t.dataset.f] = t.value; if (["closed7", "Done", "Dropped"].includes(F.flag)) F.view = "closed"; else if (F.flag) F.view = "open"; render(); return; }
   if (t.dataset.t) { F[t.dataset.t] = t.checked; render(); return; }
   if (t.dataset.boardby !== undefined) { LAY.board = t.value; ls.set("tt-board", t.value); render(); return; }
