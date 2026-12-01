@@ -365,6 +365,10 @@ function askConfirm(title, html, ok, danger) {
 }
 function endReason(v) { const r = RSN; RSN = null; if (!r) return; if (r.prev) { $("#mt").textContent = r.prev.t; $("#mb").innerHTML = r.prev.b; $("#mf").innerHTML = r.prev.f; } else closeModal(); r(v); }
 const kids = t => tasks.filter(x => x.parent_id === t.id && x.owner_id === t.owner_id);
+/* Someone working on another person's task (main person, also working on it, or holding a checklist item in it)
+   can break it down: their subtasks go into their own tracker, linked to the task. */
+const canBreak = t => !!t && !mine(t) && allow("subtasks") && (isAssignee(t) || cl(t).some(x => myItem(t, x)));
+const myKids = t => tasks.filter(x => x.parent_id === t.id && mine(x));
 const parentOf = t => t.parent_id ? tById(t.parent_id) : null;
 function subInfo(t) { const K = kids(t), f = fwd.get(t.id); const total = K.length + (f ? f.total : 0), done = K.filter(k => k.status === "Completed").length + (f ? f.done : 0); return total ? { total, done, fw: f } : null; }
 const personOf = t => people.find(p => p.id === t.person_id);
@@ -932,11 +936,12 @@ function drawPanel(preset) {
   h += `<div class="sec"><h3>${ic("check")} Checklist <span class="sub">${c.length ? `${cd} of ${c.length} done` : ""}</span>${cn("checklist") && c.length && cd < c.length ? ` <button type="button" class="linkb" data-act="tickall">Tick all</button>` : ""}</h3>${c.length ? `<div class="prog"><i style="width:${cd / c.length * 100}%"></i></div>` : ""}<div class="cl">${c.map((x, i) => `<div class="cli${x.done ? " done" : ""}"><input type="checkbox" data-cli="${i}"${x.done ? " checked" : ""}${cn("checklist") || myItem(t0, x) ? "" : " disabled"} aria-label="Done"><span class="clt">${esc(x.text)}${myItem(t0, x) ? ` <span class="chip c-blue">yours</span>` : ""}${x.due ? ` <span class="chip ${!x.done && x.due < TODAY() ? "c-red" : ""}" title="Due">${esc(fmt(x.due))}</span>` : ""}${x.note ? ` <span class="sub" title="${esc(x.note)}">&#9998;</span>` : ""}</span>${t0.id && (own || cn("checklist") || myItem(t0, x)) ? `<button type="button" class="btn icon ghost sm cldet" data-cldet="${i}" title="Open this item: due date, remarks, person" aria-label="Open item">${ic("cal")}</button>` : ""}${own && tm.length ? `<select class="clp" data-clp="${i}" aria-label="Person for this item">${opt(tm.map(p => [p.id, p.name]), x.person_id || (mine(t) && guessItemPid(t, x)) || "", "Anyone")}</select>${(() => { const p = people.find(q => q.id === x.person_id); return p && p.shared && p.id !== t.person_id ? (p.see_parts ? `<label class="clsh" title="${esc(p.name)} sees every item you give them (Team page setting)"><input type="checkbox" checked disabled> Shared</label>` : `<label class="clsh" title="Let ${esc(p.name)} see this task and tick this item"><input type="checkbox" data-clsh="${i}"${x.share ? " checked" : ""}> Share</label>`) : ""; })()}` : itemWho(x) ? (x.person_email && !myPids().includes(x.person_id) ? `<a class="tag" href="mailto:${esc(x.person_email)}?subject=${encodeURIComponent("#" + t0.no + " " + t0.title + ": " + x.text)}" title="Email ${esc(itemWho(x))} (${esc(x.person_email)})">${ic("mail")} ${esc(itemWho(x))}</a>` : `<span class="tag">${esc(itemWho(x))}${myPids().includes(x.person_id) ? " (you)" : ""}</span>`) : ""}${cn("checklist") ? `<button type="button" data-clx="${i}" aria-label="Remove item">${ic("x")}</button>` : ""}</div>`).join("")}</div>
     ${cn("checklist") ? `<div class="row" style="margin-top:6px;flex-wrap:nowrap"><input id="e-clnew" placeholder="Add a checklist item and press Enter"><button type="button" class="btn" data-act="cladd">Add</button></div>` : ""}</div>`;
   /* subtasks */
-  if (!isNew && own) {
-    const K = kids(t0), f = fwd.get(t0.id);
+  if (!isNew && (own || canBreak(t0))) {
+    const K = own ? kids(t0) : myKids(t0), f = own ? fwd.get(t0.id) : null;
     h += `<div class="sec"><h3>${ic("tasks")} Subtasks <span class="sub">${K.length ? `${K.filter(k => k.status === "Completed").length} of ${K.length} done` : ""}</span></h3>
       ${K.length ? `<div class="subs">${K.sort((x, y) => x.no - y.no).map(k => `<a href="#tasks" data-open="${k.id}" class="subt"><span class="no">#${k.no}</span><span class="grow">${esc(k.title)}</span>${k.person_id ? av(pName(k.person_id), 1) : ""}${countdown(k)}</a>`).join("")}</div>` : ""}
       ${f ? `<div class="note" style="margin-top:8px">Forwarded into other people's trackers: <b>${f.done} of ${f.total} done</b>${f.overdue ? `, ${f.overdue} overdue` : ""}. You see progress only, not their tasks.</div>` : ""}
+      ${own ? "" : `<p class="sub" style="margin:8px 0 0">Subtasks you add here go into your own tracker, linked to this task. The owner sees how many are done.</p>`}
       <div class="row" style="gap:8px;margin-top:8px"><button type="button" class="btn" data-act="addsub">${ic("plus")} Add subtask</button><button type="button" class="btn" data-act="splitsub">Split into several</button></div></div>`;
   }
   if (own && !isNew && allow("attachments")) h += `<div class="sec"><h3>${ic("clip")} Attachments <span class="sub">optional · up to 10 MB each</span></h3><div class="files" id="files"><span class="sub">Loading...</span></div><label class="btn" style="margin-top:4px">${ic("up")} Add files<input type="file" id="e-files" multiple hidden></label></div>`;
@@ -1240,7 +1245,7 @@ async function fxApply(taskIds) {
 function splitModal(parent, mode) {
   fxReset();
   const fwdMode = mode === "fwd", T = team();
-  if (!T.length) { toast(fwdMode ? "Add your own team on the Team page first, then forward to them" : "Add people on the Team page first"); return; }
+  if (!T.length && fwdMode) { toast("Add your own team on the Team page first, then forward to them"); return; }
   SPL = { parent, mode, rows: fwdMode ? [{ title: parent.title, person_id: "", due: parent.due_date || "" }] : [{ title: "", person_id: "", due: parent.due_date || "" }, { title: "", person_id: "", due: parent.due_date || "" }] };
   drawSplit();
 }
@@ -1248,7 +1253,7 @@ function drawSplit() {
   const { parent, mode, rows } = SPL, fwdMode = mode === "fwd", T = team();
   openModal(fwdMode ? `Forward #${parent.no}` : `Subtasks for #${parent.no}`, `<p style="margin-top:0"><b>#${parent.no} ${esc(parent.title)}</b>${parent.due_date ? ` · due ${esc(dueText(parent))}` : ""}</p>
     ${fwdMode ? `<p class="sub" style="margin:0 0 10px">Forward the whole task to one person, or add rows to split it into parts for different people. The new tasks go into <b>your</b> tracker, linked to this one. The owner sees how many are done, not your tracker.</p>` : `<p class="sub" style="margin:0 0 10px">Each row becomes a subtask in your tracker, linked to #${parent.no}.</p>`}
-    <div class="splits">${rows.map((r, i) => `<div class="splitrow"><input data-sp="title" data-i="${i}" value="${esc(r.title)}" placeholder="${fwdMode && rows.length === 1 ? "Task" : "Part " + (i + 1)}" aria-label="Title"><select data-sp="person_id" data-i="${i}" aria-label="Person">${opt(T.map(p => [p.id, p.name]), r.person_id, "Choose person")}</select><input type="date" data-sp="due" data-i="${i}" value="${esc(r.due)}" aria-label="Due date">${rows.length > 1 ? `<button type="button" class="btn icon ghost" data-sprm="${i}" aria-label="Remove row">${ic("x")}</button>` : ""}</div>`).join("")}</div>
+    <div class="splits">${rows.map((r, i) => `<div class="splitrow"><input data-sp="title" data-i="${i}" value="${esc(r.title)}" placeholder="${fwdMode && rows.length === 1 ? "Task" : "Part " + (i + 1)}" aria-label="Title"><select data-sp="person_id" data-i="${i}" aria-label="Person">${opt(T.map(p => [p.id, p.name]), r.person_id, fwdMode ? "Choose person" : (mine(parent) ? "Unassigned" : "Me"))}</select><input type="date" data-sp="due" data-i="${i}" value="${esc(r.due)}" aria-label="Due date">${rows.length > 1 ? `<button type="button" class="btn icon ghost" data-sprm="${i}" aria-label="Remove row">${ic("x")}</button>` : ""}</div>`).join("")}</div>
     <button type="button" class="btn" style="margin-top:8px" data-act="spadd">${ic("plus")} ${fwdMode && rows.length === 1 ? "Split into parts" : "Add another part"}</button>
     ${fxHtml()}
     ${fwdMode && can(parent, "notes") ? `<label class="chk" style="margin-top:12px"><input type="checkbox" id="sp-note" checked> Add an update on the original task saying who it was forwarded to</label>` : ""}`,
@@ -1258,14 +1263,14 @@ async function splitGo() {
   const { parent, mode, rows } = SPL, fwdMode = mode === "fwd";
   const R = rows.map(r => ({ ...r, title: r.title.trim() })).filter(r => r.title);
   if (!R.length) return toast("Give each part a title");
-  if (R.some(r => !r.person_id)) return toast("Choose a person for each part");
+  if (fwdMode && R.some(r => !r.person_id)) return toast("Choose a person for each part");
   const btn = $('[data-act="spgo"]'); btn.disabled = true;
   try {
     const made = [], newIds = []; fxSync();
     for (const r of R) {
       const whole = fwdMode && R.length === 1;
-      const n = await api.insertTask({ title: r.title, person_id: +r.person_id, owner_id: me.id, parent_id: parent.id, status: "Not Started", due_date: r.due || null, due_time: r.due && r.due === parent.due_date ? parent.due_time || null : null, category: parent.category || null, priority: parent.priority || null, checklist: whole ? cl(parent).map(x => ({ text: x.text, done: false })) : [], assignee_can_see: true, assignee_can: DEF_CAN });
-      made.push(`${pName(+r.person_id)}${R.length > 1 ? " (" + r.title + ")" : ""}`); if (n && n.id) newIds.push(n.id);
+      const n = await api.insertTask({ title: r.title, person_id: r.person_id ? +r.person_id : (mine(parent) ? null : (selfPids()[0] || null)), owner_id: me.id, parent_id: parent.id, status: "Not Started", due_date: r.due || null, due_time: r.due && r.due === parent.due_date ? parent.due_time || null : null, category: parent.category || null, priority: parent.priority || null, checklist: whole ? cl(parent).map(x => ({ text: x.text, done: false })) : [], assignee_can_see: true, assignee_can: DEF_CAN });
+      made.push(`${r.person_id ? pName(+r.person_id) : "you"}${R.length > 1 ? " (" + r.title + ")" : ""}`); if (n && n.id) newIds.push(n.id);
     }
     const fxN = (FX.note.trim() || FX.files.length) ? await fxApply(newIds) : 0;
     if (fxN) toast("Forwarded, but some notes or files could not be added. Add them from the task.");
