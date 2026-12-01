@@ -142,6 +142,7 @@ function makeApi() {
     async updatePerson(id, patch) { ok(await sb.from("people").update(patch).eq("id", id)); },
     async loginEmail(u) { const r = await sb.rpc("login_email", { u }); if (r.error) throw r.error; return r.data; },
     async setUsername(u) { return ok(await sb.rpc("set_my_username", { u })); },
+    async forwardTree() { const r = await sb.rpc("forward_tree"); return r.error ? [] : r.data || []; },
     async subtaskParents() { const r = await sb.rpc("my_subtask_parents"); return r.error ? [] : r.data || []; },
     async siteSettings() { const r = await sb.from("app_settings").select("*").eq("id", 1).maybeSingle(); return r.error ? null : r.data; },
     async signupRules() { const r = await sb.rpc("signup_rules"); return r.error ? null : r.data; },
@@ -237,6 +238,7 @@ const ACT_PERM = { impundo: "import_export", impundogo: "import_export", bulkdel
 const PERM_KEYS = ["calendar", "reports", "team", "templates", "create_tasks", "delete_tasks", "subtasks", "bulk", "board", "recurring", "blocked_by", "attachments", "forward", "email",
   "share_tracker", "categories", "import_export", "notifications", "install", "dark_mode", "change_name", "change_picture", "change_username", "change_password", "change_email", "delete_account"];
 function paintPerms() { PERM_KEYS.forEach(k => document.body.classList.toggle("np-" + k, !allow(k))); if (!allow("board") && LAY.tasks === "board") LAY.tasks = "list"; }
+let fwdTree = new Map(); // your task id -> copies of it in other people's trackers (update 14)
 let sugg = [], teamSel = "", newTeamOpen = false, me = null, tasks = [], people = [], cats = [], profiles = [], templates = [], activity = [], notesBy = new Map(), fwd = new Map();
 const openUpd = new Set(), openCl = new Set();
 let scope = "mine", editing = null, loading = false, signup = false, lmode = LINK_RECOVERY ? "recover" : LINK_ERROR ? "forgot" : "", calMonth = null, repDays = 90;
@@ -918,7 +920,7 @@ function drawPanel(preset) {
   h += `<textarea class="ttl" id="e-title" rows="2" placeholder="What needs to be done?"${d_("title")}>${esc(t.title)}</textarea>
   <div class="pills" role="radiogroup" aria-label="Status">${statOpts(t0).map(s => `<button type="button" data-st="${s}" class="${t.status === s ? "on" : ""}"${d_("status")}><i class="dot" style="background:${SCOL[s]}"></i>${s}</button>`).join("")}</div>
   <div class="fgrid">
-    <label class="f">Assigned to${own ? `<select id="e-person_id">${opt(team().map(p => [p.id, p.name]), t.person_id || "", "Unassigned")}</select>` : `<input value="You" disabled>`}</label>
+    <label class="f">Assigned to${own ? `<select id="e-person_id">${opt(team().map(p => [p.id, p.name]), t.person_id || "", "Unassigned")}${newColleagues().length ? `<optgroup label="Colleagues with an account (joins your team)">${newColleagues().map(a => `<option value="acc:${esc(a.id)}">${esc(a.full_name || a.email)}</option>`).join("")}</optgroup>` : ""}</select>` : `<input value="You" disabled>`}</label>
     ${own && coReady() ? coField(t) : !own && coNames(t).length ? `<div class="f w"><span>Also working on it</span><div class="cochips">${coNames(t).map(n => `<span class="cochip">${esc(n)}</span>`).join("")}</div></div>` : ""}
     <label class="f w">Due date and time <span class="sub" style="font-weight:400">(time optional)</span><span class="dt"><input type="date" id="e-due_date" value="${esc(t.due_date || "")}"${d_("due")}><input type="time" id="e-due_time" value="${esc((t.due_time || "").slice(0, 5))}" aria-label="Due time (optional)"${d_("due")}></span>${cn("due") ? `<span class="quick"><button type="button" data-due="0">Today</button><button type="button" data-due="1">Tomorrow</button><button type="button" data-due="7">+1 week</button><button type="button" data-due="14">+2 weeks</button><button type="button" data-due="30">+1 month</button></span>` : ""}</label>
     <label class="f">Category${own ? `<select id="e-category">${opt([...new Set([...allCats(), t.category].filter(Boolean))].map(x => [x, x]), t.category || "", "None")}</select>` : `<input id="e-category" value="${esc(t.category || "")}"${d_("category")}>`}</label>
@@ -926,6 +928,13 @@ function drawPanel(preset) {
     <label class="chk"${cn("priority") ? "" : ' style="opacity:.6"'}><input type="checkbox" id="e-urgent"${urgentT(t) ? " checked" : ""}${d_("priority")}> ${ic("flag")} Urgent</label>
     <label class="f">Blocked by${own ? `<select id="e-blocked_by">${opt(others.map(x => [x.id, `#${x.no} ${x.title.slice(0, 50)}`]), t.blocked_by || "", "Nothing")}</select>` : `<input value="${t.blocked_by && tById(t.blocked_by) ? "#" + tById(t.blocked_by).no : "Nothing"}" disabled>`}</label>
     <label class="f w">Waiting on<input id="e-waiting_on" value="${esc(t.waiting_on || "")}" placeholder="Supplier, PO, a person..."${d_("waiting_on")}></label></div>`;
+  /* everyone involved: main person, also working on it, checklist, subtasks, forwarded copies */
+  if (!isNew) { const inv = involvement([t0]); if (inv.length) h += `<div class="sec"><h3>${ic("team")} People on this task <span class="sub">${inv.length}</span></h3><div class="invl">${inv.map(e => { const v = e.per.get(t0.id); const r = [];
+      if (v.roles.has("main")) r.push("Main person"); if (v.roles.has("co")) r.push("Also working on it"); if (v.roles.has("owner")) r.push("Owner");
+      if (v.items.length) r.push(pl(v.items.length, "checklist item")); if (v.subs.length) r.push(`Subtask${v.subs.length > 1 ? "s" : ""}: ${v.subs.map(k => esc(k.title)).join(", ")}`);
+      if (v.fwd.length) r.push(`Got it from ${esc([...new Set(v.fwd.map(x => x.by_name))].join(", "))}: ${v.fwd.map(x => `${esc(x.title)} (${esc(x.status)}${x.due_date ? ", due " + esc(fmt(x.due_date)) : ""})`).join(", ")}`);
+      if (v.fwdby.length) r.push(`Forwarded it to ${esc([...new Set(v.fwdby.map(x => x.person_name || "their team"))].join(", "))}`);
+      return `<div class="invr">${av(e.name, 1)}<span class="grow"><b>${esc(e.name)}</b><span class="sub">${r.join(" · ")}</span></span>${e.email ? "" : `<span class="sub" title="No email saved">no email</span>`}</div>`; }).join("")}</div></div>`; }
   /* who can see it and what they can do */
   if (own) {
     const p = people.find(x => x.id === t.person_id);
@@ -939,7 +948,9 @@ function drawPanel(preset) {
   }
   /* checklist, each item optionally for a person */
   const tm = own ? team() : [];
-  h += `<div class="sec"><h3>${ic("check")} Checklist <span class="sub">${c.length ? `${cd} of ${c.length} done` : ""}</span>${cn("checklist") && c.length && cd < c.length ? ` <button type="button" class="linkb" data-act="tickall">Tick all</button>` : ""}</h3>${c.length ? `<div class="prog"><i style="width:${cd / c.length * 100}%"></i></div>` : ""}<div class="cl">${c.map((x, i) => `<div class="cli${x.done ? " done" : ""}"><input type="checkbox" data-cli="${i}"${x.done ? " checked" : ""}${cn("checklist") || myItem(t0, x) ? "" : " disabled"} aria-label="Done"><span class="clt">${esc(x.text)}${myItem(t0, x) ? ` <span class="chip c-blue">yours</span>` : ""}${x.due ? ` <span class="chip ${!x.done && x.due < TODAY() ? "c-red" : ""}" title="Due">${esc(fmt(x.due))}</span>` : ""}${x.note ? ` <span class="sub" title="${esc(x.note)}">&#9998;</span>` : ""}</span>${t0.id && (own || cn("checklist") || myItem(t0, x)) ? `<button type="button" class="btn icon ghost sm cldet" data-cldet="${i}" title="Open this item: due date, remarks, person" aria-label="Open item">${ic("cal")}</button>` : ""}${own && tm.length ? `<select class="clp" data-clp="${i}" aria-label="Person for this item">${opt(tm.map(p => [p.id, p.name]), x.person_id || (mine(t) && guessItemPid(t, x)) || "", "Anyone")}</select>${(() => { const p = people.find(q => q.id === x.person_id); return p && p.shared && p.id !== t.person_id ? (p.see_parts ? `<label class="clsh" title="${esc(p.name)} sees every item you give them (Team page setting)"><input type="checkbox" checked disabled> Shared</label>` : `<label class="clsh" title="Let ${esc(p.name)} see this task and tick this item"><input type="checkbox" data-clsh="${i}"${x.share ? " checked" : ""}> Share</label>`) : ""; })()}` : itemWho(x) ? (x.person_email && !myPids().includes(x.person_id) ? `<a class="tag" href="mailto:${esc(x.person_email)}?subject=${encodeURIComponent("#" + t0.no + " " + t0.title + ": " + x.text)}" title="Email ${esc(itemWho(x))} (${esc(x.person_email)})">${ic("mail")} ${esc(itemWho(x))}</a>` : `<span class="tag">${esc(itemWho(x))}${myPids().includes(x.person_id) ? " (you)" : ""}</span>`) : ""}${cn("checklist") ? `<button type="button" data-clx="${i}" aria-label="Remove item">${ic("x")}</button>` : ""}</div>`).join("")}</div>
+  h += `<div class="sec"><h3>${ic("check")} Checklist <span class="sub">${c.length ? `${cd} of ${c.length} done` : ""}</span>${cn("checklist") && c.length && cd < c.length ? ` <button type="button" class="linkb" data-act="tickall">Tick all</button>` : ""}</h3>${c.length ? `<div class="prog"><i style="width:${cd / c.length * 100}%"></i></div>` : ""}<div class="cl">${c.map((x, i) => `<div class="cli${x.done ? " done" : ""}"><input type="checkbox" data-cli="${i}"${x.done ? " checked" : ""}${cn("checklist") || myItem(t0, x) ? "" : " disabled"} aria-label="Done"><span class="clt">${esc(x.text)}${myItem(t0, x) ? ` <span class="chip c-blue">yours</span>` : ""}${x.due ? ` <span class="chip ${!x.done && x.due < TODAY() ? "c-red" : ""}" title="Due">${esc(fmt(x.due))}</span>` : ""}${x.note ? ` <span class="sub" title="${esc(x.note)}">&#9998;</span>` : ""}</span>${t0.id && (own || cn("checklist") || myItem(t0, x)) ? `<button type="button" class="btn icon ghost sm cldet" data-cldet="${i}" title="Open this item: due date, remarks, person" aria-label="Open item">${ic("cal")}</button>` : ""}${own && tm.length ? `<select class="clp" data-clp="${i}" aria-label="Person for this item">${opt(tm.map(p => [p.id, p.name]), x.person_id || (mine(t) && guessItemPid(t, x)) || "", "Anyone")}</select>${(() => { const p = people.find(q => q.id === (x.person_id || guessItemPid(t, x))); if (!p || p.id === t.person_id) return "";
+        if (p.see_parts && p.shared) return `<span class="cleye on locked" title="${esc(p.name)} sees every item you give them (Team page setting)">${ic("eye")}</span>`;
+        return `<button type="button" class="cleye${x.share ? " on" : ""}" data-cleye="${i}" title="${x.share ? `${esc(p.name)} can see this task and tick this item. Tap to hide it from them` : `Let ${esc(p.name)} see this task and tick this item`}" aria-label="${x.share ? "Hide from" : "Show to"} ${esc(p.name)}" aria-pressed="${!!x.share}">${ic("eye")}</button>`; })()}` : itemWho(x) ? (x.person_email && !myPids().includes(x.person_id) ? `<a class="tag" href="mailto:${esc(x.person_email)}?subject=${encodeURIComponent("#" + t0.no + " " + t0.title + ": " + x.text)}" title="Email ${esc(itemWho(x))} (${esc(x.person_email)})">${ic("mail")} ${esc(itemWho(x))}</a>` : `<span class="tag">${esc(itemWho(x))}${myPids().includes(x.person_id) ? " (you)" : ""}</span>`) : ""}${cn("checklist") ? `<button type="button" data-clx="${i}" aria-label="Remove item">${ic("x")}</button>` : ""}</div>`).join("")}</div>
     ${cn("checklist") ? `<div class="row" style="margin-top:6px;flex-wrap:nowrap"><input id="e-clnew" placeholder="Add a checklist item and press Enter"><button type="button" class="btn" data-act="cladd">Add</button></div>` : ""}</div>`;
   /* subtasks */
   if (!isNew && (own || canBreak(t0))) {
@@ -1007,7 +1018,7 @@ function coField(t) {
   const cur = (draft.co_people || []).filter(id => people.some(p => p.id === id) && id !== draft.person_id);
   const left = team().filter(p => p.id !== draft.person_id && !cur.includes(p.id));
   return `<div class="f w"><span>Also working on it <span class="sub" style="font-weight:400">optional, more people on this task</span></span><div class="cochips">${cur.map(id => `<span class="cochip">${esc(pName(id))}<button type="button" data-corm="${id}" aria-label="Remove ${esc(pName(id))}">&times;</button></span>`).join("")}
-    ${left.length ? `<select data-coadd aria-label="Add a person"><option value="">+ Add person</option>${left.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>` : cur.length ? "" : `<span class="sub">Add more people to your team first</span>`}</div></div>`;
+    ${left.length || newColleagues().length ? `<select data-coadd aria-label="Add a person"><option value="">+ Add person</option>${left.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}${newColleagues().length ? `<optgroup label="Colleagues with an account (joins your team)">${newColleagues().map(a => `<option value="acc:${esc(a.id)}">${esc(a.full_name || a.email)}</option>`).join("")}</optgroup>` : ""}</select>` : cur.length ? "" : `<span class="sub">Add more people to your team first</span>`}</div></div>`;
 }
 /* Checklist items as small tasks: each can carry a due date and remarks, opens in its own editor, and can
    become a full subtask. They also show in each person's task area. */
@@ -1071,8 +1082,21 @@ async function itemToSub(tid, i) {
   } catch (e) { toast(friendly(e)); }
 }
 /* Ticking "can see this task" is enough: people on it get sign-in, and anyone without an email is asked for it. */
+/* Colleagues who already have an account: matched by name, or picked straight from the person list. */
+const accFor = p => { if (!p || !sugg.length) return null; const k = nmKey(p.name); if (!k) return null; const ex = sugg.filter(a => nmKey(a.full_name) === k); if (ex.length === 1) return ex[0];
+  const nr = sugg.filter(a => k.length >= 5 && nmKey(a.full_name).length >= 5 && near1(nmKey(a.full_name), k)); return nr.length === 1 ? nr[0] : null; };
+const newColleagues = () => sugg.filter(a => a.email && !people.some(p => p.owner_id === me.id && (p.email || "").toLowerCase() === a.email.toLowerCase()));
+async function addColleague(id) {
+  const a = sugg.find(x => x.id === id); if (!a) return null;
+  const ex = people.find(p => p.owner_id === me.id && (p.email || "").toLowerCase() === a.email.toLowerCase()); if (ex) return ex.id;
+  const r = await api.addPerson({ name: a.full_name || a.email.split("@")[0], email: a.email.toLowerCase(), shared: false });
+  await reload(); const np = people.find(p => p.owner_id === me.id && (p.email || "").toLowerCase() === a.email.toLowerCase());
+  return np ? np.id : (r && r.id) || null;
+}
 const sightPeople = d => [d.person_id, ...((d.co_people || []).filter(id => id !== d.person_id))].map(id => people.find(p => p.id === id)).filter(Boolean);
-function askSightEmails(list) {
+let SIGHT_CB = null;
+function askSightEmails(list, cb) {
+  SIGHT_CB = cb || null;
   const dom = (site && site.allowed_domain) || (rules && rules.domain) || "dynolt.com";
   openModal("Email to sign in with", `<p style="margin-top:0">${list.length === 1 ? `${esc(list[0].name)} needs` : "These people need"} a company email to sign in and see this task. This is asked only once.</p>
     <div class="fgrid">${list.map(p => `<label class="f w">${esc(p.name)}<input type="email" data-sight="${p.id}" placeholder="name@${esc(dom)}"></label>`).join("")}</div>
@@ -1084,9 +1108,9 @@ async function sightOk() {
   for (const i of ins) { const v = i.value.trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { i.focus(); return toast("Enter a valid email for each person"); } if (!v.endsWith("@" + dom)) { i.focus(); return toast(`Use an @${dom} email: only those can sign in`); }
     if (people.some(p => p.owner_id === me.id && p.id !== +i.dataset.sight && (p.email || "").toLowerCase() === v)) { i.focus(); return toast("Another team member already has that email"); } }
   try { for (const i of ins) { const id = +i.dataset.sight, v = i.value.trim().toLowerCase(); await api.updatePerson(id, { email: v, shared: true }); const p = people.find(x => x.id === id); if (p) { p.email = v; p.shared = true; } }
-    closeModal(); if (draft) { draft.assignee_can_see = true; redrawKeep(); } toast("Saved. They can sign in with that email and see this task once you save it"); } catch (e) { toast(friendly(e)); }
+    closeModal(); if (SIGHT_CB) { const cb = SIGHT_CB; SIGHT_CB = null; cb(); return; } if (draft) { draft.assignee_can_see = true; redrawKeep(); } toast("Saved. They can sign in with that email and see this task once you save it"); } catch (e) { toast(friendly(e)); }
 }
-function sightNo() { closeModal(); if (draft) { draft.assignee_can_see = false; redrawKeep(); } }
+function sightNo() { closeModal(); if (SIGHT_CB) { SIGHT_CB = null; return; } if (draft) { draft.assignee_can_see = false; redrawKeep(); } }
 /* For split, forward and other bulk paths: turn on sign-in for those with an email; name those without one. */
 async function grantSight(pids) {
   const ps = [...new Set(pids)].map(id => people.find(p => p.id === id)).filter(Boolean), on = ps.filter(p => p.email && !p.shared), none = ps.filter(p => !p.email);
@@ -1437,6 +1461,79 @@ function partMails(list, start) {
   });
 }
 let MAILS = null, MCUR = "main";
+/* Everyone involved in these tasks, each with their role: main person, also working on it, checklist items,
+   subtasks, a forwarded or split copy (and who forwarded it), or the owner when a member is writing. */
+const isOpenS = s => !["Completed", "Dropped"].includes(s);
+function involvement(list) {
+  const ids = new Set(list.map(t => t.id)); list = list.filter(t => !(t.parent_id && ids.has(t.parent_id)));
+  const mine_ = new Set([...selfPids(), ...myPids()]), myMail = (me.email || "").toLowerCase();
+  const E = new Map();
+  const ent = (pid, name, email) => {
+    email = (email || "").toLowerCase() || null;
+    if ((pid && mine_.has(pid)) || (email && email === myMail)) return null;
+    const key = email || (pid ? "p" + pid : "n" + nmKey(name));
+    if (!name && !email) return null;
+    if (!E.has(key)) E.set(key, { key, name: name || email, email, pids: new Set(), per: new Map() });
+    const e = E.get(key); if (pid) e.pids.add(pid); if (!e.email && email) e.email = email; return e;
+  };
+  const slot = (e, t) => { if (!e.per.has(t.id)) e.per.set(t.id, { t, roles: new Set(), items: [], subs: [], fwd: [], fwdby: [] }); return e.per.get(t.id); };
+  const pRow = pid => people.find(p => p.id === pid) || {};
+  list.forEach(t => {
+    if (t.person_id) { const e = ent(t.person_id, pName(t.person_id), pRow(t.person_id).email); if (e) slot(e, t).roles.add("main"); }
+    coP(t).forEach(id => { const e = ent(id, pName(id), pRow(id).email); if (e) slot(e, t).roles.add("co"); });
+    cl(t).forEach(x => { if (x.done) return; const pid = itemPid(t, x); const e = pid ? ent(pid, pName(pid) || x.person_name, pRow(pid).email || x.person_email) : x.person_name ? ent(null, x.person_name, x.person_email) : null; if (e) { const s0 = slot(e, t); s0.roles.add("item"); s0.items.push(x); } });
+    [...kids(t), ...(mine(t) ? [] : myKids(t))].filter(isOpen).forEach(k => { if (!k.person_id) return; const e = ent(k.person_id, pName(k.person_id), pRow(k.person_id).email); if (e) { const s0 = slot(e, t); s0.roles.add("sub"); s0.subs.push(k); } });
+    (mine(t) ? fwdTree.get(t.id) || [] : []).filter(r => isOpenS(r.status)).forEach(r => {
+      const to = r.person_name || r.person_email ? ent(null, r.person_name, r.person_email) : null; if (to) { const s0 = slot(to, t); s0.roles.add("fwd"); s0.fwd.push(r); }
+      const by = ent(null, r.by_name, r.by_email); if (by) { const s0 = slot(by, t); s0.roles.add("fwdby"); s0.fwdby.push(r); }
+    });
+    if (!mine(t)) { const o = sugg.find(x => x.id === t.owner_id); if (o) { const e = ent(null, o.full_name || o.email, o.email); if (e) slot(e, t).roles.add("owner"); } }
+  });
+  const rank = e => Math.min(...[...e.per.values()].map(v => v.roles.has("main") ? 0 : v.roles.has("co") ? 1 : v.roles.has("owner") ? 2 : 3));
+  return [...E.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+const FULL = ["main", "co", "owner", "fwdby"];
+function taskBlock(t, n, v, who) {
+  const full = FULL.some(r => v.roles.has(r));
+  const bits = [`Due: ${t.due_date ? dueText(t) + (cdText(t) ? " (" + cdText(t) + ")" : "") : "not set"}`, `Status: ${t.status}`]; if (urgentT(t)) bits.push("URGENT");
+  const main = t.person_id ? pName(t.person_id) : "", others = coNames(t);
+  let o = `${n}. ${t.title}\n   ${bits.join(" | ")}`;
+  if (main || others.length) o += `\n   ${main ? "Main person: " + main : ""}${main && others.length ? " | " : ""}${others.length ? "Also working on it: " + others.join(", ") : ""}`;
+  const role = [];
+  if (v.roles.has("main")) role.push("you are the main person on this task");
+  if (v.roles.has("co")) role.push(`you are working on it with ${[main, ...others].filter(Boolean).filter(x => nmKey(x) !== nmKey(who)).join(", ") || "others"}`);
+  if (v.roles.has("owner")) role.push("it is your task; this is where it stands");
+  if (v.items.length) role.push(`${pl(v.items.length, "checklist item")} for you`);
+  if (v.subs.length) role.push(`${pl(v.subs.length, "subtask")} for you`);
+  if (v.fwd.length) role.push(`forwarded to you by ${[...new Set(v.fwd.map(r => r.by_name))].join(", ")}`);
+  if (v.fwdby.length) role.push(`you forwarded it to ${[...new Set(v.fwdby.map(r => r.person_name || "your team"))].join(", ")}`);
+  if (role.length) o += `\n   Your role: ${role.join("; ")}`;
+  if (t.waiting_on) o += `\n   Waiting on: ${t.waiting_on}`;
+  if (t.latest_update) o += `\n   Latest update: ${t.latest_update}`;
+  const itemLine = x => `\n     [${x.done ? "x" : " "}] ${x.text}${itemPid(t, x) && !guessItemPid(t, x) ? " (" + (pName(itemPid(t, x)) || x.person_name || "") + ")" : ""}${x.due && !x.done ? ` | Due: ${fmt(x.due)}` : ""}${x.note ? ` | ${x.note}` : ""}`;
+  const subLine = (x, j) => `\n     ${n}.${j + 1} ${x.title} | Due: ${x.due_date ? dueText(x) : "not set"} | ${x.status}${x.person_id ? " | " + pName(x.person_id) : ""}`;
+  const c = cl(t), K = [...kids(t), ...(mine(t) ? [] : myKids(t))].filter(x => x.status !== "Dropped").sort((a, b) => a.no - b.no), F = mine(t) ? (fwdTree.get(t.id) || []).filter(r => r.status !== "Dropped") : [];
+  if (full) {
+    if (c.length) o += `\n   Checklist (${c.filter(x => x.done).length} of ${c.length} done):` + c.map(itemLine).join("");
+    if (K.length) o += `\n   Subtasks (${K.filter(x => x.status === "Completed").length} of ${K.length} done):` + K.map(subLine).join("");
+    if (F.length) o += `\n   Forwarded or split to others:` + F.map(r => `\n     ${"  ".repeat(r.depth - 1)}- ${r.by_name || "Someone"} to ${r.person_name || "their team"}: ${r.title} | ${r.status}${r.due_date ? " | Due: " + fmt(r.due_date) : ""}`).join("");
+  } else {
+    if (v.items.length) o += `\n   Your checklist item${v.items.length > 1 ? "s" : ""}:` + v.items.map(itemLine).join("");
+    if (v.subs.length) o += `\n   Your subtask${v.subs.length > 1 ? "s" : ""}:` + v.subs.map(subLine).join("");
+    if (v.fwd.length) o += `\n   Your part:` + v.fwd.map(r => `\n     - ${r.title} | ${r.status}${r.due_date ? " | Due: " + fmt(r.due_date) : ""}`).join("");
+  }
+  return o;
+}
+function composeFor(e) {
+  const P = [...e.per.values()].sort((a, b) => urgency(a.t) - urgency(b.t)), first = (e.name || "").split(" ")[0];
+  const full = P.some(v => FULL.some(r => v.roles.has(r)));
+  const owner = P.length && P.every(v => v.roles.has("owner") && v.roles.size === 1);
+  const intro = P.length === 1 ? (owner ? "Here is where your task stands." : "Please find the task below and your part in it.") : `Please find the ${P.length} tasks you are part of below, most urgent first.`;
+  const body = `Hi${first ? " " + first : ""},\n\n${intro}${owner ? "" : " Kindly share an update."}\n\n${P.map((v, i) => taskBlock(v.t, i + 1, v, e.name)).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
+  const subject = P.length === 1 ? `${full ? "Task" : "Your part in"}: ${P[0].t.title}` : `Tasks you are part of (${P.length})${P.some(v => flag(v.t) === "Overdue") ? ", includes overdue" : ""}`;
+  const roleTag = [...new Set(P.flatMap(v => [...v.roles]))].map(r => ({ main: "main", co: "with", item: "items", sub: "subtasks", fwd: "forwarded", fwdby: "forwarded it", owner: "owner" })[r]).join(", ");
+  return { key: e.key, name: e.name, n: 0, tag: roleTag, to: e.email || "", subject, body, pids: e.pids };
+}
 /* Team page: everything one person has with you (their tasks, plus their checklist items and subtasks
    inside other people's tasks), all ticked; untick what to leave out, then write one email. */
 function personItems(pid) {
@@ -1470,25 +1567,20 @@ function pmWrite() {
   const own = pick("own"), parts = pick("part");
   PM.sel = new Set($$("[data-pm]:checked").map(c => c.dataset.pm));
   if (!own.length && !parts.length) return toast("Tick at least one task");
-  const a = own.length ? mailText(own) : null, b = parts.length ? partMails(parts, own.length).find(x => x.key === String(pid)) : null;
-  let body = `Hi${first ? " " + first : ""},\n\n`;
-  if (a) body += `${own.length === 1 ? "Please find your task below." : `Please find your ${own.length} open tasks below, most urgent first.`} Kindly share an update${own.length > 1 ? " on each" : ""}.\n\n${a.lines}\n\n`;
-  if (b) body += `${a ? "You also have parts in these tasks handled by others:" : `You have ${b.n === 1 ? "a part" : "parts"} in the ${parts.length === 1 ? "task" : "tasks"} below. Kindly share an update.`}\n\n${b.blocks}\n\n`;
-  body += `Regards,\n${me.full_name || ""}`;
-  const n = own.length + parts.length;
-  const subject = n === 1 ? (own.length ? `Task: ${own[0].title}` : `Your part in: ${parts[0].title}`) : `Your open tasks (${n})${[...own, ...parts].some(t => flag(t) === "Overdue") ? ", includes overdue" : ""}`;
-  MAILS = [{ key: "main", name: p.name, n: 0, to: p.email || "", subject, body }]; MCUR = "main";
+  const e = involvement([...own, ...parts]).find(x => x.pids.has(pid));
+  if (!e) return toast(`${p.name} has no part in the ticked tasks`);
+  MAILS = [{ ...composeFor(e), key: "main", name: p.name, to: p.email || e.email || "" }]; MCUR = "main";
   openModal(`Email ${p.name}`, mailFields() + (p.email ? "" : `<p class="sub" style="margin:8px 0 0">No email saved for ${esc(p.name)}. Type it in To, or add it from Edit on the Team page.</p>`),
     `<button class="btn pri" data-act="mailgo">${ic("mail")} Open in email app</button><button class="btn" data-act="mailcopy">Copy text</button><button class="btn ghost" data-act="pmback">Back to the list</button>`);
 }
 function mailRecips() {
-  return MAILS.length < 2 ? "" : `<div class="mrecips"><span class="sub">${MAILS.length - 1 === 1 ? "1 more person has" : `${MAILS.length - 1} more people have`} a part in this. Open each email in turn:</span><div class="row" style="gap:6px">${MAILS.map(m => `<button type="button" class="chipb${m.key === MCUR ? " on" : ""}${m.sent ? " sent" : ""}" data-mrec="${m.key}">${m.sent ? ic("check") + " " : ""}${esc(m.name)}${m.key === "main" ? "" : ` <span class="sub">${m.n} item${m.n > 1 ? "s" : ""}</span>`}</button>`).join("")}</div></div>`;
+  return MAILS.length < 2 ? "" : `<div class="mrecips"><span class="sub">${MAILS.length} people are involved. Each gets their own email about the task and their part in it. Open each in turn:</span><div class="row" style="gap:6px">${MAILS.map(m => `<button type="button" class="chipb${m.key === MCUR ? " on" : ""}${m.sent ? " sent" : ""}" data-mrec="${m.key}">${m.sent ? ic("check") + " " : ""}${esc(m.name)}${m.tag ? ` <span class="sub">${esc(m.tag)}</span>` : m.key === "main" || !m.n ? "" : ` <span class="sub">${m.n} item${m.n > 1 ? "s" : ""}</span>`}</button>`).join("")}</div></div>`;
 }
 function mailFields() {
   const m = MAILS.find(x => x.key === MCUR);
   return `${mailRecips()}<div class="fgrid">
     <label class="f w">To<input id="m-to" type="text" value="${esc(m.to)}" placeholder="name@dynolt.com"></label>
-    ${m.key === "main" && (m.cc || MAILS.length === 1) ? `<label class="f w">Cc <span class="sub" style="font-weight:400">others working on it; separate emails with ;</span><input id="m-cc" type="text" value="${esc(m.cc || "")}" placeholder="optional"></label>` : ""}${m.key !== "main" && !m.to ? `<p class="sub w" style="margin:-4px 0 0">No email saved for ${esc(m.name)}. Type it here, or add it on the Team page.</p>` : ""}
+    ${MAILS.length === 1 ? `<label class="f w">Cc <span class="sub" style="font-weight:400">others working on it; separate emails with ;</span><input id="m-cc" type="text" value="${esc(m.cc || "")}" placeholder="optional"></label>` : ""}${!m.to ? `<p class="sub w" style="margin:-4px 0 0">No email saved for ${esc(m.name)}. Type it here, or add it on the Team page.</p>` : ""}
     <label class="f w">Subject<input id="m-sub" value="${esc(m.subject)}"></label>
     <label class="f w">Message (edit freely)<textarea id="m-body" class="mono" rows="15">${esc(m.body)}</textarea></label></div>
     <p class="sub" style="margin:10px 0 0">"Open in email app" starts a new email in Outlook or your mail app. Nothing is sent until you press Send there. For long lists, use Copy text.</p>`;
@@ -1497,10 +1589,10 @@ function mailKeep() { const m = MAILS && MAILS.find(x => x.key === MCUR); if (m 
 function mailSwitch(k) { mailKeep(); MCUR = k; $("#mb").innerHTML = mailFields(); }
 function openMail(list) {
   if (!list.length) return toast("Select at least one task");
-  closePanel(); const m = mailText(list);
-  const ids = new Set(list.map(t => t.id)), tops = list.filter(t => !(t.parent_id && ids.has(t.parent_id)));
-  const mainName = m.to ? (people.find(p => p.email === m.to) || {}).name : "";
-  MAILS = [{ key: "main", name: mainName || (tops.length === 1 && pName(tops[0].person_id)) || "Main email", n: 0, ...m }, ...partMails(list)]; MCUR = "main";
+  closePanel();
+  MAILS = involvement(list).map(composeFor);
+  if (!MAILS.length) { const m = mailText(list); MAILS = [{ key: "main", name: "Email", n: 0, ...m }]; }
+  MCUR = MAILS[0].key;
   openModal(list.length === 1 ? "Email task" : `Email ${list.length} tasks`, mailFields(),
     `<button class="btn pri" data-act="mailgo">${ic("mail")} Open in email app</button><button class="btn" data-act="mailcopy">Copy text</button>`);
 }
@@ -2008,6 +2100,7 @@ async function reload() {
   try {
     const [d, A, N, FW, SG] = await Promise.all([api.loadAll(), api.activity().catch(() => []), api.notes().catch(() => []), (api.forwarded ? api.forwarded() : Promise.resolve([])).catch(() => []), (api.suggestions ? api.suggestions() : Promise.resolve([])).catch(() => [])]);
     fwd = new Map((FW || []).map(r => [r.parent_id, r])); sugg = SG || [];
+    fwdTree = new Map(); if (api.forwardTree && (FW || []).length) { try { for (const r of await api.forwardTree()) { if (!fwdTree.has(r.root_id)) fwdTree.set(r.root_id, []); fwdTree.get(r.root_id).push(r); } } catch (e) {} }
     notesBy = new Map(); for (const n of N || []) { if (!notesBy.has(n.task_id)) notesBy.set(n.task_id, []); notesBy.get(n.task_id).push(n); }
     tasks = d.tasks; people = d.people; cats = d.categories; profiles = d.profiles; templates = d.templates || []; activity = A || [];
     const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, avatar: p.avatar || null, perms: p.perms || {}, username: p.username || "", has_user: "username" in p, has_weekly: "weekly_email" in p };
@@ -2095,6 +2188,17 @@ document.addEventListener("click", async e => {
     if (anchor) setTimeout(() => { const el = document.getElementById(anchor); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }, 80);
     return; }
   const mr = cl0("[data-mrec]"); if (mr) { mailSwitch(mr.dataset.mrec); return; }
+  const eye = cl0("[data-cleye]"); if (eye && draft && editing) { syncDraft(); const it = draft.checklist[+eye.dataset.cleye]; if (!it) return;
+    const pid = it.person_id || guessItemPid(editing, it), p = people.find(q => q.id === pid); if (!p) return;
+    if (it.share) { delete it.share; redrawKeep(); toast(`Hidden from ${p.name}`); return; }
+    it.person_id = p.id; it.person_name = p.name;
+    const on = () => { it.share = true; redrawKeep(); toast(`${p.name} can see this task and tick this item once you save`); };
+    try {
+      if (!p.email) { const a = accFor(p); if (a && !people.some(q => q.owner_id === me.id && q.id !== p.id && (q.email || "").toLowerCase() === a.email.toLowerCase())) { await api.updatePerson(p.id, { email: a.email.toLowerCase(), shared: true }); p.email = a.email.toLowerCase(); p.shared = true; } }
+      if (p.email && !p.shared) { await api.updatePerson(p.id, { shared: true }); p.shared = true; }
+    } catch (err) { return toast(friendly(err)); }
+    if (p.email) return on();
+    askSightEmails([p], on); return; }
   const idt = cl0("[data-cldet]"); if (idt && editing) { openItem(editing.id, +idt.dataset.cldet); return; }
   const itk = e.target.closest("[data-itick]"); if (itk) return;
   const irow = cl0("[data-item]"); if (irow) { const [a, b] = irow.dataset.item.split(":"); openItem(+a, +b); return; }
@@ -2247,10 +2351,14 @@ document.addEventListener("change", async e => {
   if (t.dataset.rcl) { const [id, i] = t.dataset.rcl.split(":").map(Number), x = tById(id); if (!x) return; const ck = cl(x).map((y, j) => j === i ? { ...y, done: t.checked } : y); try { await api.updateTask(id, { checklist: ck }); await reload(); } catch (err) { toast(errMsg(err)); render(); } return; }
   if (t.dataset.clp !== undefined && draft) { syncDraft(); const it = draft.checklist[+t.dataset.clp]; it.person_id = t.value ? +t.value : null; if (it.person_id) it.person_name = pName(it.person_id); else { delete it.share; delete it.person_name; } redrawKeep(); return; }
   if (t.dataset.clsh !== undefined && draft) { const it = draft.checklist[+t.dataset.clsh]; if (t.checked) it.share = true; else delete it.share; return; }
+  if (t.id === "e-person_id" && draft && String(t.value).startsWith("acc:")) { const v = t.value.slice(4); try { const pid = await addColleague(v); syncDraft(); draft.person_id = pid; redrawKeep(); toast(`${pName(pid)} added to your team`); } catch (err) { toast(friendly(err)); } return; }
   if (t.id === "e-person_id" && draft) { syncDraft(); redrawKeep(); return; }
-  if (t.id === "e-can_see" && draft) { syncDraft(); const need = t.checked ? sightPeople(draft).filter(p => !p.email) : []; if (need.length) { askSightEmails(need); return; } redrawKeep(); return; }
+  if (t.id === "e-can_see" && draft) { syncDraft(); let need = t.checked ? sightPeople(draft).filter(p => !p.email) : [];
+    for (const p of need.filter(accFor)) { const a = accFor(p); if (people.some(q => q.owner_id === me.id && q.id !== p.id && (q.email || "").toLowerCase() === a.email.toLowerCase())) continue; try { await api.updatePerson(p.id, { email: a.email.toLowerCase(), shared: true }); p.email = a.email.toLowerCase(); p.shared = true; toast(`${p.name} has an account (${a.email}), so no email needed`); } catch (err) {} }
+    need = need.filter(p => !p.email); if (need.length) { askSightEmails(need); return; } redrawKeep(); return; }
   if (t.matches && t.matches("[data-itick]")) { const [a, b] = t.dataset.itick.split(":"); const tk = tById(+a); if (!tk) return; const list = cl(tk).map(y => ({ ...y })); if (!list[+b]) return; list[+b].done = t.checked;
     try { await api.updateTask(tk.id, { checklist: list }); await reload(); toast(t.checked ? "Item ticked" : "Item reopened"); } catch (err) { t.checked = !t.checked; toast(friendly(err)); } return; }
+  if (t.matches && t.matches("[data-coadd]") && draft && String(t.value).startsWith("acc:")) { try { const pid = await addColleague(t.value.slice(4)); syncDraft(); draft.co_people = [...new Set([...(draft.co_people || []), pid])]; redrawKeep(); toast(`${pName(pid)} added to your team`); } catch (err) { toast(friendly(err)); } return; }
   if (t.matches && t.matches("[data-coadd]") && draft) { const v = +t.value; if (v) { syncDraft(); draft.co_people = [...new Set([...(draft.co_people || []), v])]; redrawKeep(); } return; }
   if (t.id === "e-can_see") { $$("[data-right]").forEach(x => x.disabled = !t.checked); const r = $(".rights"); if (r) r.style.opacity = t.checked ? "" : ".5"; return; }
   if (t.dataset.cli !== undefined && draft) { syncDraft(); draft.checklist[+t.dataset.cli].done = t.checked; t.closest(".cli").classList.toggle("done", t.checked); const c = draft.checklist, d = c.filter(x => x.done).length; const pr = $(".prog i"); if (pr) pr.style.width = d / c.length * 100 + "%"; const s = t.closest(".sec").querySelector("h3 .sub"); if (s) s.textContent = `${d} of ${c.length} done`; return; }
