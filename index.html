@@ -209,19 +209,6 @@ table.t tr.click{cursor:pointer}table.t tr.click:hover td{background:var(--hover
 .hot{color:var(--red);font-weight:700}
 
 /* ---------- calendar ---------- */
-.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--surface);box-shadow:var(--shadow)}
-.cal .dh{padding:8px;font-size:11.5px;font-weight:600;color:var(--faint);background:var(--soft);border-bottom:1px solid var(--line)}
-.cal .day{min-height:112px;padding:6px;border-right:1px solid var(--soft);border-bottom:1px solid var(--soft);display:flex;flex-direction:column;gap:3px}
-.cal .day:nth-child(7n){border-right:0}
-.cal .day.out{background:var(--bg);opacity:.6}
-.cal .day .dn{font-size:12px;font-weight:600;color:var(--mute);margin-bottom:2px}
-.cal .day.today .dn{background:var(--brand);color:#06281d;border-radius:99px;width:24px;height:24px;display:grid;place-items:center}
-.cal .ev{display:block;width:100%;text-align:left;border:0;border-radius:5px;padding:2px 6px;font-size:11.5px;font-weight:500;background:var(--soft);color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cal .ev.over{background:var(--red-soft);color:var(--red-ink)}
-.cal .ev.soon{background:var(--amber-soft);color:var(--amber-ink)}
-.cal .ev.done{text-decoration:line-through;opacity:.6}
-.agenda .ad{font-weight:600;font-size:13px;margin:14px 0 6px;color:var(--mute)}
-.agenda .ad.today{color:var(--brand-ink)}
 
 /* ---------- reports ---------- */
 .bars{display:flex;align-items:flex-end;gap:14px;height:200px;padding:10px 4px 0;border-bottom:1px solid var(--line)}
@@ -338,14 +325,13 @@ table.t tr.click{cursor:pointer}table.t tr.click:hover td{background:var(--hover
   .trow .stc select{width:auto}
   .fgrid{grid-template-columns:minmax(0,1fr)}
   .selbar{top:56px}
-  .cal{display:none}
   .pf .btn{flex:1}
   .search.m{display:block;width:100%;margin-bottom:10px}
   .pop{position:fixed;left:8px;right:8px;top:58px;width:auto}
   #pop>.pop{left:8px;right:8px;top:58px;width:auto;max-height:calc(100vh - 150px - var(--bb))}
   .toast{bottom:150px}
 }
-@media(min-width:861px){.agenda{display:none}.search.m{display:none}.mhint{display:none}}
+@media(min-width:861px){.search.m{display:none}.mhint{display:none}}
 /* Room for a host badge (e.g. "Powered by Netlify") in the bottom-right corner. Turned on by app.js only when one is detected. */
 :root{--bb:0px}
 :root.has-badge{--bb:58px}
@@ -363,7 +349,6 @@ table.t tr.click{cursor:pointer}table.t tr.click:hover td{background:var(--hover
   :root.has-badge body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(var(--bb) + env(safe-area-inset-bottom));background:var(--surface);z-index:5}
 }
 .dt{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px;max-width:440px}
-.ev b{font-weight:700}
 /* Sidebar: resizable and collapsible (computer only) */
 .shead{display:flex;align-items:center;gap:6px;margin:0 0 18px}
 .side .shead .logo{margin:4px 0 0 10px;flex:0 1 auto;min-width:0;max-width:calc(100% - 46px);object-fit:contain;object-position:left}
@@ -473,7 +458,7 @@ a.tag{text-decoration:none;display:inline-flex;align-items:center;gap:4px}a.tag:
   --shadow:0 12px 30px -16px rgba(0,0,0,.6);--shadow2:0 24px 60px -20px rgba(0,0,0,.75)}
 
 /* glass surfaces */
-.card,.tlist,.kpis,.pcard,.cal{border-radius:var(--r)}
+.card,.tlist,.kpis,.pcard{border-radius:var(--r)}
 .card{padding:20px 20px 18px}
 .card h2{font-size:15.5px;letter-spacing:-.005em}
 .panel{border-radius:22px 0 0 22px;border-right:0}
@@ -588,9 +573,6 @@ input[type=checkbox],input[type=radio]{border-radius:4px}
 @media(max-width:1100px){.kpi:nth-child(3n+1){border-left:0}.kpi:nth-child(n+4){border-top:1px solid var(--line)}}
 @media(max-width:860px){.kpi:nth-child(3n+1){border-left:1px solid var(--line)}.kpi:nth-child(2n+1){border-left:0}.kpi:nth-child(n+3){border-top:1px solid var(--line)}}
 .pstats div{background:var(--soft);border-radius:14px}
-.cal .dh{background:rgba(255,255,255,.35)}
-.cal .day.out{background:transparent;opacity:.5}
-.cal .ev{border-radius:99px;padding:2px 8px}
 .sec.acc,.note{border-radius:16px}
 .note{background:var(--surface)}
 
@@ -600,8 +582,8 @@ input[type=checkbox],input[type=radio]{border-radius:4px}
 .lcard .btn.pri{min-height:46px}
 
 /* glass highlight: light catches the top edge of each pane */
-.card,.tlist,.kpis,.pcard,.filters,.cal,.hero,.lcard,.bcol{box-shadow:inset 0 1px 0 rgba(255,255,255,.85),var(--shadow)}
-:root[data-mode=dark] .card,:root[data-mode=dark] .tlist,:root[data-mode=dark] .kpis,:root[data-mode=dark] .pcard,:root[data-mode=dark] .filters,:root[data-mode=dark] .cal,:root[data-mode=dark] .hero,:root[data-mode=dark] .lcard,:root[data-mode=dark] .bcol{box-shadow:inset 0 1px 0 rgba(255,255,255,.07),var(--shadow)}
+.card,.tlist,.kpis,.pcard,.filters,.hero,.lcard,.bcol{box-shadow:inset 0 1px 0 rgba(255,255,255,.85),var(--shadow)}
+:root[data-mode=dark] .card,:root[data-mode=dark] .tlist,:root[data-mode=dark] .kpis,:root[data-mode=dark] .pcard,:root[data-mode=dark] .filters,:root[data-mode=dark] .hero,:root[data-mode=dark] .lcard,:root[data-mode=dark] .bcol{box-shadow:inset 0 1px 0 rgba(255,255,255,.07),var(--shadow)}
 :root{--shadow:0 16px 40px -22px rgba(30,45,40,.32),0 1px 2px rgba(30,45,40,.06);--shadow2:0 28px 70px -24px rgba(30,45,40,.42);--pri:#1a1a1a}
 :root[data-mode=dark] .chg{background:rgba(255,255,255,.06)}
 
@@ -860,6 +842,33 @@ body.np-forward [data-act=forward],body.np-forward [data-act=bulkfwd],
 body.np-email [data-act=mailone],body.np-email [data-act=mailsel],
 body.np-attachments #fx-files,body.np-attachments label:has(> #fx-files){display:none!important}
 
+/* v51: compact calendar. Small month with triangle arrows; the chosen date lists what is due. */
+.calwrap{display:grid;grid-template-columns:minmax(300px,360px) minmax(0,1fr);gap:18px;align-items:start}
+.mcal{padding:16px 16px 12px;position:sticky;top:84px}
+.mhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.mhead h2{margin:0;font-size:15.5px;text-align:center;flex:1}
+.tri{width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:var(--ink2);cursor:pointer;padding:0}
+.tri svg{width:11px;height:11px;fill:currentColor}
+.tri:hover{background:var(--g-hover,rgba(31,42,51,.06));color:var(--ink)}
+.tri:focus-visible,.md:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.mgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center}
+.mw{font-size:11px;font-weight:600;color:var(--faint);padding:4px 0 6px}
+.md{position:relative;aspect-ratio:1;max-height:44px;display:grid;place-items:center;border:0;border-radius:12px;background:transparent;color:var(--ink);font:inherit;font-size:13.5px;font-weight:500;cursor:pointer;padding:0}
+.md:hover{background:var(--g-hover,rgba(31,42,51,.06))}
+.md.out{color:var(--faint);opacity:.55}
+.md.today{box-shadow:inset 0 0 0 1.5px var(--brand);color:var(--brand-ink);font-weight:700}
+.md.on{background:var(--pri,#1a1a1a);color:var(--pri-ink,#fff);box-shadow:none;font-weight:700}
+.md .dot{position:absolute;bottom:5px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--brand)}
+.md .dot.od{background:var(--red)}.md .dot.soon{background:#e8a33a}.md .dot.done{background:var(--faint)}
+.md.on .dot{box-shadow:0 0 0 1.5px var(--pri,#1a1a1a)}
+.mfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--g-rule,var(--line))}
+.cday{display:grid;gap:12px;min-width:0}
+.cdh{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:2px 4px}
+.cdh h2{margin:0;font-size:18px}
+.cday .empty{padding:28px 20px;text-align:center;color:var(--mute)}
+.cday .empty .linkb{display:block;margin:8px auto 0}
+@media(max-width:860px){.calwrap{grid-template-columns:minmax(0,1fr)}.mcal{position:static}.md{max-height:none}.cdh h2{font-size:16px}}
+
 /* v50: glass. One set of rules for light and dark. A coloured backdrop gives the frost something to show;
    panes are clear tinted glass with a bright top edge; floating panes are frosted heavier so text stays sharp. */
 :root{
@@ -892,7 +901,7 @@ html body{background:
 html body::before,html body::after{opacity:.38!important;filter:saturate(.8)!important}
 :root[data-mode=dark] body::before,:root[data-mode=dark] body::after{opacity:.2!important;filter:saturate(1.2)!important}
 /* panes */
-html body .card,html body .kpis,html body .pcard,html body .bcol,html body .filters,html body .tlist,html body .cal,html body .hero,html body .lcard{
+html body .card,html body .kpis,html body .pcard,html body .bcol,html body .filters,html body .tlist,html body .hero,html body .lcard{
   background:var(--g-pane)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;
   border:1px solid var(--g-edge)!important;box-shadow:var(--g-lift)!important}
 html body .side{background:var(--g-bar)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;border:0!important;border-right:1px solid var(--g-edge)!important;box-shadow:inset -1px 0 0 rgba(255,255,255,.08)!important}
@@ -913,8 +922,7 @@ html body .trow select[data-st]{border-color:transparent!important}
 html body .trow select[data-st="Not Started"]{background-color:var(--g-field)!important}
 html body .tlist .trow,html body .tlist .thead{background:transparent!important}
 html body .tlist .trow{border-bottom-color:var(--g-rule)!important}
-html body .ghead,html body .cal .dh{background:var(--g-hover)!important}
-html body .cal .day{border-color:var(--g-rule)!important}
+html body .ghead{background:var(--g-hover)!important}
 html body .trow:hover,html body .kpi:hover{background:var(--g-hover)!important}
 html body .side .nav a.on{background:var(--g-tile)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 8px 22px -14px rgba(14,62,50,.45)!important}
 :root[data-mode=dark] .side .nav a.on{background:rgba(255,255,255,.08)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)!important}
@@ -933,7 +941,7 @@ html body .pop{background:rgba(248,251,250,.86)!important}
 html body .shade,html body .modal{background:rgba(24,40,35,.16)!important;-webkit-backdrop-filter:blur(3px)!important;backdrop-filter:blur(3px)!important}
 :root[data-mode=dark] .shade,:root[data-mode=dark] .modal{background:rgba(0,0,0,.38)!important}
 @media(prefers-reduced-transparency:reduce){
-  html body .card,html body .kpis,html body .pcard,html body .bcol,html body .filters,html body .tlist,html body .cal,html body .hero,html body .lcard,html body .panel,html body .mbox,html body .pop,html body .mopts{background:var(--solid)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
+  html body .card,html body .kpis,html body .pcard,html body .bcol,html body .filters,html body .tlist,html body .hero,html body .lcard,html body .panel,html body .mbox,html body .pop,html body .mopts{background:var(--solid)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
 </style>
 </head>
 <body>

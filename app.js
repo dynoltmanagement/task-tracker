@@ -720,23 +720,38 @@ async function boardDrop(id, col) {
 }
 
 /* =========================================================== Calendar */
+/* Calendar: a compact month with small arrows; dates with work get a dot; the chosen date lists its tasks and checklist items. */
+let calDay = null;
 function viewCalendar() {
   const base = calMonth || TODAY().slice(0, 7);
   const [y, m] = base.split("-").map(Number), first = new Date(y, m - 1, 1), start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
   const T = tasks.filter(inScope).filter(t => t.due_date && t.status !== "Dropped");
   const byDay = {}; T.forEach(t => (byDay[t.due_date] = byDay[t.due_date] || []).push(t));
-  let h = scopeBar() + `<div class="toolbar"><button class="btn" data-cal="-1">Previous</button><button class="btn" data-cal="0">This month</button><button class="btn" data-cal="1">Next</button><h2 style="font-size:17px;margin-left:8px">${first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</h2><span class="grow"></span><span class="sub">${T.filter(t => t.due_date.startsWith(base)).length} tasks due this month</span></div>`;
-  h += `<div class="cal">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(d => `<div class="dh">${d}</div>`).join("")}`;
+  const items = itemsFor((t, x) => inScope(t) && !!x.due), itemDay = {}; items.forEach(o => (itemDay[o.x.due] = itemDay[o.x.due] || []).push(o));
+  const inMonth = k => k.startsWith(base);
+  const day = calDay && inMonth(calDay) ? calDay : inMonth(TODAY()) ? TODAY() : base + "-01";
+  const tone = k => { const L = byDay[k] || [], I = itemDay[k] || [];
+    if (L.some(t => flag(t) === "Overdue") || I.some(o => o.x.due < TODAY())) return "od";
+    if (L.some(needsAction) || I.length) return k <= addDays(TODAY(), 3) ? "soon" : "ok";
+    return L.length ? "done" : ""; };
+  const tri = d => `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="${d < 0 ? "M7 1.5 2.5 5 7 8.5z" : "M3 1.5 7.5 5 3 8.5z"}"/></svg>`;
+  let g = `<div class="card mcal"><div class="mhead"><button class="tri" data-cal="-1" aria-label="Previous month">${tri(-1)}</button><h2>${first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</h2><button class="tri" data-cal="1" aria-label="Next month">${tri(1)}</button></div>
+    <div class="mgrid">${["M", "T", "W", "T", "F", "S", "S"].map(d => `<span class="mw">${d}</span>`).join("")}`;
   for (let i = 0; i < 42; i++) {
     const d = new Date(start); d.setDate(start.getDate() + i); const k = iso(d);
     if (i === 35 && d.getMonth() !== m - 1) break;
-    const L = (byDay[k] || []).sort((a, b) => urgency(a) - urgency(b));
-    h += `<div class="day${d.getMonth() !== m - 1 ? " out" : ""}${k === TODAY() ? " today" : ""}"><span class="dn">${d.getDate()}</span>${L.slice(0, 4).map(t => `<button class="ev ${!needsAction(t) ? "done" : flag(t) === "Overdue" ? "over" : left(t) <= 3 ? "soon" : ""}" data-open="${t.id}" title="${esc(t.title)}">${t.due_time ? `<b>${esc(hm(t.due_time).replace(":00", ""))}</b> ` : ""}${esc(t.title)}</button>`).join("")}${L.length > 4 ? `<span class="tiny">+${L.length - 4} more</span>` : ""}</div>`;
+    const out = d.getMonth() !== m - 1, n = (byDay[k] || []).length + (itemDay[k] || []).length, tn = tone(k);
+    g += `<button class="md${out ? " out" : ""}${k === TODAY() ? " today" : ""}${k === day ? " on" : ""}" data-cday="${k}" aria-label="${esc(d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }))}${n ? `, ${n} due` : ""}"${k === day ? ' aria-pressed="true"' : ""}>${d.getDate()}${n ? `<i class="dot ${tn}"></i>` : ""}</button>`;
   }
-  h += `</div><div class="agenda">`;
-  const ds = Object.keys(byDay).filter(k => k.startsWith(base)).sort();
-  h += ds.map(k => `<div class="ad${k === TODAY() ? " today" : ""}">${new Date(k + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}</div><div class="tlist">${byDay[k].map(taskRow).join("")}</div>`).join("") || `<div class="empty">No tasks due this month.</div>`;
-  return h + `</div>`;
+  const mN = T.filter(t => inMonth(t.due_date)).length + items.filter(o => inMonth(o.x.due)).length;
+  g += `</div><div class="mfoot"><span class="sub">${mN ? `${mN} due this month` : "Nothing due this month"}</span>${base !== TODAY().slice(0, 7) || day !== TODAY() ? `<button class="linkb" data-cal="0">Today</button>` : ""}</div></div>`;
+  const L = (byDay[day] || []).sort((a, b) => urgency(a) - urgency(b)), I = itemDay[day] || [];
+  const dLabel = new Date(day + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  let r = `<div class="cday"><div class="cdh"><h2>${day === TODAY() ? "Today, " : ""}${esc(dLabel)}</h2><span class="sub">${L.length || I.length ? [L.length ? pl(L.length, "task") : "", I.length ? pl(I.length, "checklist item") : ""].filter(Boolean).join(" · ") : ""}</span></div>`;
+  r += L.length ? `<div class="tlist">${L.map(taskRow).join("")}</div>` : "";
+  r += itemSection("Checklist items due", I);
+  if (!L.length && !I.length) r += `<div class="card empty">Nothing due on this day.${allow("create_tasks") ? ` <button class="linkb" data-act="newon" data-day="${day}">Add a task for this day</button>` : ""}</div>`;
+  return scopeBar() + `<div class="calwrap">${g}${r}</div></div>`;
 }
 
 /* =========================================================== Reports */
@@ -2212,7 +2227,8 @@ document.addEventListener("click", async e => {
   const dc = cl0("[data-delcat]"); if (dc && !allow("categories")) return toast(OFF_MSG); if (dc) { try { await api.deleteCategory(+dc.dataset.delcat); await reload(); } catch (err) { toast(errMsg(err)); } return; }
   const ut = cl0("[data-usetpl]"); if (ut) { const t = templates.find(x => String(x.id) === ut.dataset.usetpl); openTask(null, { title: t.title, category: t.category, priority: t.priority, recurrence: t.recurrence, checklist: t.checklist || [] }); return; }
   const dt = cl0("[data-deltpl]"); if (dt) { try { await api.deleteTemplate(+dt.dataset.deltpl); await reload(); toast("Template deleted"); } catch (err) { toast(errMsg(err)); } return; }
-  const cm = cl0("[data-cal]"); if (cm) { const k = +cm.dataset.cal, b = calMonth || TODAY().slice(0, 7); if (!k) calMonth = null; else { const d = new Date(b + "-15T12:00:00"); d.setMonth(d.getMonth() + k); calMonth = iso(d).slice(0, 7); } render(); return; }
+  const cm = cl0("[data-cal]"); if (cm) { const k = +cm.dataset.cal, b = calMonth || TODAY().slice(0, 7); calDay = null; if (!k) calMonth = null; else { const d = new Date(b + "-15T12:00:00"); d.setMonth(d.getMonth() + k); calMonth = iso(d).slice(0, 7); } render(); return; }
+  const cdy = cl0("[data-cday]"); if (cdy) { const k = cdy.dataset.cday; calDay = k; calMonth = k.slice(0, 7) === TODAY().slice(0, 7) ? null : k.slice(0, 7); render(); return; }
   const rp = cl0("[data-rep]"); if (rp) { repDays = +rp.dataset.rep; render(); return; }
   const srt = cl0(".thead [data-sort]"); if (srt) { const k = srt.dataset.sort; sort = sort.k === k ? { k, d: -sort.d } : { k, d: 1 }; render(); return; }
   const st = cl0(".pills [data-st]"); if (st && draft) { syncDraft(); const s = st.dataset.st; if (s === "Dropped" && editing.status !== "Dropped") { draft.status = s; drawPanel({ status: "Dropped" }); if (editing.id) { loadHistory(editing); if (mine(editing)) loadFiles(editing); } $("#e-new").focus(); return; } draft.status = s; $$(".pills [data-st]").forEach(b => b.classList.toggle("on", b.dataset.st === s)); return; }
@@ -2227,7 +2243,7 @@ document.addEventListener("click", async e => {
     if (act === "bulkdel" && !allow("bulk")) { toast(OFF_MSG); return; }
     if (ACT_PERM[act] && !allow(ACT_PERM[act])) { toast(preview ? `${preview.name} cannot use this: switched off for them` : OFF_MSG); return; }
     const acts = {
-      bell: () => toggleBell(a), sidemini: () => setMini(!$(".shell").classList.contains("mini")), new: () => openTask(null), kpi: () => { F = { ...blankF(), ...viewToday.k[+a.dataset.i][3] }; location.hash = "tasks"; render(); },
+      bell: () => toggleBell(a), sidemini: () => setMini(!$(".shell").classList.contains("mini")), new: () => openTask(null), newon: () => openTask(null, { due_date: a.dataset.day }), kpi: () => { F = { ...blankF(), ...viewToday.k[+a.dataset.i][3] }; location.hash = "tasks"; render(); },
       ftog: () => { showF = !showF; render(); }, clear: () => { F = { ...blankF(), view: F.view }; sort = { k: "urgency", d: 1 }; showF = false; render(); },
       save: () => save(), validate: () => save({ validated: true }), done: () => { syncDraft(); draft.status = "Completed"; save(); },
       tickall: () => { syncDraft(); draft.checklist = draft.checklist.map(x => ({ ...x, done: true })); redrawKeep(); },
