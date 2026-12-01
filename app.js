@@ -182,7 +182,11 @@ if (api) {
   const closeIt = (t, p) => p && p.status === "Completed" && p.validated === undefined && t && mine(t) && !(t.status === "Completed" && t.validated);
   api.updateTask = function (id, p) { const t = tById(id); return u1.call(api, id, closeIt(t, p) ? { ...p, validated: true } : p); };
   const ins = api.insertTask;
-  if (ins) api.insertTask = function (row) { return ins.call(api, row && row.status === "Completed" && row.validated === undefined && (!row.owner_id || row.owner_id === me.id) ? { ...row, validated: true } : row); };
+  if (ins) api.insertTask = function (row) {
+    let r = row && row.status === "Completed" && row.validated === undefined && (!row.owner_id || row.owner_id === me.id) ? { ...row, validated: true } : row;
+    if (r && r.assignee_can_see === undefined && r.person_id) r = { ...r, assignee_can_see: false }; // the person sees a new task only when you tick it
+    return ins.call(api, r);
+  };
   if (um) api.updateMany = async function (ids, p) {
     if (!(p && p.status === "Completed" && p.validated === undefined)) return um.call(api, ids, p);
     const own = ids.filter(id => closeIt(tById(id), p)), rest = ids.filter(id => !own.includes(id));
@@ -885,7 +889,7 @@ function closePanel(fromHistory) {
 }
 async function openTask(id, preset) {
   histAll = false;
-  const t0 = id ? tById(+id) : { id: null, no: "", title: "", category: "", priority: null, status: "Not Started", due_date: "", waiting_on: "", latest_update: "", person_id: null, owner_id: me.id, assignee_can_see: true, assignee_can: DEF_CAN.slice(), parent_id: null, validated: false, checklist: [], recurrence: null, blocked_by: null };
+  const t0 = id ? tById(+id) : { id: null, no: "", title: "", category: "", priority: null, status: "Not Started", due_date: "", waiting_on: "", latest_update: "", person_id: null, owner_id: me.id, assignee_can_see: false, assignee_can: DEF_CAN.slice(), parent_id: null, validated: false, checklist: [], recurrence: null, blocked_by: null };
   if (!t0) return;
   editing = t0; draft = { ...t0, checklist: cl(t0).map(x => ({ ...x })), co_people: coP(t0), ...(preset || {}) };
   if (preset && preset.checklist) draft.checklist = preset.checklist.map(x => ({ text: x.text, done: false }));
@@ -925,8 +929,10 @@ function drawPanel(preset) {
   /* who can see it and what they can do */
   if (own) {
     const p = people.find(x => x.id === t.person_id);
-    if (p) h += `<div class="sec acc"><h3>${ic("lock")} ${esc(p.name)}'s access</h3>${p.shared ? "" : `<p class="sub" style="margin:-4px 0 8px">${esc(p.name)} cannot sign in yet, so these apply only if you turn on sign-in for them on the Team page.</p>`}
-      <label class="chk"><input type="checkbox" id="e-can_see"${t.assignee_can_see === false ? "" : " checked"}> ${esc(p.name)} can see this task</label>
+    const who = [p, ...coP(draft || t).map(id => people.find(x => x.id === id))].filter(Boolean), wn = who.map(x => x.name).join(", ");
+    if (p) h += `<div class="sec acc"><h3>${ic("lock")} ${esc(p.name)}'s access</h3>
+      <label class="chk"><input type="checkbox" id="e-can_see"${t.assignee_can_see === false ? "" : " checked"}> ${esc(wn)} can see this task</label>
+      ${who.some(x => !x.shared) ? `<p class="sub" style="margin:2px 0 8px">${t.assignee_can_see === false ? `Ticking this lets ${esc(who.filter(x => !x.shared).map(x => x.name).join(", "))} sign in with their email and see it.` : `${esc(who.filter(x => !x.shared).map(x => x.name).join(", "))} can sign in from the moment you save.`}</p>` : ""}
       <div class="rights"${t.assignee_can_see === false ? ' style="opacity:.5"' : ""}><div class="rh"><span class="sub">${esc(p.name)} may:</span><span class="grow"></span><button type="button" class="linkb" data-rset="none">None</button><button type="button" class="linkb" data-rset="def">Default</button><button type="button" class="linkb" data-rset="all">All</button></div>
       <div class="rgrid">${RIGHTS.map(([k, l]) => `<label class="chk"><input type="checkbox" data-right="${k}"${canArr0(t).includes(k) ? " checked" : ""}${t.assignee_can_see === false ? " disabled" : ""}> ${esc(l)}</label>`).join("")}</div>
       <p class="tiny" style="margin:6px 0 0">Nothing ticked means view only. Only you can change the assignee, validate, drop or delete.</p></div></div>`;
@@ -1064,6 +1070,36 @@ async function itemToSub(tid, i) {
     closeModal(); if (panelOpen()) closePanel(); await reload(); toast(`"${x.text}" is now a subtask of ${t2.title}`); openTask(nt.id);
   } catch (e) { toast(friendly(e)); }
 }
+/* Ticking "can see this task" is enough: people on it get sign-in, and anyone without an email is asked for it. */
+const sightPeople = d => [d.person_id, ...((d.co_people || []).filter(id => id !== d.person_id))].map(id => people.find(p => p.id === id)).filter(Boolean);
+function askSightEmails(list) {
+  const dom = (site && site.allowed_domain) || (rules && rules.domain) || "dynolt.com";
+  openModal("Email to sign in with", `<p style="margin-top:0">${list.length === 1 ? `${esc(list[0].name)} needs` : "These people need"} a company email to sign in and see this task. This is asked only once.</p>
+    <div class="fgrid">${list.map(p => `<label class="f w">${esc(p.name)}<input type="email" data-sight="${p.id}" placeholder="name@${esc(dom)}"></label>`).join("")}</div>
+    <p class="sub" style="margin:10px 0 0">You can change it later from Edit on the Team page.</p>`,
+    `<button class="btn pri" data-act="sightok">Save and let them see it</button><button class="btn" data-act="sightno">Cancel</button>`);
+}
+async function sightOk() {
+  const dom = (site && site.allowed_domain) || (rules && rules.domain) || "dynolt.com", ins = $$("[data-sight]");
+  for (const i of ins) { const v = i.value.trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { i.focus(); return toast("Enter a valid email for each person"); } if (!v.endsWith("@" + dom)) { i.focus(); return toast(`Use an @${dom} email: only those can sign in`); }
+    if (people.some(p => p.owner_id === me.id && p.id !== +i.dataset.sight && (p.email || "").toLowerCase() === v)) { i.focus(); return toast("Another team member already has that email"); } }
+  try { for (const i of ins) { const id = +i.dataset.sight, v = i.value.trim().toLowerCase(); await api.updatePerson(id, { email: v, shared: true }); const p = people.find(x => x.id === id); if (p) { p.email = v; p.shared = true; } }
+    closeModal(); if (draft) { draft.assignee_can_see = true; redrawKeep(); } toast("Saved. They can sign in with that email and see this task once you save it"); } catch (e) { toast(friendly(e)); }
+}
+function sightNo() { closeModal(); if (draft) { draft.assignee_can_see = false; redrawKeep(); } }
+/* For split, forward and other bulk paths: turn on sign-in for those with an email; name those without one. */
+async function grantSight(pids) {
+  const ps = [...new Set(pids)].map(id => people.find(p => p.id === id)).filter(Boolean), on = ps.filter(p => p.email && !p.shared), none = ps.filter(p => !p.email);
+  for (const p of on) { try { await api.updatePerson(p.id, { shared: true }); p.shared = true; } catch (e) {} }
+  return (on.length ? ` ${on.map(p => p.name).join(", ")} can now sign in and see it.` : "") + (none.length ? ` ${none.map(p => p.name).join(", ")} ${none.length === 1 ? "has" : "have"} no email yet: add it from Edit on the Team page so they can sign in.` : "");
+}
+const seeTick = id => `<label class="chk" style="margin-top:12px"><input type="checkbox" id="${id}"> Let them see ${id === "sp-see" ? "these tasks" : "it"} when they sign in</label>`;
+async function ensureSight(d) {
+  if (d.assignee_can_see === false) return "";
+  const on = sightPeople(d).filter(p => p.email && !p.shared);
+  for (const p of on) { try { await api.updatePerson(p.id, { shared: true }); p.shared = true; } catch (e) {} }
+  return on.length ? ` ${on.map(p => p.name).join(", ")} can now sign in and see it.` : "";
+}
 function closeOrSave(fromHistory) { if (panelOpen() && isDirty()) { save(); return; } closePanel(fromHistory); }
 async function save(extra) {
   syncDraft();
@@ -1076,9 +1112,10 @@ async function save(extra) {
       const row = { title: d.title.trim(), category: d.category || null, priority: d.priority || null, status: d.status || "Not Started", due_date: d.due_date || null, due_time: d.due_date && d.due_time ? d.due_time : null, waiting_on: d.waiting_on || null, person_id: d.person_id || null, owner_id: me.id, recurrence: d.recurrence || null, blocked_by: d.blocked_by || null, checklist: d.checklist, assignee_can_see: d.assignee_can_see !== false, assignee_can: d.assignee_can || DEF_CAN };
       if (d.parent_id) row.parent_id = d.parent_id;
       const co = (d.co_people || []).filter(id => id !== d.person_id); if (co.length) row.co_people = co;
+      const sightMsg = await ensureSight(d);
       const n = await api.insertTask(row);
       if (note) await api.addNote(n.id, note);
-      closePanel(); await reload(); toast(`Task #${n.no} created`);
+      closePanel(); await reload(); toast(`Task #${n.no} created.${sightMsg}`);
       return;
     }
     if (!canAny(t) && !isMember(t)) { closePanel(); return; }
@@ -1114,11 +1151,12 @@ async function save(extra) {
     const changed = Object.keys(patch).length > 0;
     const imp = importantChanges(t, patch);
     if (imp.length) { const r = await askReason(imp, `#${t.no}`); if (!r) return; patch = withReason(patch, r); }
+    const sightMsg2 = own ? await ensureSight(d) : "";
     if (changed) await api.updateTask(t.id, patch);
     if (note) await api.addNote(t.id, note);
     const big = patch.status !== t.status || (!!patch.validated) !== (!!t.validated);
     closePanel(); await reload();
-    toast(patch.validated && !t.validated ? `#${t.no} validated and closed` : patch.status === "Dropped" && t.status !== "Dropped" ? `#${t.no} dropped. It is under the Closed tab` : patch.status === "Completed" && t.status !== "Completed" ? `#${t.no} ${own ? "completed and closed" : "marked completed. It stays open until the owner validates it"}${t.recurrence ? ". Next one created" : ""}` : changed || note ? "Saved" : "No changes", changed && big ? undoTo(t) : null);
+    toast(patch.validated && !t.validated ? `#${t.no} validated and closed` : patch.status === "Dropped" && t.status !== "Dropped" ? `#${t.no} dropped. It is under the Closed tab` : patch.status === "Completed" && t.status !== "Completed" ? `#${t.no} ${own ? "completed and closed" : "marked completed. It stays open until the owner validates it"}${t.recurrence ? ". Next one created" : ""}` : changed || note ? "Saved" + (sightMsg2 ? "." + sightMsg2 : "") : "No changes", changed && big ? undoTo(t) : null);
   } catch (e) { toast(errMsg(e)); }
   finally { if (btn) btn.disabled = false; }
 }
@@ -1256,6 +1294,7 @@ function drawSplit() {
     <div class="splits">${rows.map((r, i) => `<div class="splitrow"><input data-sp="title" data-i="${i}" value="${esc(r.title)}" placeholder="${fwdMode && rows.length === 1 ? "Task" : "Part " + (i + 1)}" aria-label="Title"><select data-sp="person_id" data-i="${i}" aria-label="Person">${opt(T.map(p => [p.id, p.name]), r.person_id, fwdMode ? "Choose person" : (mine(parent) ? "Unassigned" : "Me"))}</select><input type="date" data-sp="due" data-i="${i}" value="${esc(r.due)}" aria-label="Due date">${rows.length > 1 ? `<button type="button" class="btn icon ghost" data-sprm="${i}" aria-label="Remove row">${ic("x")}</button>` : ""}</div>`).join("")}</div>
     <button type="button" class="btn" style="margin-top:8px" data-act="spadd">${ic("plus")} ${fwdMode && rows.length === 1 ? "Split into parts" : "Add another part"}</button>
     ${fxHtml()}
+    ${seeTick("sp-see")}
     ${fwdMode && can(parent, "notes") ? `<label class="chk" style="margin-top:12px"><input type="checkbox" id="sp-note" checked> Add an update on the original task saying who it was forwarded to</label>` : ""}`,
     `<button class="btn pri" data-act="spgo">${fwdMode ? (rows.length === 1 ? "Forward" : `Forward as ${rows.length} parts`) : `Create ${pl(rows.length, "subtask")}`}</button>`);
 }
@@ -1265,18 +1304,20 @@ async function splitGo() {
   if (!R.length) return toast("Give each part a title");
   if (fwdMode && R.some(r => !r.person_id)) return toast("Choose a person for each part");
   const btn = $('[data-act="spgo"]'); btn.disabled = true;
+  const see = !!($("#sp-see") && $("#sp-see").checked);
   try {
     const made = [], newIds = []; fxSync();
     for (const r of R) {
       const whole = fwdMode && R.length === 1;
-      const n = await api.insertTask({ title: r.title, person_id: r.person_id ? +r.person_id : (mine(parent) ? null : (selfPids()[0] || null)), owner_id: me.id, parent_id: parent.id, status: "Not Started", due_date: r.due || null, due_time: r.due && r.due === parent.due_date ? parent.due_time || null : null, category: parent.category || null, priority: parent.priority || null, checklist: whole ? cl(parent).map(x => ({ text: x.text, done: false })) : [], assignee_can_see: true, assignee_can: DEF_CAN });
+      const n = await api.insertTask({ title: r.title, person_id: r.person_id ? +r.person_id : (mine(parent) ? null : (selfPids()[0] || null)), owner_id: me.id, parent_id: parent.id, status: "Not Started", due_date: r.due || null, due_time: r.due && r.due === parent.due_date ? parent.due_time || null : null, category: parent.category || null, priority: parent.priority || null, checklist: whole ? cl(parent).map(x => ({ text: x.text, done: false })) : [], assignee_can_see: see, assignee_can: DEF_CAN });
       made.push(`${r.person_id ? pName(+r.person_id) : "you"}${R.length > 1 ? " (" + r.title + ")" : ""}`); if (n && n.id) newIds.push(n.id);
     }
     const fxN = (FX.note.trim() || FX.files.length) ? await fxApply(newIds) : 0;
     if (fxN) toast("Forwarded, but some notes or files could not be added. Add them from the task.");
     if (fwdMode && $("#sp-note") && $("#sp-note").checked) { try { await api.addNote(parent.id, `Forwarded by ${me.full_name || me.email} to ${made.join(", ")}`); } catch (e) {} }
+    const sm = see ? await grantSight(R.filter(r => r.person_id).map(r => +r.person_id)) : "";
     closeModal(); closePanel(); SPL = null; fxReset(); await reload();
-    toast(fwdMode ? `Forwarded to ${made.join(", ")}. The new ${R.length === 1 ? "task is" : "tasks are"} in your tracker` : `${pl(R.length, "subtask")} created`);
+    toast((fwdMode ? `Forwarded to ${made.join(", ")}. The new ${R.length === 1 ? "task is" : "tasks are"} in your tracker` : `${pl(R.length, "subtask")} created`) + sm);
   } catch (e) { toast(errMsg(e)); } finally { if (btn) btn.disabled = false; }
 }
 
@@ -1305,10 +1346,11 @@ function bulkForward() {
     <label class="f">New due date <span class="sub" style="font-weight:400">(optional)</span><input type="date" id="bf-due"></label></div>
     <div class="note" style="margin-top:12px">${shared.length ? `<div><b>${pl(shared.length, "task")} shared with you</b> will be copied into your tracker for this person, linked to the original. The owner sees progress, not your tracker.</div>` : ""}${own.length ? `<div${shared.length ? ' style="margin-top:6px"' : ""}><b>${pl(own.length, "task")} in your tracker</b> will be reassigned to this person${own.some(t => t.person_id) ? "; you will be asked for a reason" : ""}.</div>` : ""}</div>
     ${shared.some(t => can(t, "notes")) ? `<label class="chk" style="margin-top:10px"><input type="checkbox" id="bf-note" checked> Add an update on each original saying who it was forwarded to</label>` : ""}
+    ${seeTick("bf-see")}
     <p class="sub" style="margin:10px 0 0">Leave the due date empty to keep each task's own due date.</p>${fxHtml()}`, `<button class="btn pri" data-act="bfgo">Forward ${pl(S.length, "task")}</button>`);
 }
 async function bulkForwardGo() {
-  const pid = +$("#bf-person").value, due = $("#bf-due").value, note = $("#bf-note") && $("#bf-note").checked;
+  const pid = +$("#bf-person").value, due = $("#bf-due").value, note = $("#bf-note") && $("#bf-note").checked, see = !!($("#bf-see") && $("#bf-see").checked);
   if (!pid) return toast("Choose who to forward to");
   const { shared, own } = BFW, who = pName(pid);
   const needR = own.filter(t => importantChanges(t, { person_id: pid, ...(due ? { due_date: due } : {}) }).length);
@@ -1318,20 +1360,21 @@ async function bulkForwardGo() {
   let a = 0, b = 0; const touched = []; fxSync();
   try {
     for (const t of shared) {
-      const nt = await api.insertTask({ title: t.title, person_id: pid, owner_id: me.id, parent_id: t.id, status: "Not Started", due_date: due || t.due_date || null, due_time: due ? null : t.due_time || null, category: t.category || null, priority: t.priority || null, checklist: cl(t).map(x => ({ text: x.text, done: false })), assignee_can_see: true, assignee_can: DEF_CAN });
+      const nt = await api.insertTask({ title: t.title, person_id: pid, owner_id: me.id, parent_id: t.id, status: "Not Started", due_date: due || t.due_date || null, due_time: due ? null : t.due_time || null, category: t.category || null, priority: t.priority || null, checklist: cl(t).map(x => ({ text: x.text, done: false })), assignee_can_see: see, assignee_can: DEF_CAN });
       if (nt && nt.id) touched.push(nt.id);
       if (note && can(t, "notes")) { try { await api.addNote(t.id, `Forwarded by ${me.full_name || me.email} to ${who}`); } catch (e) {} }
       a++;
     }
     for (const t of own) {
-      let p = { person_id: pid }; if (due) p.due_date = due;
+      let p = { person_id: pid, assignee_can_see: see }; if (due) p.due_date = due;
       if (importantChanges(t, p).length) p = withReason(p, reason);
       await api.updateTask(t.id, p); b++; touched.push(t.id);
     }
     if (FX.note.trim() || FX.files.length) { const f = await fxApply(touched); if (f) toast("Forwarded, but some notes or files could not be added. Add them from the task."); }
   } catch (e) { toast(errMsg(e)); }
+  const sm = see ? await grantSight([pid]) : "";
   closeModal(); BFW = null; fxReset(); selected.clear(); await reload();
-  toast([a ? `${pl(a, "shared task")} forwarded` : "", b ? `${pl(b, "task")} reassigned` : ""].filter(Boolean).join(", ") + ` to ${who}`);
+  toast([a ? `${pl(a, "shared task")} forwarded` : "", b ? `${pl(b, "task")} reassigned` : ""].filter(Boolean).join(", ") + ` to ${who}.` + sm);
 }
 
 /* =========================================================== modal helpers */
@@ -2099,6 +2142,7 @@ document.addEventListener("click", async e => {
       delyes: async () => { try { await api.deleteTask(editing.id); closePanel(); await reload(); toast("Deleted"); } catch (err) { toast(errMsg(err)); } },
       pmenu: () => $("#pmenu").classList.toggle("open"),
       pmwrite: pmWrite, pmback: () => openPersonMail(PM.pid, true),
+      sightok: sightOk, sightno: sightNo,
       itsave: () => { const [ti, ii] = a.dataset.it.split(":"); itemSave(+ti, +ii); },
       itopen: () => { const [ti] = a.dataset.it.split(":"); closeModal(); openTask(+ti); },
       itsub: () => { const [ti, ii] = a.dataset.it.split(":"); itemToSub(+ti, +ii); },
@@ -2204,6 +2248,7 @@ document.addEventListener("change", async e => {
   if (t.dataset.clp !== undefined && draft) { syncDraft(); const it = draft.checklist[+t.dataset.clp]; it.person_id = t.value ? +t.value : null; if (it.person_id) it.person_name = pName(it.person_id); else { delete it.share; delete it.person_name; } redrawKeep(); return; }
   if (t.dataset.clsh !== undefined && draft) { const it = draft.checklist[+t.dataset.clsh]; if (t.checked) it.share = true; else delete it.share; return; }
   if (t.id === "e-person_id" && draft) { syncDraft(); redrawKeep(); return; }
+  if (t.id === "e-can_see" && draft) { syncDraft(); const need = t.checked ? sightPeople(draft).filter(p => !p.email) : []; if (need.length) { askSightEmails(need); return; } redrawKeep(); return; }
   if (t.matches && t.matches("[data-itick]")) { const [a, b] = t.dataset.itick.split(":"); const tk = tById(+a); if (!tk) return; const list = cl(tk).map(y => ({ ...y })); if (!list[+b]) return; list[+b].done = t.checked;
     try { await api.updateTask(tk.id, { checklist: list }); await reload(); toast(t.checked ? "Item ticked" : "Item reopened"); } catch (err) { t.checked = !t.checked; toast(friendly(err)); } return; }
   if (t.matches && t.matches("[data-coadd]") && draft) { const v = +t.value; if (v) { syncDraft(); draft.co_people = [...new Set([...(draft.co_people || []), v])]; redrawKeep(); } return; }
