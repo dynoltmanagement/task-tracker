@@ -232,7 +232,7 @@ function allow(k) {
 const OFF_MSG = "Your admin has switched this off for your account";
 const ACT_PERM = { impundo: "import_export", impundogo: "import_export", bulkdel: "delete_tasks", backup: "import_export", restore: "import_export", export: "import_export", import: "import_export", exportsel: "import_export", exportrep: "import_export", xlgo: "import_export", impgo: "import_export", rstgo: "import_export",
   forward: "forward", bulkfwd: "forward", bfgo: "forward", mailone: "email", mailsel: "email", pmwrite: "email", mailgo: "email", mailcopy: "email", savepw: "change_password", delacct: "delete_account", delacctgo: "delete_account", emreq: "change_email", saveuser: "change_username",
-  new: "create_tasks", dup: "create_tasks", del: "delete_tasks", delyes: "delete_tasks", addsub: "subtasks", splitsub: "subtasks", bulkdone: "bulk", bulkurgent: "bulk",
+  new: "create_tasks", dup: "create_tasks", del: "delete_tasks", delyes: "delete_tasks", addsub: "subtasks", nsubadd: "subtasks", splitsub: "subtasks", bulkdone: "bulk", bulkurgent: "bulk",
   addcat: "categories", install: "install", savename: "change_name", avclear: "change_picture", bell: "notifications" };
 /* Every key the admin can switch off per person. Shown as body classes (np-<key>) so the matching controls disappear. */
 const PERM_KEYS = ["calendar", "reports", "team", "templates", "create_tasks", "delete_tasks", "subtasks", "bulk", "board", "recurring", "blocked_by", "attachments", "forward", "email",
@@ -982,6 +982,13 @@ function drawPanel(preset) {
         if (p.see_parts && p.shared) return `<span class="cleye on locked" title="${esc(p.name)} sees every item you give them (Team page setting)">${ic("eye")}</span>`;
         return `<button type="button" class="cleye${x.share ? " on" : ""}" data-cleye="${i}" title="${x.share ? `${esc(p.name)} can see this task and tick this item. Tap to hide it from them` : `Let ${esc(p.name)} see this task and tick this item`}" aria-label="${x.share ? "Hide from" : "Show to"} ${esc(p.name)}" aria-pressed="${!!x.share}">${ic("eye")}</button>`; })()}` : itemWho(x) ? (x.person_email && !myPids().includes(x.person_id) ? `<a class="tag" href="mailto:${esc(x.person_email)}?subject=${encodeURIComponent("#" + t0.no + " " + t0.title + ": " + x.text)}" title="Email ${esc(itemWho(x))} (${esc(x.person_email)})">${ic("mail")} ${esc(itemWho(x))}</a>` : `<span class="tag">${esc(itemWho(x))}${myPids().includes(x.person_id) ? " (you)" : ""}</span>`) : ""}${cn("checklist") ? `<button type="button" data-clx="${i}" aria-label="Remove item">${ic("x")}</button>` : ""}</div>`).join("")}</div>
     ${cn("checklist") ? `<div class="row" style="margin-top:6px;flex-wrap:nowrap"><input id="e-clnew" placeholder="Add a checklist item and press Enter"><button type="button" class="btn" data-act="cladd">Add</button></div>` : ""}</div>`;
+  /* new task: list subtasks now; they are created together with the task */
+  if (isNew && !t.parent_id && allow("subtasks")) {
+    const S = t._subs || [];
+    h += `<div class="sec"><h3>${ic("tasks")} Subtasks <span class="sub">${S.length ? `${pl(S.length, "subtask")}, created with the task` : "optional"}</span></h3>
+      ${S.length ? `<div class="nsubs">${S.map((x, i) => `<div class="nsub"><span class="no">${i + 1}</span><span class="grow"><b>${esc(x.title)}</b><span class="sub">${esc([x.person_id ? pName(x.person_id) : "", x.due_date ? "Due " + fmt(x.due_date) : "Same due date as the task"].filter(Boolean).join(" · "))}</span></span><button type="button" class="btn icon ghost sm" data-nsubdel="${i}" aria-label="Remove ${esc(x.title)}">${ic("x")}</button></div>`).join("")}</div>` : ""}
+      <div class="nsubadd"><input id="e-subnew" placeholder="Add a subtask and press Enter"><select id="e-subwho" aria-label="Who does this subtask">${opt(team().map(p => [p.id, p.name]), "", "Anyone")}</select><input type="date" id="e-subdue" aria-label="Subtask due date"><button type="button" class="btn" data-act="nsubadd">Add</button></div></div>`;
+  }
   /* subtasks */
   if (!isNew && (own || canBreak(t0))) {
     const K = own ? kids(t0) : myKids(t0), f = own ? fwd.get(t0.id) : null;
@@ -1169,14 +1176,21 @@ async function save(extra) {
   try {
     if (!t.id) {
       if (!d.title.trim()) { toast("Write what needs to be done first. A task cannot be saved without it"); $("#e-title").focus(); return; }
-      if (!d._force && !d.parent_id) { const m = findMatch(d.title, tasks.filter(mine)); if (m) { dupModal(m, { person_id: d.person_id, category: d.category, due_date: d.due_date, due_time: d.due_date ? d.due_time : "", waiting_on: d.waiting_on, priority: d.priority, recurrence: d.recurrence, status: d.status, checklist: d.checklist, notes: note ? [note] : [] }); return; } }
+      if (!d._force && !d.parent_id) { const m = findMatch(d.title, tasks.filter(mine)); if (m) { dupModal(m, { person_id: d.person_id, category: d.category, due_date: d.due_date, due_time: d.due_date ? d.due_time : "", waiting_on: d.waiting_on, priority: d.priority, recurrence: d.recurrence, status: d.status, checklist: d.checklist, _subs: d._subs, notes: note ? [note] : [] }); return; } }
       const row = { title: d.title.trim(), category: d.category || null, priority: d.priority || null, status: d.status || "Not Started", due_date: d.due_date || null, due_time: d.due_date && d.due_time ? d.due_time : null, waiting_on: d.waiting_on || null, person_id: d.person_id || null, owner_id: me.id, recurrence: d.recurrence || null, blocked_by: d.blocked_by || null, checklist: d.checklist, assignee_can_see: d.assignee_can_see !== false, assignee_can: d.assignee_can || DEF_CAN };
       if (d.parent_id) row.parent_id = d.parent_id;
       const co = (d.co_people || []).filter(id => id !== d.person_id); if (co.length) row.co_people = co;
       const sightMsg = await ensureSight(d);
       const n = await api.insertTask(row);
       if (note) await api.addNote(n.id, note);
-      closePanel(); await reload(); toast(`Task #${n.no} created.${sightMsg}`);
+      const pend = ($("#e-subnew")?.value || "").trim(); /* typed but not added yet */
+      const subs = [...(d._subs || []), ...(pend ? [{ title: pend, person_id: +$("#e-subwho").value || null, due_date: $("#e-subdue").value || null }] : [])].filter(x => x.title.trim()); let subFail = 0;
+      for (const x of subs) {
+        try { await api.insertTask({ title: x.title.trim(), parent_id: n.id, owner_id: me.id, person_id: x.person_id || null, status: "Not Started", category: row.category, due_date: x.due_date || row.due_date, due_time: x.due_date ? null : row.due_time, assignee_can_see: false, assignee_can: DEF_CAN }); }
+        catch (e) { subFail++; }
+      }
+      closePanel(); await reload();
+      toast(`Task #${n.no} created${subs.length ? ` with ${pl(subs.length - subFail, "subtask")}` : ""}.${subFail ? ` ${pl(subFail, "subtask")} could not be added; add ${subFail > 1 ? "them" : "it"} from the task.` : ""}${sightMsg}`);
       return;
     }
     if (!canAny(t) && !isMember(t)) { closePanel(); return; }
@@ -2207,6 +2221,7 @@ document.addEventListener("click", async e => {
     askSightEmails([p], on); return; }
   const idt = cl0("[data-cldet]"); if (idt && editing) { openItem(editing.id, +idt.dataset.cldet); return; }
   const itk = e.target.closest("[data-itick]"); if (itk) return;
+  const nsd = cl0("[data-nsubdel]"); if (nsd && draft) { syncDraft(); draft._subs = (draft._subs || []).filter((_, i) => i !== +nsd.dataset.nsubdel); redrawKeep(); return; }
   const irow = cl0("[data-item]"); if (irow) { const [a, b] = irow.dataset.item.split(":"); openItem(+a, +b); return; }
   const crm = cl0("[data-corm]"); if (crm && draft) { syncDraft(); draft.co_people = (draft.co_people || []).filter(id => id !== +crm.dataset.corm); redrawKeep(); return; }
   const pmb = cl0("[data-pmail]"); if (pmb) { if (!allow("email")) return toast(OFF_MSG); openPersonMail(+pmb.dataset.pmail); return; }
@@ -2271,6 +2286,7 @@ document.addEventListener("click", async e => {
       rsnno: () => endReason(null),
       histall: () => { histAll = true; loadHistory(editing); },
       close: () => closeOrSave(),
+      nsubadd: () => addNewSub(),
       addsub: () => { const p = editing; syncDraft(); openTask(null, { parent_id: p.id, category: p.category, due_date: p.due_date, due_time: p.due_time, priority: p.priority }); },
       splitsub: () => splitModal(editing, "sub"),
       forward: () => { $("#pmenu") && $("#pmenu").classList.remove("open"); splitModal(editing, "fwd"); },
@@ -2322,6 +2338,11 @@ document.addEventListener("click", async e => {
 function redrawFx() { const box = $("#mb .fx"); if (box) box.outerHTML = fxHtml(); }
 function syncSplit() { fxSync(); if (!SPL) return; $$("#mb [data-sp]").forEach(el => { SPL.rows[+el.dataset.i][el.dataset.sp] = el.value; }); }
 function redrawKeep() { const note = $("#e-new")?.value || ""; drawPanel(); $("#e-new").value = note; if (editing.id) { loadHistory(editing); loadFiles(editing); } }
+function addNewSub() {
+  const i = $("#e-subnew"), v = i.value.trim(); if (!v) return; syncDraft();
+  draft._subs = [...(draft._subs || []), { title: v, person_id: +$("#e-subwho").value || null, due_date: $("#e-subdue").value || null }];
+  redrawKeep(); $("#e-subnew").focus();
+}
 function addChecklist() { const i = $("#e-clnew"), v = i.value.trim(); if (!v) return; syncDraft(); draft.checklist.push({ text: v, done: false }); redrawKeep(); $("#e-clnew").focus(); }
 document.addEventListener("input", e => {
   if (e.target.id !== "colq") return;
@@ -2396,6 +2417,7 @@ document.addEventListener("input", e => {
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") { if (RSN) endReason(null); else if ($("#modal").classList.contains("open")) closeModal(); else closeOrSave(); $("#pop").innerHTML = ""; return; }
   if (e.target.id === "e-clnew" && e.key === "Enter") { e.preventDefault(); addChecklist(); return; }
+  if (e.target.id === "e-subnew" && e.key === "Enter") { e.preventDefault(); addNewSub(); return; }
   if (e.target.closest("input,textarea,select") || !me) return;
   if (e.key === "/") { e.preventDefault(); const q = window.innerWidth > 860 ? $("#q") : $("#q2"); if (q) q.focus(); }
   if (e.key.toLowerCase() === "n" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); newTask(); }

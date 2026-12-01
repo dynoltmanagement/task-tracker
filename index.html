@@ -750,7 +750,8 @@ html body .filters label.chk input[type=checkbox]{width:18px!important;max-width
 .cleye.on{opacity:1;color:var(--brand-ink,#0f8a6b);background:var(--brand-soft,rgba(47,196,160,.14));border-color:transparent}
 .cleye.locked{cursor:default}
 /* v49: filters with several choices */
-html body .filters{position:relative;z-index:30;overflow:visible}
+/* above the task list (so its menus show), below the top bars, the dimmed background and the task panel */
+html body .filters{position:relative;z-index:3;overflow:visible}
 html body .mopts label.chk{background:transparent}
 .msel{position:relative;flex:1 1 150px;min-width:140px}
 .msel summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;min-height:34px;padding:5px 30px 5px 10px;border-radius:12px;border:1px solid var(--edge,rgba(255,255,255,.75));background:rgba(255,255,255,.7);font-size:13.5px;position:relative;white-space:nowrap}
@@ -872,6 +873,13 @@ body.np-attachments #fx-files,body.np-attachments label:has(> #fx-files){display
 /* team sort sits beside the layout switch */
 .teambar [data-tsort]{width:auto;flex:0 1 230px;min-width:0;min-height:36px}
 @media(max-width:860px){.teambar .grow{flex:1 0 100%;height:0}.teambar [data-tsort]{flex:1 1 0}.teambar .seg.lay{margin-left:0}}
+/* subtasks listed while creating a task */
+.nsubs{display:grid;gap:6px;margin-bottom:8px}
+.nsub{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:var(--g-tile,var(--soft));border:1px solid var(--g-tile-edge,var(--line))}
+.nsub .no{width:22px;height:22px;flex:0 0 22px;border-radius:50%;display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--brand-soft);color:var(--brand-ink)}
+.nsub .grow{display:grid;min-width:0}.nsub b{font-weight:600;overflow-wrap:anywhere}.nsub .sub{font-size:12.5px}
+.nsubadd{display:grid;grid-template-columns:minmax(0,1fr) 150px 150px auto;gap:8px;align-items:center}
+@media(max-width:860px){.nsubadd{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.nsubadd #e-subnew{grid-column:1/-1}.nsubadd .btn{grid-column:1/-1}}
 /* v50: glass. One set of rules for light and dark. A coloured backdrop gives the frost something to show;
    panes are clear tinted glass with a bright top edge; floating panes are frosted heavier so text stays sharp. */
 :root{
