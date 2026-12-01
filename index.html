@@ -925,7 +925,6 @@ html body .filters label.chk input[type=checkbox]{width:18px!important;max-width
 .cleye.locked{cursor:default}
 /* v49: filters with several choices */
 html body .filters{position:relative;z-index:30;overflow:visible}
-html body .mopts{background:var(--solid,#fff)!important;opacity:1!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;isolation:isolate}
 html body .mopts label.chk{background:transparent}
 .msel{position:relative;flex:1 1 150px;min-width:140px}
 .msel summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;min-height:34px;padding:5px 30px 5px 10px;border-radius:12px;border:1px solid var(--edge,rgba(255,255,255,.75));background:rgba(255,255,255,.7);font-size:13.5px;position:relative;white-space:nowrap}
@@ -1016,6 +1015,79 @@ body.np-import_export [data-act=backup],body.np-import_export [data-act=restore]
 body.np-forward [data-act=forward],body.np-forward [data-act=bulkfwd],
 body.np-email [data-act=mailone],body.np-email [data-act=mailsel],
 body.np-attachments #fx-files,body.np-attachments label:has(> #fx-files){display:none!important}
+
+/* v50: glass. One set of rules for light and dark. A coloured backdrop gives the frost something to show;
+   panes are clear tinted glass with a bright top edge; floating panes are frosted heavier so text stays sharp. */
+:root{
+  --g-pane:linear-gradient(150deg,rgba(255,255,255,.46) 0%,rgba(255,255,255,.20) 58%,rgba(255,255,255,.30) 100%);
+  --g-blur:blur(24px) saturate(185%);
+  --g-edge:rgba(255,255,255,.62);
+  --g-lift:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(255,255,255,.18),0 26px 56px -32px rgba(14,62,50,.42),0 2px 8px -4px rgba(14,62,50,.10);
+  --g-tile:rgba(255,255,255,.34);--g-tile-edge:rgba(255,255,255,.66);
+  --g-field:rgba(255,255,255,.52);--g-hover:rgba(255,255,255,.38);--g-rule:rgba(255,255,255,.55);
+  --g-float:rgba(247,251,250,.70);--g-bar:rgba(255,255,255,.40)}
+:root[data-mode=dark]{
+  --g-pane:linear-gradient(150deg,rgba(255,255,255,.11) 0%,rgba(255,255,255,.035) 58%,rgba(255,255,255,.07) 100%);
+  --g-edge:rgba(255,255,255,.12);
+  --g-lift:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(255,255,255,.03),0 28px 60px -30px rgba(0,0,0,.85),0 2px 8px -4px rgba(0,0,0,.4);
+  --g-tile:rgba(255,255,255,.045);--g-tile-edge:rgba(255,255,255,.09);
+  --g-field:rgba(255,255,255,.06);--g-hover:rgba(255,255,255,.05);--g-rule:rgba(255,255,255,.07);
+  --g-float:rgba(22,28,27,.66);--g-bar:rgba(18,23,22,.48)}
+/* backdrop */
+html body{background:
+  radial-gradient(760px 560px at 100% 0%,rgba(30,199,154,.30) 0%,transparent 68%),
+  radial-gradient(680px 620px at -6% 46%,rgba(96,140,255,.16) 0%,transparent 66%),
+  radial-gradient(720px 520px at 58% 108%,rgba(30,199,154,.22) 0%,transparent 68%),
+  radial-gradient(520px 420px at 96% 92%,rgba(255,190,120,.12) 0%,transparent 70%),
+  linear-gradient(165deg,#f3f7f5 0%,#ecf2ef 55%,#e6eeeb 100%) fixed!important;background-attachment:fixed!important}
+:root[data-mode=dark] body{background:
+  radial-gradient(760px 560px at 100% 0%,rgba(30,199,154,.24) 0%,transparent 68%),
+  radial-gradient(680px 620px at -6% 46%,rgba(88,110,255,.16) 0%,transparent 66%),
+  radial-gradient(720px 520px at 58% 108%,rgba(30,199,154,.14) 0%,transparent 68%),
+  linear-gradient(165deg,#0e1312 0%,#0b0f0e 55%,#090c0b 100%) fixed!important;background-attachment:fixed!important}
+html body::before,html body::after{opacity:.38!important;filter:saturate(.8)!important}
+:root[data-mode=dark] body::before,:root[data-mode=dark] body::after{opacity:.2!important}
+/* panes */
+html body .card,html body .kpis,html body .pcard,html body .bcol,html body .filters,html body .tlist,html body .cal,html body .hero,html body .lcard{
+  background:var(--g-pane)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;
+  border:1px solid var(--g-edge)!important;box-shadow:var(--g-lift)!important}
+html body .side{background:var(--g-bar)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;border:0!important;border-right:1px solid var(--g-edge)!important;box-shadow:inset -1px 0 0 rgba(255,255,255,.08)!important}
+html body .top{background:transparent!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:blur(16px) saturate(160%)!important;backdrop-filter:blur(16px) saturate(160%)!important}
+@media(max-width:860px){
+  html body .mtop,html body .tabbar{background:var(--g-bar)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;border-color:var(--g-edge)!important}
+  html body .kpis{background:none!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  html body .kpi,html body .kpi:nth-child(n){background:var(--g-pane)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;border:1px solid var(--g-edge)!important;box-shadow:var(--g-lift)!important}}
+/* tiles and fields inside panes */
+html body .read,html body .sgi,html body .bcard{background:var(--g-tile)!important;border:1px solid var(--g-tile-edge)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.5)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+:root[data-mode=dark] .read,:root[data-mode=dark] .sgi,:root[data-mode=dark] .bcard{box-shadow:inset 0 1px 0 rgba(255,255,255,.06)!important}
+@media(min-width:861px){html body .hero .kpi{background:var(--g-tile)!important;border:1px solid var(--g-tile-edge)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.5)!important}
+  :root[data-mode=dark] .hero .kpi{box-shadow:inset 0 1px 0 rgba(255,255,255,.06)!important}}
+html body input:not([type=checkbox]):not([type=radio]):not([type=range]),html body select,html body textarea{background-color:var(--g-field)!important;border-color:var(--g-tile-edge)!important}
+html body .trow select[data-st]{border-color:transparent!important}
+html body .trow select[data-st="Not Started"]{background-color:var(--g-field)!important}
+html body .tlist .trow,html body .tlist .thead{background:transparent!important}
+html body .tlist .trow{border-bottom-color:var(--g-rule)!important}
+html body .ghead,html body .cal .dh{background:var(--g-hover)!important}
+html body .cal .day{border-color:var(--g-rule)!important}
+html body .trow:hover,html body .kpi:hover{background:var(--g-hover)!important}
+html body .side .nav a.on{background:var(--g-tile)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 8px 22px -14px rgba(14,62,50,.45)!important}
+:root[data-mode=dark] .side .nav a.on{background:rgba(255,255,255,.08)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)!important}
+html body .seg{background:var(--g-tile)!important;border-color:var(--g-tile-edge)!important}
+/* floating: side panel, dialogs, menus */
+html body .panel,html body .mbox,html body .pop,html body .menu .dd,html body .mopts{
+  background:var(--g-float)!important;-webkit-backdrop-filter:blur(34px) saturate(190%)!important;backdrop-filter:blur(34px) saturate(190%)!important;
+  border:1px solid var(--g-edge)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 30px 70px -30px rgba(14,40,34,.5)!important}
+:root[data-mode=dark] .panel,:root[data-mode=dark] .mbox,:root[data-mode=dark] .pop,:root[data-mode=dark] .menu .dd,:root[data-mode=dark] .mopts{box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 30px 70px -26px rgba(0,0,0,.9)!important}
+html body .panel{border-right:0!important}
+/* menus that open inside another glass pane cannot frost (the browser only blurs behind the outer pane), so they are near solid */
+html body .mopts,html body .menu .dd{background:rgba(250,252,251,.97)!important}
+:root[data-mode=dark] .mopts,:root[data-mode=dark] .menu .dd{background:rgba(26,32,31,.98)!important}
+html body .pop{background:rgba(248,251,250,.86)!important}
+:root[data-mode=dark] .pop{background:rgba(24,30,29,.9)!important}
+html body .shade,html body .modal{background:rgba(24,40,35,.16)!important;-webkit-backdrop-filter:blur(3px)!important;backdrop-filter:blur(3px)!important}
+:root[data-mode=dark] .shade,:root[data-mode=dark] .modal{background:rgba(0,0,0,.38)!important}
+@media(prefers-reduced-transparency:reduce){
+  html body .card,html body .kpis,html body .pcard,html body .bcol,html body .filters,html body .tlist,html body .cal,html body .hero,html body .lcard,html body .panel,html body .mbox,html body .pop,html body .mopts{background:var(--solid)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
 </style>
 </head>
 <body>
