@@ -869,6 +869,9 @@ body.np-attachments #fx-files,body.np-attachments label:has(> #fx-files){display
 .cday .empty .linkb{display:block;margin:8px auto 0}
 @media(max-width:860px){.calwrap{grid-template-columns:minmax(0,1fr)}.mcal{position:static}.md{max-height:none}.cdh h2{font-size:16px}}
 
+/* team sort sits beside the layout switch */
+.teambar [data-tsort]{width:auto;flex:0 1 230px;min-width:0;min-height:36px}
+@media(max-width:860px){.teambar .grow{flex:1 0 100%;height:0}.teambar [data-tsort]{flex:1 1 0}.teambar .seg.lay{margin-left:0}}
 /* v50: glass. One set of rules for light and dark. A coloured backdrop gives the frost something to show;
    panes are clear tinted glass with a bright top edge; floating panes are frosted heavier so text stays sharp. */
 :root{
