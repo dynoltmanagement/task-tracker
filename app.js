@@ -974,7 +974,8 @@ function drawPanel(preset) {
   if (own && t0.status === "Completed") h += `<label class="valbox"><input type="checkbox" id="e-validated"${t0.validated ? " checked" : ""}> <span><b>Validated</b>: I have checked this is really done${t0.validated_on ? ` (${esc(fmt(t0.validated_on))})` : ""}</span></label>`;
   if (!isNew) { const N = notesBy.get(t0.id) || []; h += `<div class="sec"><h3>Updates <span class="sub">${N.length ? pl(N.length, "update") + ", newest first" : ""}</span></h3>${N.length ? `<div class="hist updall">${N.map((n, i) => `<div${i === 0 ? ' class="latest"' : ""}><span>${esc(fmtTime(n.created_at))}${n.author_name ? " · " + esc(n.author_name) : ""}${i === 0 ? " · latest" : ""}</span>${esc(n.body)}</div>`).join("")}</div>` : t0.latest_update ? `<div style="font-size:13.5px">${esc(t0.latest_update)}</div>` : `<span class="sub">No updates yet.</span>`}</div>`; }
   if (cn("notes")) h += `<div class="sec"><label class="f">${preset && preset.status === "Dropped" ? "Reason for dropping" : "New update"}<textarea id="e-new" placeholder="What did they report? What did you check? Next step?"></textarea></label></div>`;
-  if (!isNew) h += `<div class="sec"><h3>${ic("list")} Change history <span class="sub">who changed what</span></h3><div class="hist hchg" id="hist"><span class="sub">Loading...</span></div></div>`;
+  /* change history is for the owner only; people the task is shared with still see updates */
+  if (!isNew && own) h += `<div class="sec"><h3>${ic("list")} Change history <span class="sub">who changed what</span></h3><div class="hist hchg" id="hist"><span class="sub">Loading...</span></div></div>`;
   $("#pb").innerHTML = h;
   $("#pfoot").innerHTML = `${upd ? `<button class="btn pri" data-act="save">${isNew ? (t.parent_id ? "Create subtask" : "Create task") : "Save"}</button>` : `<button class="btn" data-act="close">Close</button>`}${!isNew && own && awaiting(t0) ? `<button class="btn brand" data-act="validate">${ic("check")} Validate &amp; close</button>` : ""}${!isNew && cn("status") && isOpen(t0) && t.status !== "Completed" ? `<button class="btn" data-act="done">Mark completed</button>` : ""}${!isNew && !own && isOpen(t0) ? `<button class="btn" data-act="forward">${ic("up")} Forward</button>` : ""}${!isNew && isAssignee(t0) && can(t0, "status") && isOpen(t0) && !t0.drop_requested ? `<button class="btn ghost" data-act="dropask">Request to drop</button>` : ""}<span class="grow"></span>${!isNew ? `<div class="menu" id="pmenu"><button class="btn icon" data-act="pmenu" aria-label="More actions">${ic("more")}</button><div class="dd"><button data-act="mailone">${ic("mail")} Email this task</button>${own ? `<button data-act="savetplfrom">${ic("tpl")} Save as template</button><button data-act="dup">${ic("plus")} Duplicate</button><button data-act="del" class="danger">${ic("x")} Delete for good</button>` : `<button data-act="forward">${ic("up")} Forward or split</button>`}</div></div>` : ""}
   <div class="confirm" id="cf">Delete task #${t0.no} for good? Use Dropped to keep the record. <button class="btn danger sm" data-act="delyes">Delete</button><button class="btn sm" data-act="delno">Keep</button></div>`;
@@ -999,6 +1000,7 @@ async function loadFiles(t) {
 }
 let histAll = false;
 async function loadHistory(t) {
+  if (!mine(t)) return;
   try {
     const H = (await api.history(t.id)).filter(u => u.kind !== "note"); if (editing !== t || !$("#hist")) return;
     const show = histAll ? H : H.slice(0, 8);
