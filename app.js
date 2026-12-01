@@ -305,7 +305,7 @@ const RIGHTS = [["status", "Change the status"], ["waiting_on", "Edit \"waiting 
 const DEF_CAN = ["status", "waiting_on", "checklist", "notes"];
 /* My own entries on other people's team lists (visible only for people who were given sign-in). */
 const myPids = () => people.filter(p => p.owner_id !== me.id).map(p => p.id);
-const isAssignee = t => !mine(t) && t.assignee_can_see !== false && myPids().includes(t.person_id);
+const isAssignee = t => !mine(t) && t.assignee_can_see !== false && (myPids().includes(t.person_id) || coP(t).some(id => myPids().includes(id)));
 const isMember = t => !mine(t) && !isAssignee(t);
 const itemWho = x => x.person_id ? (pName(x.person_id) || x.person_name || "") : "";
 /* A checklist item written as "Name - what" or "Name: what" belongs to that team member even when the
@@ -325,6 +325,11 @@ function guessItemPid(t, x) {
   return near.length === 1 ? near[0].id : null;
 }
 const itemPid = (t, x) => (x && x.person_id) || guessItemPid(t, x);
+/* More than one person on a task (update 14): the main person plus "also working on it". */
+const coP = t => (t && Array.isArray(t.co_people) ? t.co_people : []).filter(id => people.some(p => p.id === id));
+const hasPerson = (t, pid) => t.person_id === pid || coP(t).includes(pid);
+const coReady = () => tasks.some(t => Array.isArray(t.co_people));
+const coNames = t => coP(t).map(pName).filter(Boolean);
 const myItem = (t, x) => isMember(t) && (x.share || x.seen) && myPids().includes(x.person_id);
 const canArr0 = t => Array.isArray(t.assignee_can) ? t.assignee_can : t.assignee_access === "view" ? [] : t.assignee_access === "edit" ? RIGHTS.map(r => r[0]) : DEF_CAN;
 const canArr = t => !mine(t) && isMember(t) ? ["notes"] : canArr0(t);
@@ -564,7 +569,7 @@ function filtered(src) {
   return (src || tasks.filter(inScope)).filter(t => {
     if (F.view === "open" && !needsAction(t)) return false;
     if (F.view === "closed" && needsAction(t)) return false;
-    if (F.person !== "" && String(t.person_id || 0) !== String(F.person)) return false;
+    if (F.person !== "" && String(t.person_id || 0) !== String(F.person) && !coP(t).map(String).includes(String(F.person))) return false;
     if (F.team && !(t.person_id && pTeams(people.find(p => p.id === t.person_id) || {}).includes(F.team))) return false;
     if (F.cat && (t.category || "(none)") !== F.cat) return false;
     if (F.status && t.status !== F.status) return false;
@@ -593,7 +598,8 @@ function updBlock(t) {
 const shortDate = s => { const d = new Date(s); return `${d.getDate()} ${MON[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? " " + String(d.getFullYear()).slice(2) : ""}`; };
 function taskRow(t) {
   const ago2 = t.updated_on ? days(t.updated_on, TODAY()) : null, c = cl(t), cd = c.filter(x => x.done).length, b = blockedT(t);
-  const who = mine(t) ? (t.person_id ? `<span class="who">${av(pName(t.person_id), 1)}${esc(pName(t.person_id))}</span>` : `<span class="who sub">Unassigned</span>`) : `<span class="chip c-blue">Shared with you</span>`;
+  const cn = coNames(t);
+  const who = mine(t) ? (t.person_id ? `<span class="who">${av(pName(t.person_id), 1)}${esc(pName(t.person_id))}${cn.length ? ` <span class="coplus" title="Also working on it: ${esc(cn.join(", "))}">+${cn.length}</span>` : ""}</span>` : cn.length ? `<span class="who sub">With ${esc(cn.join(", "))}</span>` : `<span class="who sub">Unassigned</span>`) : `<span class="chip c-blue">Shared with you</span>`;
   return `<div class="trow${needsAction(t) ? "" : " closed"}${flag(t) === "Overdue" ? " od" : ""}${selected.has(t.id) ? " sel" : ""}${openUpd.has(t.id) ? " xo" : ""}" data-u="${needsAction(t) ? segKind(t) : "done"}" data-id="${t.id}">
     <span class="ckc">${true ? `<input type="checkbox" data-sel="${t.id}" aria-label="Select task ${t.no}"${selected.has(t.id) ? " checked" : ""}>` : ""}</span>
     <span class="no">#${t.no}</span>
@@ -641,7 +647,7 @@ function viewTasks() {
   if (LAY.tasks === "board") return h + viewBoard(R);
   const allSel = R.length && R.every(t => selected.has(t.id));
   const head = `<div class="thead"><span><input type="checkbox" data-selall="1" aria-label="Select all shown"${allSel ? " checked" : ""}></span><span data-sort="no">No.</span><span data-sort="title">Task</span><span data-sort="status">Status</span><span data-sort="due_date">Due</span><span data-sort="updated_on">Updated</span></div>`;
-  if (!R.length) return h + `<div class="tlist">${head}<div class="empty">${S.length ? "No tasks match. Try another tab or clear the filters." : "No tasks yet."}</div></div>`;
+  if (!R.length) { const pib = personItemsBlock(); return h + `<div class="tlist">${head}<div class="empty">${pib && scope === "mine" && +F.person ? `No tasks with ${esc(pName(+F.person))} as the person. Their checklist items are below.` : S.length ? "No tasks match. Try another tab or clear the filters." : "No tasks yet."}</div></div>${pib}`; }
   let body = "";
   if (F.group === "none") body = R.map(taskRow).join("");
   else {
@@ -651,7 +657,7 @@ function viewTasks() {
     const names = Object.keys(G).sort((a, b) => order ? order.indexOf(a) - order.indexOf(b) : a.localeCompare(b));
     body = names.map(n => `<div class="ghead">${F.group === "person" ? av(n, 1) : ""}${esc(n)} <span class="sub">${G[n].length}</span></div>` + G[n].map(taskRow).join("")).join("");
   }
-  return h + `<div class="tlist">${head}${body}</div><p class="tiny" style="margin-top:8px">${R.length} shown · ${sort.k === "urgency" ? "most urgent first" : "sorted by column; Clear filters resets it"}<span class="kbhint"> · press N for a new task</span></p>`;
+  return h + `<div class="tlist">${head}${body}</div>${personItemsBlock()}<p class="tiny" style="margin-top:8px">${R.length} shown · ${sort.k === "urgency" ? "most urgent first" : "sorted by column; Clear filters resets it"}<span class="kbhint"> · press N for a new task</span></p>`;
 }
 
 /* =========================================================== Board */
@@ -760,7 +766,7 @@ function viewTeam() {
     ${teamSel ? `<button class="btn ghost" data-act="ntdel">Delete team</button>` : ""}<span class="grow"></span>${laySeg("team", [["cards", "Cards", "team"], ["list", "List", "list"]])}</div>
     <div class="confirm" id="ntcf"><span>Delete the team "${esc(teamSel)}"? People stay on your list; only the team label is removed.</span><button class="btn danger sm" data-act="ntdelyes">Delete team</button><button class="btn sm" data-act="ntdelno">Keep</button></div>`;
   if (LAY.team === "list") return h + colleagues() + (T.length ? `<div class="card" style="padding:6px 14px"><div class="tw"><table class="t"><thead><tr><th>Name</th><th>Email</th><th>Sign-in</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">To validate</th><th class="n">Hidden from them</th><th></th></tr></thead><tbody>${T.map(p => { const P = tasks.filter(t => mine(t) && t.person_id === p.id), o = P.filter(isOpen), od = o.filter(t => flag(t) === "Overdue").length; return `<tr><td><span class="row" style="gap:8px;flex-wrap:nowrap">${av(p.name, 1)}<b>${esc(p.name)}</b></span></td><td class="sub">${esc(p.email || "")}</td><td>${p.shared ? `<span class="chip c-blue">On</span>` : `<span class="sub">Off</span>`}</td><td class="n">${o.length}</td><td class="n${od ? " hot" : ""}">${od}</td><td class="n">${P.filter(awaiting).length}</td><td class="n">${P.filter(t => t.assignee_can_see === false).length}</td><td style="white-space:nowrap;text-align:right"><button class="btn sm" data-pf-person="${p.id}">Tasks</button> <button class="btn icon ghost sm pmail" data-pmail="${p.id}" aria-label="Email ${esc(p.name)} their tasks" title="Email their tasks, checklist items and subtasks">${ic("mail")}</button> <button class="btn sm ghost" data-editp="${p.id}">Edit</button></td></tr>`; }).join("")}</tbody></table></div></div>` : `<div class="empty">${teamSel ? `Nobody in ${esc(teamSel)} yet. Add someone above, or edit a person and tick ${esc(teamSel)}.` : "No team members yet. Add the first one above."}</div>`);
-  h += `<div class="pgrid">${T.map(p => { const P = tasks.filter(t => mine(t) && t.person_id === p.id); const o = P.filter(isOpen); return `<div class="pcard"><div class="hd">${av(p.name)}<div class="grow"><b>${esc(p.name)}</b><div class="sub">${esc(p.email || "No email saved")}</div></div>${p.shared ? `<span class="chip c-blue">${p.see_parts ? "Sees own tasks and parts" : "Can see own tasks"}</span>` : ""}</div>${pTeams(p).length ? `<div class="row" style="gap:5px">${pTeams(p).map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>` : ""}
+  h += `<div class="pgrid">${T.map(p => { const P = tasks.filter(t => mine(t) && hasPerson(t, p.id)); const o = P.filter(isOpen); return `<div class="pcard"><div class="hd">${av(p.name)}<div class="grow"><b>${esc(p.name)}</b><div class="sub">${esc(p.email || "No email saved")}</div></div>${p.shared ? `<span class="chip c-blue">${p.see_parts ? "Sees own tasks and parts" : "Can see own tasks"}</span>` : ""}</div>${pTeams(p).length ? `<div class="row" style="gap:5px">${pTeams(p).map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>` : ""}
     <div class="pstats"><div><b>${o.length}</b><span>Open</span></div><div><b class="${o.some(t => flag(t) === "Overdue") ? "hot" : ""}">${o.filter(t => flag(t) === "Overdue").length}</b><span>Overdue</span></div><div><b>${P.filter(awaiting).length}</b><span>To validate</span></div></div>
     <div class="row"><button class="btn sm" data-pf-person="${p.id}">View tasks</button><button class="btn icon ghost sm pmail" data-pmail="${p.id}" aria-label="Email ${esc(p.name)} their tasks" title="Email their tasks, checklist items and subtasks">${ic("mail")}</button><span class="grow"></span><button class="btn sm ghost" data-editp="${p.id}">Edit</button></div></div>`; }).join("") || `<div class="empty">${teamSel ? `Nobody in ${esc(teamSel)} yet. Add someone above, or edit a person and tick ${esc(teamSel)}.` : "No team members yet. Add the first one above."}</div>`}</div>`;
   return h + colleagues();
@@ -877,7 +883,7 @@ async function openTask(id, preset) {
   histAll = false;
   const t0 = id ? tById(+id) : { id: null, no: "", title: "", category: "", priority: null, status: "Not Started", due_date: "", waiting_on: "", latest_update: "", person_id: null, owner_id: me.id, assignee_can_see: true, assignee_can: DEF_CAN.slice(), parent_id: null, validated: false, checklist: [], recurrence: null, blocked_by: null };
   if (!t0) return;
-  editing = t0; draft = { ...t0, checklist: cl(t0).map(x => ({ ...x })), ...(preset || {}) };
+  editing = t0; draft = { ...t0, checklist: cl(t0).map(x => ({ ...x })), co_people: coP(t0), ...(preset || {}) };
   if (preset && preset.checklist) draft.checklist = preset.checklist.map(x => ({ text: x.text, done: false }));
   const replacing = panelOpen() && history.state && history.state.layer === "panel";
   drawPanel(preset); openPanel();
@@ -905,6 +911,7 @@ function drawPanel(preset) {
   <div class="pills" role="radiogroup" aria-label="Status">${statOpts(t0).map(s => `<button type="button" data-st="${s}" class="${t.status === s ? "on" : ""}"${d_("status")}><i class="dot" style="background:${SCOL[s]}"></i>${s}</button>`).join("")}</div>
   <div class="fgrid">
     <label class="f">Assigned to${own ? `<select id="e-person_id">${opt(team().map(p => [p.id, p.name]), t.person_id || "", "Unassigned")}</select>` : `<input value="You" disabled>`}</label>
+    ${own && coReady() ? coField(t) : !own && coNames(t).length ? `<div class="f w"><span>Also working on it</span><div class="cochips">${coNames(t).map(n => `<span class="cochip">${esc(n)}</span>`).join("")}</div></div>` : ""}
     <label class="f w">Due date and time <span class="sub" style="font-weight:400">(time optional)</span><span class="dt"><input type="date" id="e-due_date" value="${esc(t.due_date || "")}"${d_("due")}><input type="time" id="e-due_time" value="${esc((t.due_time || "").slice(0, 5))}" aria-label="Due time (optional)"${d_("due")}></span>${cn("due") ? `<span class="quick"><button type="button" data-due="0">Today</button><button type="button" data-due="1">Tomorrow</button><button type="button" data-due="7">+1 week</button><button type="button" data-due="14">+2 weeks</button><button type="button" data-due="30">+1 month</button></span>` : ""}</label>
     <label class="f">Category${own ? `<select id="e-category">${opt([...new Set([...allCats(), t.category].filter(Boolean))].map(x => [x, x]), t.category || "", "None")}</select>` : `<input id="e-category" value="${esc(t.category || "")}"${d_("category")}>`}</label>
     <label class="f">Repeats<select id="e-recurrence"${own ? "" : " disabled"}>${opt(REPEAT, t.recurrence || "", null)}</select></label>
@@ -922,7 +929,7 @@ function drawPanel(preset) {
   }
   /* checklist, each item optionally for a person */
   const tm = own ? team() : [];
-  h += `<div class="sec"><h3>${ic("check")} Checklist <span class="sub">${c.length ? `${cd} of ${c.length} done` : ""}</span>${cn("checklist") && c.length && cd < c.length ? ` <button type="button" class="linkb" data-act="tickall">Tick all</button>` : ""}</h3>${c.length ? `<div class="prog"><i style="width:${cd / c.length * 100}%"></i></div>` : ""}<div class="cl">${c.map((x, i) => `<div class="cli${x.done ? " done" : ""}"><input type="checkbox" data-cli="${i}"${x.done ? " checked" : ""}${cn("checklist") || myItem(t0, x) ? "" : " disabled"} aria-label="Done"><span class="clt">${esc(x.text)}${myItem(t0, x) ? ` <span class="chip c-blue">yours</span>` : ""}</span>${own && tm.length ? `<select class="clp" data-clp="${i}" aria-label="Person for this item">${opt(tm.map(p => [p.id, p.name]), x.person_id || (mine(t) && guessItemPid(t, x)) || "", "Anyone")}</select>${(() => { const p = people.find(q => q.id === x.person_id); return p && p.shared && p.id !== t.person_id ? (p.see_parts ? `<label class="clsh" title="${esc(p.name)} sees every item you give them (Team page setting)"><input type="checkbox" checked disabled> Shared</label>` : `<label class="clsh" title="Let ${esc(p.name)} see this task and tick this item"><input type="checkbox" data-clsh="${i}"${x.share ? " checked" : ""}> Share</label>`) : ""; })()}` : itemWho(x) ? (x.person_email && !myPids().includes(x.person_id) ? `<a class="tag" href="mailto:${esc(x.person_email)}?subject=${encodeURIComponent("#" + t0.no + " " + t0.title + ": " + x.text)}" title="Email ${esc(itemWho(x))} (${esc(x.person_email)})">${ic("mail")} ${esc(itemWho(x))}</a>` : `<span class="tag">${esc(itemWho(x))}${myPids().includes(x.person_id) ? " (you)" : ""}</span>`) : ""}${cn("checklist") ? `<button type="button" data-clx="${i}" aria-label="Remove item">${ic("x")}</button>` : ""}</div>`).join("")}</div>
+  h += `<div class="sec"><h3>${ic("check")} Checklist <span class="sub">${c.length ? `${cd} of ${c.length} done` : ""}</span>${cn("checklist") && c.length && cd < c.length ? ` <button type="button" class="linkb" data-act="tickall">Tick all</button>` : ""}</h3>${c.length ? `<div class="prog"><i style="width:${cd / c.length * 100}%"></i></div>` : ""}<div class="cl">${c.map((x, i) => `<div class="cli${x.done ? " done" : ""}"><input type="checkbox" data-cli="${i}"${x.done ? " checked" : ""}${cn("checklist") || myItem(t0, x) ? "" : " disabled"} aria-label="Done"><span class="clt">${esc(x.text)}${myItem(t0, x) ? ` <span class="chip c-blue">yours</span>` : ""}${x.due ? ` <span class="chip ${!x.done && x.due < TODAY() ? "c-red" : ""}" title="Due">${esc(fmt(x.due))}</span>` : ""}${x.note ? ` <span class="sub" title="${esc(x.note)}">&#9998;</span>` : ""}</span>${t0.id && (own || cn("checklist") || myItem(t0, x)) ? `<button type="button" class="btn icon ghost sm cldet" data-cldet="${i}" title="Open this item: due date, remarks, person" aria-label="Open item">${ic("cal")}</button>` : ""}${own && tm.length ? `<select class="clp" data-clp="${i}" aria-label="Person for this item">${opt(tm.map(p => [p.id, p.name]), x.person_id || (mine(t) && guessItemPid(t, x)) || "", "Anyone")}</select>${(() => { const p = people.find(q => q.id === x.person_id); return p && p.shared && p.id !== t.person_id ? (p.see_parts ? `<label class="clsh" title="${esc(p.name)} sees every item you give them (Team page setting)"><input type="checkbox" checked disabled> Shared</label>` : `<label class="clsh" title="Let ${esc(p.name)} see this task and tick this item"><input type="checkbox" data-clsh="${i}"${x.share ? " checked" : ""}> Share</label>`) : ""; })()}` : itemWho(x) ? (x.person_email && !myPids().includes(x.person_id) ? `<a class="tag" href="mailto:${esc(x.person_email)}?subject=${encodeURIComponent("#" + t0.no + " " + t0.title + ": " + x.text)}" title="Email ${esc(itemWho(x))} (${esc(x.person_email)})">${ic("mail")} ${esc(itemWho(x))}</a>` : `<span class="tag">${esc(itemWho(x))}${myPids().includes(x.person_id) ? " (you)" : ""}</span>`) : ""}${cn("checklist") ? `<button type="button" data-clx="${i}" aria-label="Remove item">${ic("x")}</button>` : ""}</div>`).join("")}</div>
     ${cn("checklist") ? `<div class="row" style="margin-top:6px;flex-wrap:nowrap"><input id="e-clnew" placeholder="Add a checklist item and press Enter"><button type="button" class="btn" data-act="cladd">Add</button></div>` : ""}</div>`;
   /* subtasks */
   if (!isNew && own) {
@@ -979,10 +986,78 @@ function isDirty() {
   const ck = a => JSON.stringify((a || []).map(x => [x.text, !!x.done, x.person_id || null]));
   if (ck(d.checklist) !== ck(cl(t))) return true;
   if ((d.title || "").trim() !== (t.title || "")) return true;
+  if (mine(t) && JSON.stringify([...(d.co_people || [])].filter(id => id !== d.person_id).sort()) !== JSON.stringify(coP(t).sort())) return true;
   for (const k of ["due_date", "category", "recurrence", "waiting_on", "person_id", "blocked_by", "priority", "status"]) if (n(d[k]) !== n(t[k])) return true;
   if (tm5(n(d.due_time)) !== tm5(n(t.due_time)) && d.due_date) return true;
   if (mine(t) && (d.assignee_can_see !== false) !== (t.assignee_can_see !== false)) return true;
   return false;
+}
+function coField(t) {
+  const cur = (draft.co_people || []).filter(id => people.some(p => p.id === id) && id !== draft.person_id);
+  const left = team().filter(p => p.id !== draft.person_id && !cur.includes(p.id));
+  return `<div class="f w"><span>Also working on it <span class="sub" style="font-weight:400">optional, more people on this task</span></span><div class="cochips">${cur.map(id => `<span class="cochip">${esc(pName(id))}<button type="button" data-corm="${id}" aria-label="Remove ${esc(pName(id))}">&times;</button></span>`).join("")}
+    ${left.length ? `<select data-coadd aria-label="Add a person"><option value="">+ Add person</option>${left.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>` : cur.length ? "" : `<span class="sub">Add more people to your team first</span>`}</div></div>`;
+}
+/* Checklist items as small tasks: each can carry a due date and remarks, opens in its own editor, and can
+   become a full subtask. They also show in each person's task area. */
+function itemsFor(pred) {
+  const out = [];
+  tasks.filter(t => isOpen(t)).forEach(t => cl(t).forEach((x, i) => { if (!x.done && pred(t, x)) out.push({ t, x, i }); }));
+  return out.sort((a, b) => (a.x.due || "9999") < (b.x.due || "9999") ? -1 : (a.x.due || "9999") > (b.x.due || "9999") ? 1 : urgency(a.t) - urgency(b.t));
+}
+function personItemsBlock() {
+  if (F.view === "closed") return "";
+  if (scope === "mine" && F.person !== "" && +F.person) { const pid = +F.person; return itemSection(`Checklist items for ${pName(pid)}`, itemsFor((t, x) => mine(t) && itemPid(t, x) === pid)); }
+  if (scope === "shared") return itemSection("Your checklist items", itemsFor((t, x) => mine(t) ? selfPids().includes(itemPid(t, x)) : myItem(t, x)));
+  return "";
+}
+function itemSection(title, list) {
+  if (!list.length) return "";
+  return `<div class="card itemsec"><h3>${ic("check")} ${esc(title)} <span class="sub">${list.length}</span></h3>${list.map(({ t, x, i }) => {
+    const od = x.due && x.due < TODAY();
+    return `<div class="irow" data-item="${t.id}:${i}"><input type="checkbox" data-itick="${t.id}:${i}" aria-label="Done"${mine(t) || can(t, "checklist") || myItem(t, x) ? "" : " disabled"}><span class="grow"><b>${esc(x.text)}</b><span class="sub">in ${esc(t.title)}${t.person_id ? ` · ${esc(pName(t.person_id))}'s task` : ""}${x.note ? ` · ${esc(x.note)}` : ""}</span></span>${x.due ? `<span class="chip ${od ? "c-red" : ""}">${od ? "Overdue " : "Due "}${esc(fmt(x.due))}</span>` : `<span class="sub nodue">No due date</span>`}</div>`;
+  }).join("")}</div>`;
+}
+function openItem(tid, i) {
+  const inPanel = editing && editing.id === tid && draft && panelOpen();
+  const t = tById(tid); if (!t) return;
+  const x = (inPanel ? draft.checklist : cl(t))[i]; if (!x) return;
+  const own = mine(t), full = own || can(t, "checklist"), tick = full || myItem(t, x);
+  const pid = itemPid(t, x);
+  openModal("Checklist item", `<p class="sub" style="margin:-4px 0 12px">In <b>${esc(t.title)}</b>${t.person_id ? `, ${esc(pName(t.person_id))}'s task` : ""}</p>
+    <div class="fgrid">
+      <label class="f w">Item<input id="it-text" value="${esc(x.text)}"${full ? "" : " disabled"}></label>
+      ${own ? `<label class="f">Person<select id="it-person">${opt(team().map(p => [p.id, p.name]), pid || "", "Anyone")}</select></label>` : `<label class="f">Person<input value="${esc(pid ? pName(pid) || x.person_name || "" : "Anyone")}" disabled></label>`}
+      <label class="f">Due date<input id="it-due" type="date" value="${esc(x.due || "")}"${full ? "" : " disabled"}></label>
+      <label class="f w">Remarks<textarea id="it-note" rows="3"${full ? "" : " disabled"} placeholder="Latest status, what is pending">${esc(x.note || "")}</textarea></label>
+      <label class="chk w"><input type="checkbox" id="it-done"${x.done ? " checked" : ""}${tick ? "" : " disabled"}> Done</label>
+    </div>`,
+    `${full || tick ? `<button class="btn pri" data-act="itsave" data-it="${tid}:${i}">Save item</button>` : ""}${inPanel ? "" : `<button class="btn" data-act="itopen" data-it="${tid}:${i}">Open the task</button>`}${own ? `<button class="btn ghost" data-act="itsub" data-it="${tid}:${i}" title="Turn it into a full task under this one, with status, updates and attachments">Make it a subtask</button>` : ""}`);
+}
+async function itemSave(tid, i) {
+  const t = tById(tid); if (!t) return;
+  const inPanel = editing && editing.id === tid && draft && panelOpen();
+  const base = inPanel ? draft.checklist : cl(t).map(y => ({ ...y }));
+  const x = { ...base[i] }; if (!x) return;
+  const own = mine(t), full = own || can(t, "checklist");
+  if (full) { const tx = $("#it-text").value.trim(); if (!tx) return toast("The item cannot be empty"); x.text = tx; const d = $("#it-due").value; if (d) x.due = d; else delete x.due; const n = $("#it-note").value.trim(); if (n) x.note = n; else delete x.note; }
+  if (own && $("#it-person")) { const v = +$("#it-person").value || null; if (v) x.person_id = v; else { delete x.person_id; delete x.share; } }
+  x.done = $("#it-done").checked;
+  const next = base.map((y, k) => k === i ? x : y);
+  if (inPanel) { draft.checklist = next; closeModal(); redrawKeep(); toast("Item updated. It is saved with the task"); return; }
+  try { await api.updateTask(t.id, { checklist: next }); closeModal(); await reload(); toast("Item saved"); } catch (e) { toast(friendly(e)); }
+}
+async function itemToSub(tid, i) {
+  const t = tById(tid); if (!t || !mine(t)) return;
+  const inPanel = editing && editing.id === tid && draft && panelOpen();
+  if (inPanel && isDirty()) { closeModal(); await save(); }
+  const t2 = tById(tid) || t, list = cl(t2).map(y => ({ ...y })), x = list[i]; if (!x) return;
+  try {
+    const nt = await api.insertTask({ title: x.text, person_id: itemPid(t2, x) || null, owner_id: me.id, parent_id: t2.id, category: t2.category || null, status: x.done ? "Completed" : "Not Started", due_date: x.due || null });
+    if (x.note) await api.addNote(nt.id, x.note);
+    list.splice(i, 1); await api.updateTask(t2.id, { checklist: list });
+    closeModal(); if (panelOpen()) closePanel(); await reload(); toast(`"${x.text}" is now a subtask of ${t2.title}`); openTask(nt.id);
+  } catch (e) { toast(friendly(e)); }
 }
 function closeOrSave(fromHistory) { if (panelOpen() && isDirty()) { save(); return; } closePanel(fromHistory); }
 async function save(extra) {
@@ -995,6 +1070,7 @@ async function save(extra) {
       if (!d._force && !d.parent_id) { const m = findMatch(d.title, tasks.filter(mine)); if (m) { dupModal(m, { person_id: d.person_id, category: d.category, due_date: d.due_date, due_time: d.due_date ? d.due_time : "", waiting_on: d.waiting_on, priority: d.priority, recurrence: d.recurrence, status: d.status, checklist: d.checklist, notes: note ? [note] : [] }); return; } }
       const row = { title: d.title.trim(), category: d.category || null, priority: d.priority || null, status: d.status || "Not Started", due_date: d.due_date || null, due_time: d.due_date && d.due_time ? d.due_time : null, waiting_on: d.waiting_on || null, person_id: d.person_id || null, owner_id: me.id, recurrence: d.recurrence || null, blocked_by: d.blocked_by || null, checklist: d.checklist, assignee_can_see: d.assignee_can_see !== false, assignee_can: d.assignee_can || DEF_CAN };
       if (d.parent_id) row.parent_id = d.parent_id;
+      const co = (d.co_people || []).filter(id => id !== d.person_id); if (co.length) row.co_people = co;
       const n = await api.insertTask(row);
       if (note) await api.addNote(n.id, note);
       closePanel(); await reload(); toast(`Task #${n.no} created`);
@@ -1013,6 +1089,7 @@ async function save(extra) {
     if (own) {
       Object.assign(patch, { title: d.title.trim(), person_id: d.person_id || null, recurrence: d.recurrence || null, blocked_by: d.blocked_by || null, assignee_can_see: d.assignee_can_see !== false, assignee_can: d.assignee_can || canArr0(t) });
       if ($("#e-validated")) patch.validated = $("#e-validated").checked;
+      if (Array.isArray(t.co_people)) { const co = [...new Set((d.co_people || []).filter(id => id !== patch.person_id))].sort((a, b) => a - b); if (JSON.stringify(co) !== JSON.stringify(coP(t).sort((a, b) => a - b))) patch.co_people = co; }
       if (!patch.title) { toast("The task cannot be empty"); return; }
     }
     Object.assign(patch, extra || {});
@@ -1263,13 +1340,16 @@ function mailText(list) {
   list = list.filter(t => !(t.parent_id && ids.has(t.parent_id)));
   const ps = [...new Set(list.map(t => t.person_id).filter(Boolean))];
   const single = ps.length === 1 && list.every(t => t.person_id === ps[0]) ? people.find(p => p.id === ps[0]) : null;
+  const ccIds = [...new Set(list.flatMap(coP))].filter(id => id !== (single && single.id));
+  const cc = ccIds.map(id => (people.find(p => p.id === id) || {}).email).filter(Boolean).join("; ");
   const first = single ? single.name.split(" ")[0] : "";
   const line = (t, i) => {
     const bits = [`Due: ${t.due_date ? dueText(t) + (cdText(t) ? " (" + cdText(t) + ")" : "") : "not set"}`, `Status: ${t.status}`];
     if (urgentT(t)) bits.push("URGENT");
     let out = `${i + 1}. ${t.title}\n   ${bits.join(" | ")}`;
+    if (coNames(t).length) out += `\n   With: ${[t.person_id ? pName(t.person_id) : "", ...coNames(t)].filter(Boolean).join(", ")}`;
     const c = cl(t);
-    if (c.length) out += `\n   Checklist (${c.filter(x => x.done).length} of ${c.length} done):` + c.map(x => `\n     [${x.done ? "x" : " "}] ${x.text}${itemWho(x) ? " (" + itemWho(x) + ")" : ""}`).join("");
+    if (c.length) out += `\n   Checklist (${c.filter(x => x.done).length} of ${c.length} done):` + c.map(x => `\n     [${x.done ? "x" : " "}] ${x.text}${itemWho(x) ? " (" + itemWho(x) + ")" : ""}${x.due && !x.done ? ` | Due: ${fmt(x.due)}` : ""}${x.note ? ` | ${x.note}` : ""}`).join("");
     const k = kids(t).filter(x => x.status !== "Dropped");
     if (k.length) out += `\n   Subtasks (${k.filter(x => x.status === "Completed").length} of ${k.length} done):` + k.sort((a, b) => a.no - b.no).map((x, j) => {
       const who = x.person_id && x.person_id !== t.person_id ? pName(x.person_id) : "";
@@ -1283,7 +1363,7 @@ function mailText(list) {
   const sorted = list.slice().sort((a, b) => urgency(a) - urgency(b));
   const body = `Hi${first ? " " + first : ""},\n\n${list.length === 1 ? "Please find the task below." : `Please find the ${list.length} tasks below, most urgent first.`} ${list.length === 1 ? "Kindly share an update." : "Kindly share an update on each."}\n\n${sorted.map(line).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
   const subject = list.length === 1 ? `Task: ${list[0].title}` : `${list.length} open tasks${single ? " for " + single.name : ""}${sorted[0] && flag(sorted[0]) === "Overdue" ? " (includes overdue)" : ""}`;
-  return { to: single && single.email ? single.email : "", subject, body, lines: sorted.map(line).join("\n\n") };
+  return { to: single && single.email ? single.email : "", cc, subject, body, lines: sorted.map(line).join("\n\n") };
 }
 /* People who hold a checklist item or a subtask on these tasks but are not the task's own person.
    Each gets a separate email about just their part. */
@@ -1302,7 +1382,7 @@ function partMails(list, start) {
     const owners = [...new Set(parts.map(x => pName(x.t.person_id)).filter(Boolean))];
     const block = ({ t, items, subs }, i) => `${start + i + 1}. ${t.title}${t.due_date ? ` (due ${dueText(t)})` : ""}`
       + (subs.length ? `\n   Your subtask${subs.length > 1 ? "s" : ""}:` + subs.sort((a, b) => a.no - b.no).map((x, j) => `\n     ${start + i + 1}.${j + 1} ${x.title} | Due: ${x.due_date ? dueText(x) + (cdText(x) ? " (" + cdText(x) + ")" : "") : "not set"} | ${x.status}${cl(x).filter(y => !y.done).map(y => `\n         [ ] ${y.text}`).join("")}`).join("") : "")
-      + (items.length ? `\n   Your checklist item${items.length > 1 ? "s" : ""}:` + items.map(x => `\n     [ ] ${x.text}`).join("") : "");
+      + (items.length ? `\n   Your checklist item${items.length > 1 ? "s" : ""}:` + items.map(x => `\n     [ ] ${x.text}${x.due ? ` | Due: ${fmt(x.due)}` : ""}${x.note ? ` | ${x.note}` : ""}`).join("") : "");
     const body = `Hi${first ? " " + first : ""},\n\nYou have ${n === 1 ? "a part" : "parts"} in the ${parts.length === 1 ? "task" : "tasks"} below${owners.length === 1 ? `, which ${owners[0]} is handling` : ""}. Kindly share an update.\n\n${parts.map(block).join("\n\n")}\n\nRegards,\n${me.full_name || ""}`;
     const subject = parts.length === 1 ? `Your part in: ${parts[0].t.title}` : `Your part in ${parts.length} tasks`;
     return { key: String(pid), name: p.name, n, to: p.email || "", subject, body, blocks: parts.map(block).join("\n\n"), owners };
@@ -1313,8 +1393,8 @@ let MAILS = null, MCUR = "main";
    inside other people's tasks), all ticked; untick what to leave out, then write one email. */
 function personItems(pid) {
   const open = tasks.filter(t => mine(t) && isOpen(t));
-  const own = open.filter(t => t.person_id === pid && !(t.parent_id && open.some(x => x.id === t.parent_id))); // a subtask goes with its parent
-  const parts = open.filter(t => t.person_id !== pid && !(t.parent_id && open.some(x => x.id === t.parent_id)) && (cl(t).some(x => !x.done && itemPid(t, x) === pid) || kids(t).some(k => k.person_id === pid && isOpen(k))));
+  const own = open.filter(t => hasPerson(t, pid) && !(t.parent_id && open.some(x => x.id === t.parent_id))); // a subtask goes with its parent
+  const parts = open.filter(t => !hasPerson(t, pid) && !(t.parent_id && open.some(x => x.id === t.parent_id)) && (cl(t).some(x => !x.done && itemPid(t, x) === pid) || kids(t).some(k => k.person_id === pid && isOpen(k))));
   const bySort = (a, b) => urgency(a) - urgency(b);
   return { own: own.sort(bySort), parts: parts.sort(bySort) };
 }
@@ -1359,12 +1439,13 @@ function mailRecips() {
 function mailFields() {
   const m = MAILS.find(x => x.key === MCUR);
   return `${mailRecips()}<div class="fgrid">
-    <label class="f w">To<input id="m-to" type="email" value="${esc(m.to)}" placeholder="name@dynolt.com"></label>${m.key !== "main" && !m.to ? `<p class="sub w" style="margin:-4px 0 0">No email saved for ${esc(m.name)}. Type it here, or add it on the Team page.</p>` : ""}
+    <label class="f w">To<input id="m-to" type="text" value="${esc(m.to)}" placeholder="name@dynolt.com"></label>
+    ${m.key === "main" && (m.cc || MAILS.length === 1) ? `<label class="f w">Cc <span class="sub" style="font-weight:400">others working on it; separate emails with ;</span><input id="m-cc" type="text" value="${esc(m.cc || "")}" placeholder="optional"></label>` : ""}${m.key !== "main" && !m.to ? `<p class="sub w" style="margin:-4px 0 0">No email saved for ${esc(m.name)}. Type it here, or add it on the Team page.</p>` : ""}
     <label class="f w">Subject<input id="m-sub" value="${esc(m.subject)}"></label>
     <label class="f w">Message (edit freely)<textarea id="m-body" class="mono" rows="15">${esc(m.body)}</textarea></label></div>
     <p class="sub" style="margin:10px 0 0">"Open in email app" starts a new email in Outlook or your mail app. Nothing is sent until you press Send there. For long lists, use Copy text.</p>`;
 }
-function mailKeep() { const m = MAILS && MAILS.find(x => x.key === MCUR); if (m && $("#m-to")) { m.to = $("#m-to").value; m.subject = $("#m-sub").value; m.body = $("#m-body").value; } }
+function mailKeep() { const m = MAILS && MAILS.find(x => x.key === MCUR); if (m && $("#m-to")) { m.to = $("#m-to").value; if ($("#m-cc")) m.cc = $("#m-cc").value; m.subject = $("#m-sub").value; m.body = $("#m-body").value; } }
 function mailSwitch(k) { mailKeep(); MCUR = k; $("#mb").innerHTML = mailFields(); }
 function openMail(list) {
   if (!list.length) return toast("Select at least one task");
@@ -1376,7 +1457,9 @@ function openMail(list) {
     `<button class="btn pri" data-act="mailgo">${ic("mail")} Open in email app</button><button class="btn" data-act="mailcopy">Copy text</button>`);
 }
 function mailGo() {
-  const url = `mailto:${encodeURIComponent($("#m-to").value.trim())}?subject=${encodeURIComponent($("#m-sub").value)}&body=${encodeURIComponent($("#m-body").value)}`;
+  const enc = v => v.split(/[;,]/).map(x => x.trim()).filter(Boolean).map(encodeURIComponent).join(";");
+  const cc = $("#m-cc") ? enc($("#m-cc").value) : "";
+  const url = `mailto:${enc($("#m-to").value)}?${cc ? `cc=${cc}&` : ""}subject=${encodeURIComponent($("#m-sub").value)}&body=${encodeURIComponent($("#m-body").value)}`;
   if (url.length > 1900) toast("Long message: if the email opens cut short, use Copy text instead");
   location.href = url;
   if (MAILS && MAILS.length > 1) { mailKeep(); const cur = MAILS.find(x => x.key === MCUR); cur.sent = true; const next = MAILS.find(x => !x.sent);
@@ -1399,7 +1482,7 @@ function loadExcel() {
 const xd = s => s ? new Date(s.slice(0, 10) + "T00:00:00Z") : null;
 const xdt = s => { const d = new Date(s); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4); };
 const COLS = [
-  ["no", "No.", 7, t => t.no], ["title", "Task", 46, t => t.title], ["person", "Assigned to", 16, t => pName(t.person_id) || "Unassigned"],
+  ["no", "No.", 7, t => t.no], ["title", "Task", 46, t => t.title], ["person", "Assigned to", 16, t => pName(t.person_id) || "Unassigned"], ["co", "Also working on it", 22, t => coNames(t).join(", ")],
   ["category", "Category", 13, t => t.category || ""], ["urgent", "Urgent", 8, t => urgentT(t) ? "Yes" : ""], ["status", "Status", 13, t => t.status],
   ["flag", "Flag", 18, t => flag(t)], ["due", "Due date", 12, t => xd(t.due_date)], ["duetime", "Due time", 10, t => t.due_time ? hm(t.due_time) : ""], ["countdown", "Days left", 10, t => { const d = left(t); return isOpen(t) && d !== null ? d : null; }],
   ["completed", "Completed on", 13, t => xd(t.completed_on)], ["validated", "Validated on", 13, t => xd(t.validated_on)],
@@ -1964,6 +2047,10 @@ document.addEventListener("click", async e => {
     if (anchor) setTimeout(() => { const el = document.getElementById(anchor); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }, 80);
     return; }
   const mr = cl0("[data-mrec]"); if (mr) { mailSwitch(mr.dataset.mrec); return; }
+  const idt = cl0("[data-cldet]"); if (idt && editing) { openItem(editing.id, +idt.dataset.cldet); return; }
+  const itk = e.target.closest("[data-itick]"); if (itk) return;
+  const irow = cl0("[data-item]"); if (irow) { const [a, b] = irow.dataset.item.split(":"); openItem(+a, +b); return; }
+  const crm = cl0("[data-corm]"); if (crm && draft) { syncDraft(); draft.co_people = (draft.co_people || []).filter(id => id !== +crm.dataset.corm); redrawKeep(); return; }
   const pmb = cl0("[data-pmail]"); if (pmb) { if (!allow("email")) return toast(OFF_MSG); openPersonMail(+pmb.dataset.pmail); return; }
   const pma = cl0("[data-pmall]"); if (pma) { $$("[data-pm]").forEach(c => c.checked = pma.dataset.pmall === "1"); pmCount(); return; }
   const am = cl0("[data-avmode]"); if (am) { avMode = am.dataset.avmode; render(); return; }
@@ -2007,6 +2094,9 @@ document.addEventListener("click", async e => {
       delyes: async () => { try { await api.deleteTask(editing.id); closePanel(); await reload(); toast("Deleted"); } catch (err) { toast(errMsg(err)); } },
       pmenu: () => $("#pmenu").classList.toggle("open"),
       pmwrite: pmWrite, pmback: () => openPersonMail(PM.pid, true),
+      itsave: () => { const [ti, ii] = a.dataset.it.split(":"); itemSave(+ti, +ii); },
+      itopen: () => { const [ti] = a.dataset.it.split(":"); closeModal(); openTask(+ti); },
+      itsub: () => { const [ti, ii] = a.dataset.it.split(":"); itemToSub(+ti, +ii); },
       mailone: async () => { const id = editing && editing.id; if (!id) return; if (isDirty()) { await save(); if (panelOpen()) return; } const t = tById(id); if (t) openMail([t]); }, mailsel: () => openMail(tasks.filter(t => selected.has(t.id))), mailgo: mailGo, mailcopy: mailCopy,
       selnone: () => { selected.clear(); render(); },
       bulkurgent: async () => { const L = tasks.filter(t => selected.has(t.id) && can(t, "priority")), on = !L.every(urgentT); if (!L.length) return toast("You may not change urgency on the selected tasks"); try { await api.updateMany(L.map(t => t.id), { priority: on ? "HIGH" : null }); await reload(); toast(`${L.length} tasks ${on ? "marked urgent" : "no longer urgent"}`); } catch (err) { toast(errMsg(err)); } },
@@ -2109,6 +2199,9 @@ document.addEventListener("change", async e => {
   if (t.dataset.clp !== undefined && draft) { syncDraft(); const it = draft.checklist[+t.dataset.clp]; it.person_id = t.value ? +t.value : null; if (it.person_id) it.person_name = pName(it.person_id); else { delete it.share; delete it.person_name; } redrawKeep(); return; }
   if (t.dataset.clsh !== undefined && draft) { const it = draft.checklist[+t.dataset.clsh]; if (t.checked) it.share = true; else delete it.share; return; }
   if (t.id === "e-person_id" && draft) { syncDraft(); redrawKeep(); return; }
+  if (t.matches && t.matches("[data-itick]")) { const [a, b] = t.dataset.itick.split(":"); const tk = tById(+a); if (!tk) return; const list = cl(tk).map(y => ({ ...y })); if (!list[+b]) return; list[+b].done = t.checked;
+    try { await api.updateTask(tk.id, { checklist: list }); await reload(); toast(t.checked ? "Item ticked" : "Item reopened"); } catch (err) { t.checked = !t.checked; toast(friendly(err)); } return; }
+  if (t.matches && t.matches("[data-coadd]") && draft) { const v = +t.value; if (v) { syncDraft(); draft.co_people = [...new Set([...(draft.co_people || []), v])]; redrawKeep(); } return; }
   if (t.id === "e-can_see") { $$("[data-right]").forEach(x => x.disabled = !t.checked); const r = $(".rights"); if (r) r.style.opacity = t.checked ? "" : ".5"; return; }
   if (t.dataset.cli !== undefined && draft) { syncDraft(); draft.checklist[+t.dataset.cli].done = t.checked; t.closest(".cli").classList.toggle("done", t.checked); const c = draft.checklist, d = c.filter(x => x.done).length; const pr = $(".prog i"); if (pr) pr.style.width = d / c.length * 100 + "%"; const s = t.closest(".sec").querySelector("h3 .sub"); if (s) s.textContent = `${d} of ${c.length} done`; return; }
   if (t.id === "e-tpl") { const tp = templates.find(x => String(x.id) === t.value); if (tp) { syncDraft(); Object.assign(draft, { title: draft.title || tp.title, category: tp.category, priority: tp.priority, recurrence: tp.recurrence, checklist: (tp.checklist || []).map(x => ({ text: x.text, done: false })) }); drawPanel(); $("#e-tpl").value = t.value; } return; }
