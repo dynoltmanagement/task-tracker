@@ -263,8 +263,8 @@ function msel(key, items, allLabel, noun) {
   const cur = fv(key), names = items.filter(([v]) => cur.includes(String(v))).map(([, l]) => l);
   const label = !cur.length ? allLabel : names.length <= 2 ? names.join(", ") : `${names.length} ${noun}`;
   return `<details class="msel${cur.length ? " on" : ""}" data-ms="${key}"${openMS === key ? " open" : ""}><summary title="${esc(names.join(", ") || allLabel)}"><span class="ml">${esc(label)}</span></summary><div class="mopts">
-    ${items.map(([v, l]) => `<label class="chk"><input type="checkbox" data-mf="${key}" value="${esc(v)}"${cur.includes(String(v)) ? " checked" : ""}> ${esc(l)}</label>`).join("")}
-    ${cur.length ? `<button type="button" class="linkb" data-mclear="${key}">Clear</button>` : ""}</div></details>`;
+    ${cur.length ? `<button type="button" class="mclr" data-mclear="${key}">${ic("x")} Clear ${cur.length > 1 ? `all ${cur.length}` : "selection"}</button>` : ""}
+    ${items.map(([v, l]) => `<label class="chk"><input type="checkbox" data-mf="${key}" value="${esc(v)}"${cur.includes(String(v)) ? " checked" : ""}> ${esc(l)}</label>`).join("")}</div></details>`;
 }
 const blankF = () => ({ q: "", person: "", team: "", cat: "", status: "", urgent: false, flag: "", view: "open", group: F.group });
 
@@ -686,7 +686,7 @@ function taskRow(t) {
 function viewTasks() {
   const S = tasks.filter(inScope), R = filtered(S);
   const vc = { open: S.filter(needsAction).length, closed: S.filter(t => !needsAction(t)).length, all: S.length };
-  const nf = ["person", "cat", "status", "flag"].filter(k => F[k] !== "").length + (F.urgent ? 1 : 0);
+  const nf = ["person", "team", "cat", "status", "flag"].reduce((n, k) => n + fv(k).length, 0) + (F.urgent ? 1 : 0);
   const fl = [["Overdue", "Overdue"], ["today", "Due today"], ["Due soon", "Due in 10 days"], ["No due date", "No due date"], ["On track", "On track"], ["Awaiting validation", "Awaiting validation"], ["blocked", "Blocked"], ["dropreq", "Drop requested"], ["repeat", "Repeating"], ["stale", `No update ${STALE_DAYS}+ days`], ["missing", "Missing details"], ["closed7", "Closed this week"], ["Done", "Done and validated"], ["Dropped", "Dropped"]];
   let h = scopeBar() + `<label class="search m"><input type="search" id="q2" placeholder="Search tasks" value="${esc(F.q)}"></label>
   <div class="toolbar"><div class="seg">${[["open", "Open"], ["closed", "Closed"], ["all", "All"]].map(([k, l]) => `<button class="${F.view === k ? "on" : ""}" data-view="${k}">${l}<span>${vc[k]}</span></button>`).join("")}</div>
@@ -694,14 +694,20 @@ function viewTasks() {
   <button class="btn" data-act="ftog">${ic("list")} Filters${nf ? ` (${nf})` : ""}</button>
   ${LAY.tasks === "board" ? `<select data-boardby style="width:auto;min-height:38px;font-size:13.5px" aria-label="Board columns">${opt([["status", "Columns: status"], ["person", "Columns: person"]], LAY.board, null)}</select>` : `<select data-group style="width:auto;min-height:38px;font-size:13.5px" aria-label="Group by">${opt([["none", "No grouping"], ["person", "Group by person"], ["category", "Group by category"], ["status", "Group by status"], ["due", "Group by due week"]], F.group, null)}</select>`}
   <span class="grow"></span><button class="btn" data-goto="settings#data" title="Import and export live in Settings, Your data">${ic("xls")} Import / export</button></div>`;
+  /* each chosen value shows as a small chip with an x; Clear all appears once anything is chosen */
+  const FI = { person: [...team().map(p => [p.id, p.name]), [0, "Unassigned"]], team: allTeams().map(x => [x, x]), cat: [...allCats(), "(none)"].map(c => [c, c]), status: STAT.map(s => [s, s]), flag: fl };
+  const FN = { person: "Person", team: "Team", cat: "Category", status: "Status", flag: "Flag" };
+  const chip = (k, v, l) => `<span class="fchip"><span class="fk">${FN[k] || k}</span>${esc(l)}<button type="button" data-fchip="${k}" data-fv="${esc(v)}" aria-label="Remove ${esc((FN[k] || k) + " " + l)}">${ic("x")}</button></span>`;
+  const chips = Object.keys(FN).flatMap(k => fv(k).map(v => { const m = FI[k].find(([x]) => String(x) === v); return chip(k, v, m ? m[1] : v); }));
+  if (F.urgent) chips.push(`<span class="fchip">Urgent only<button type="button" data-fchip="urgent" aria-label="Remove Urgent only">${ic("x")}</button></span>`);
   if (showF || nf) h += `<div class="filters">
-    ${scope === "mine" ? msel("person", [...team().map(p => [p.id, p.name]), [0, "Unassigned"]], "Everyone", "people") : ""}
-    ${scope === "mine" && allTeams().length ? msel("team", allTeams().map(x => [x, x]), "All teams", "teams") : ""}
-    ${msel("cat", [...allCats(), "(none)"].map(c => [c, c]), "All categories", "categories")}
-    ${msel("status", STAT.map(s => [s, s]), "All statuses", "statuses")}
+    ${scope === "mine" ? msel("person", FI.person, "Everyone", "people") : ""}
+    ${scope === "mine" && FI.team.length ? msel("team", FI.team, "All teams", "teams") : ""}
+    ${msel("cat", FI.cat, "All categories", "categories")}
+    ${msel("status", FI.status, "All statuses", "statuses")}
     ${msel("flag", fl, "Any flag", "flags")}
     <label class="chk" style="flex:0 0 auto"><input type="checkbox" data-t="urgent"${F.urgent ? " checked" : ""}> Urgent only</label>
-    <button class="btn sm ghost" data-act="clear">Clear filters</button></div>`;
+    ${chips.length ? `<div class="fchips">${chips.join("")}<button class="linkb" data-act="clear">Clear all</button></div>` : ""}</div>`;
   const SEL = tasks.filter(t => selected.has(t.id)), selOwn = SEL.filter(mine).length, selShared = SEL.length - selOwn;
   if (selected.size) h += `<div class="selbar"><b>${selected.size} selected${selShared ? ` <span class="sub" style="color:inherit;opacity:.75">(${selShared} shared with you)</span>` : ""}</b>
     <select data-bulk="status" aria-label="Set status"><option value="">Set status</option>${STAT.filter(s => s !== "Dropped").map(s => `<option>${s}</option>`).join("")}</select>
@@ -2271,6 +2277,10 @@ document.addEventListener("click", async e => {
     if (location.hash.slice(1) !== v) location.hash = v; else render();
     if (anchor) setTimeout(() => { const el = document.getElementById(anchor); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }, 80);
     return; }
+  const fcx = cl0("[data-fchip]"); if (fcx) { const k = fcx.dataset.fchip;
+    if (k === "urgent") F.urgent = false; else F[k] = fv(k).filter(v => v !== fcx.dataset.fv).join("|");
+    if (k === "flag" && F.view === "closed" && !fv("flag").some(x => ["closed7", "Done", "Dropped"].includes(x))) F.view = "open";
+    openMS = ""; render(); return; }
   const mcl = cl0("[data-mclear]"); if (mcl) { F[mcl.dataset.mclear] = ""; openMS = ""; render(); return; }
   if (!cl0(".msel")) { $$("details.msel[open]").forEach(d => d.open = false); openMS = ""; }
   const mr = cl0("[data-mrec]"); if (mr) { mailSwitch(mr.dataset.mrec); return; }
