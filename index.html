@@ -461,7 +461,6 @@ a.tag{text-decoration:none;display:inline-flex;align-items:center;gap:4px}a.tag:
 .card,.tlist,.kpis,.pcard{border-radius:var(--r)}
 .card{padding:20px 20px 18px}
 .card h2{font-size:15.5px;letter-spacing:-.005em}
-.panel{border-radius:22px 0 0 22px;border-right:0}
 .pf{background:transparent}
 .mbox{border-radius:22px}
 .toast{border-radius:99px}
@@ -900,6 +899,28 @@ body.np-attachments #fx-files,body.np-attachments label:has(> #fx-files){display
 @keyframes alin{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.alert{animation:none}}
 @media(max-width:860px){#alerts{top:64px;left:10px;right:10px;width:auto}}
+/* task window: centred and roomy on PC; full screen on phones */
+@media(min-width:861px){
+  .panel{top:50%;left:50%;right:auto;bottom:auto;width:min(1000px,calc(100vw - 96px));height:min(900px,calc(100vh - 56px));border-radius:26px;
+    transform:translate(-50%,-47%) scale(.985);opacity:0;visibility:hidden;transition:transform .2s ease,opacity .2s ease,visibility 0s linear .2s}
+  .p-open .panel{transform:translate(-50%,-50%);opacity:1;visibility:visible;transition:transform .2s ease,opacity .2s ease}
+  .panel .ph{padding:20px 34px 18px}.panel .ph h2{font-size:19px}
+  .panel .pb{padding:26px 34px 34px}
+  .panel .pf{padding:16px 34px;gap:10px}
+  .panel .fgrid{gap:16px 22px}
+  .panel .sec{margin-top:30px}
+  .panel .sec h3{font-size:13.5px;margin-bottom:12px}
+}
+@media(min-width:861px) and (prefers-reduced-motion:reduce){.panel,.p-open .panel{transition:none}}
+/* task form: rarely used fields fold under More options */
+details.more{margin-top:18px;border-top:1px solid var(--g-rule,var(--line));padding-top:12px}
+details.more>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--ink2);padding:4px 0}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::before{content:"";width:7px;height:7px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg);margin:0 4px 0 2px;transition:transform .15s}
+details.more[open]>summary::before{transform:rotate(45deg)}
+details.more>summary .sub{font-weight:500}
+details.more>.fgrid{margin-top:12px}
+details.more>summary:focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:6px}
 /* v50: glass. One set of rules for light and dark. A coloured backdrop gives the frost something to show;
    panes are clear tinted glass with a bright top edge; floating panes are frosted heavier so text stays sharp. */
 :root{
@@ -963,7 +984,6 @@ html body .panel,html body .mbox,html body .pop,html body .menu .dd,html body .m
   background:var(--g-float)!important;-webkit-backdrop-filter:blur(34px) saturate(190%)!important;backdrop-filter:blur(34px) saturate(190%)!important;
   border:1px solid var(--g-edge)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 30px 70px -30px rgba(14,40,34,.5)!important}
 :root[data-mode=dark] .panel,:root[data-mode=dark] .mbox,:root[data-mode=dark] .pop,:root[data-mode=dark] .menu .dd,:root[data-mode=dark] .mopts{box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 30px 70px -26px rgba(0,0,0,.9)!important}
-html body .panel{border-right:0!important}
 /* menus that open inside another glass pane cannot frost (the browser only blurs behind the outer pane), so they are near solid */
 html body .mopts,html body .menu .dd{background:#fafcfb!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 :root[data-mode=dark] .mopts,:root[data-mode=dark] .menu .dd{background:#1a201f!important}
