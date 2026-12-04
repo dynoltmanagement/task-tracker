@@ -924,7 +924,8 @@ details.more>summary:focus-visible{outline:2px solid var(--brand);outline-offset
 /* v50: glass. Real glass needs strong colour behind it: soft colour orbs sit behind everything,
    panes are clear tinted glass with a bright rim and a light sheen across the top, floating panes frost heavier. */
 :root{
-  --g-pane:linear-gradient(180deg,rgba(255,255,255,.30) 0%,rgba(255,255,255,0) 32%),linear-gradient(135deg,rgba(255,255,255,.50) 0%,rgba(255,255,255,.20) 42%,rgba(255,255,255,.10) 72%,rgba(255,255,255,.22) 100%);
+  --g-grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .075 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --g-pane:var(--g-grain),linear-gradient(180deg,rgba(255,255,255,.30) 0%,rgba(255,255,255,0) 32%),linear-gradient(135deg,rgba(255,255,255,.50) 0%,rgba(255,255,255,.20) 42%,rgba(255,255,255,.10) 72%,rgba(255,255,255,.22) 100%);
   --g-blur:blur(26px) saturate(190%);
   --g-edge:rgba(255,255,255,.72);
   --g-lift:inset 0 1px 0 rgba(255,255,255,.95),inset 1px 0 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.22),inset -1px 0 0 rgba(255,255,255,.14),0 30px 60px -30px rgba(18,52,66,.48),0 4px 14px -6px rgba(18,52,66,.14);
@@ -932,7 +933,8 @@ details.more>summary:focus-visible{outline:2px solid var(--brand);outline-offset
   --g-field:rgba(255,255,255,.48);--g-hover:rgba(255,255,255,.32);--g-rule:rgba(255,255,255,.5);
   --g-float:rgba(248,252,251,.62);--g-bar:rgba(255,255,255,.26)}
 :root[data-mode=dark]{
-  --g-pane:linear-gradient(180deg,rgba(255,255,255,.07) 0%,rgba(255,255,255,0) 30%),linear-gradient(135deg,rgba(255,255,255,.13) 0%,rgba(255,255,255,.045) 42%,rgba(255,255,255,.02) 72%,rgba(255,255,255,.06) 100%);
+  --g-grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .065 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --g-pane:var(--g-grain),linear-gradient(180deg,rgba(255,255,255,.07) 0%,rgba(255,255,255,0) 30%),linear-gradient(135deg,rgba(255,255,255,.13) 0%,rgba(255,255,255,.045) 42%,rgba(255,255,255,.02) 72%,rgba(255,255,255,.06) 100%);
   --g-edge:rgba(255,255,255,.15);
   --g-lift:inset 0 1px 0 rgba(255,255,255,.24),inset 1px 0 0 rgba(255,255,255,.08),inset 0 -1px 0 rgba(255,255,255,.04),0 30px 64px -28px rgba(0,0,0,.9),0 4px 14px -6px rgba(0,0,0,.45);
   --g-tile:rgba(255,255,255,.05);--g-tile-edge:rgba(255,255,255,.10);
@@ -949,16 +951,16 @@ html body{background:linear-gradient(160deg,#eef3f4 0%,#e7eef0 55%,#e2eaec 100%)
 #orbs i:nth-child(4){width:24vmax;height:24vmax;right:2vw;bottom:-4vh;background:radial-gradient(circle,#ffc878 0%,#ffa54a 45%,rgba(255,165,74,0) 70%);opacity:.32}
 :root[data-mode=dark] #orbs i:nth-child(1){opacity:.5}:root[data-mode=dark] #orbs i:nth-child(2){opacity:.42}:root[data-mode=dark] #orbs i:nth-child(3){opacity:.38}:root[data-mode=dark] #orbs i:nth-child(4){opacity:.24}
 @media(max-width:860px){#orbs i:nth-child(1){width:70vmax;height:70vmax;top:-26vmax;right:-30vmax}#orbs i:nth-child(2){width:60vmax;height:60vmax;left:-32vmax}}
-html body::before,html body::after{opacity:.22!important;filter:saturate(.8)!important}
-:root[data-mode=dark] body::before,:root[data-mode=dark] body::after{opacity:.12!important;filter:saturate(1.2)!important}
+html body::before,html body::after{opacity:.38!important;filter:saturate(.8)!important}
+:root[data-mode=dark] body::before,:root[data-mode=dark] body::after{opacity:.2!important;filter:saturate(1.2)!important}
 /* panes */
 html body .card,html body .kpis,html body .pcard,html body .bcol,html body .filters,html body .tlist,html body .hero,html body .lcard{
   background:var(--g-pane)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;
   border:1px solid var(--g-edge)!important;box-shadow:var(--g-lift)!important}
-html body .side{background:var(--g-bar)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;border:0!important;border-right:1px solid var(--g-edge)!important;box-shadow:inset -1px 0 0 rgba(255,255,255,.08)!important}
+html body .side{background:var(--g-grain),var(--g-bar)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;border:0!important;border-right:1px solid var(--g-edge)!important;box-shadow:inset -1px 0 0 rgba(255,255,255,.08)!important}
 html body .top{background:transparent!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:blur(16px) saturate(160%)!important;backdrop-filter:blur(16px) saturate(160%)!important}
 @media(max-width:860px){
-  html body .mtop,html body .tabbar{background:var(--g-bar)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;border-color:var(--g-edge)!important}
+  html body .mtop,html body .tabbar{background:var(--g-grain),var(--g-bar)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;border-color:var(--g-edge)!important}
   html body .kpis{background:none!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
   html body .kpi,html body .kpi:nth-child(n){background:var(--g-pane)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;border:1px solid var(--g-edge)!important;box-shadow:var(--g-lift)!important}}
 /* tiles and fields inside panes */
@@ -980,7 +982,7 @@ html body .side .nav a.on{background:var(--g-tile)!important;box-shadow:inset 0 
 html body .seg{background:var(--g-tile)!important;border-color:var(--g-tile-edge)!important}
 /* floating: side panel, dialogs, menus */
 html body .panel,html body .mbox,html body .pop,html body .menu .dd,html body .mopts{
-  background:var(--g-float)!important;-webkit-backdrop-filter:blur(34px) saturate(190%)!important;backdrop-filter:blur(34px) saturate(190%)!important;
+  background:var(--g-grain),var(--g-float)!important;-webkit-backdrop-filter:blur(34px) saturate(190%)!important;backdrop-filter:blur(34px) saturate(190%)!important;
   border:1px solid var(--g-edge)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 30px 70px -30px rgba(14,40,34,.5)!important}
 :root[data-mode=dark] .panel,:root[data-mode=dark] .mbox,:root[data-mode=dark] .pop,:root[data-mode=dark] .menu .dd,:root[data-mode=dark] .mopts{box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 30px 70px -26px rgba(0,0,0,.9)!important}
 /* menus that open inside another glass pane cannot frost (the browser only blurs behind the outer pane), so they are near solid */
