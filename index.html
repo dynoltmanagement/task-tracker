@@ -921,37 +921,36 @@ details.more[open]>summary::before{transform:rotate(45deg)}
 details.more>summary .sub{font-weight:500}
 details.more>.fgrid{margin-top:12px}
 details.more>summary:focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:6px}
-/* v50: glass. One set of rules for light and dark. A coloured backdrop gives the frost something to show;
-   panes are clear tinted glass with a bright top edge; floating panes are frosted heavier so text stays sharp. */
+/* v50: glass. Real glass needs strong colour behind it: soft colour orbs sit behind everything,
+   panes are clear tinted glass with a bright rim and a light sheen across the top, floating panes frost heavier. */
 :root{
-  --g-pane:linear-gradient(150deg,rgba(255,255,255,.46) 0%,rgba(255,255,255,.20) 58%,rgba(255,255,255,.30) 100%);
-  --g-blur:blur(24px) saturate(185%);
-  --g-edge:rgba(255,255,255,.62);
-  --g-lift:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(255,255,255,.18),0 26px 56px -32px rgba(14,62,50,.42),0 2px 8px -4px rgba(14,62,50,.10);
-  --g-tile:rgba(255,255,255,.34);--g-tile-edge:rgba(255,255,255,.66);
-  --g-field:rgba(255,255,255,.52);--g-hover:rgba(255,255,255,.38);--g-rule:rgba(255,255,255,.55);
-  --g-float:rgba(247,251,250,.70);--g-bar:rgba(255,255,255,.40)}
+  --g-pane:linear-gradient(180deg,rgba(255,255,255,.30) 0%,rgba(255,255,255,0) 32%),linear-gradient(135deg,rgba(255,255,255,.50) 0%,rgba(255,255,255,.20) 42%,rgba(255,255,255,.10) 72%,rgba(255,255,255,.22) 100%);
+  --g-blur:blur(26px) saturate(190%);
+  --g-edge:rgba(255,255,255,.72);
+  --g-lift:inset 0 1px 0 rgba(255,255,255,.95),inset 1px 0 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.22),inset -1px 0 0 rgba(255,255,255,.14),0 30px 60px -30px rgba(18,52,66,.48),0 4px 14px -6px rgba(18,52,66,.14);
+  --g-tile:rgba(255,255,255,.30);--g-tile-edge:rgba(255,255,255,.62);
+  --g-field:rgba(255,255,255,.48);--g-hover:rgba(255,255,255,.32);--g-rule:rgba(255,255,255,.5);
+  --g-float:rgba(248,252,251,.62);--g-bar:rgba(255,255,255,.26)}
 :root[data-mode=dark]{
-  --g-pane:linear-gradient(150deg,rgba(255,255,255,.11) 0%,rgba(255,255,255,.035) 58%,rgba(255,255,255,.07) 100%);
-  --g-edge:rgba(255,255,255,.12);
-  --g-lift:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(255,255,255,.03),0 28px 60px -30px rgba(0,0,0,.85),0 2px 8px -4px rgba(0,0,0,.4);
-  --g-tile:rgba(255,255,255,.045);--g-tile-edge:rgba(255,255,255,.09);
-  --g-field:rgba(255,255,255,.06);--g-hover:rgba(255,255,255,.05);--g-rule:rgba(255,255,255,.07);
-  --g-float:rgba(22,28,27,.66);--g-bar:rgba(18,23,22,.48)}
-/* backdrop */
-html body{background:
-  radial-gradient(760px 560px at 100% 0%,rgba(30,199,154,.30) 0%,transparent 68%),
-  radial-gradient(680px 620px at -6% 46%,rgba(96,140,255,.16) 0%,transparent 66%),
-  radial-gradient(720px 520px at 58% 108%,rgba(30,199,154,.22) 0%,transparent 68%),
-  radial-gradient(520px 420px at 96% 92%,rgba(255,190,120,.12) 0%,transparent 70%),
-  linear-gradient(165deg,#f3f7f5 0%,#ecf2ef 55%,#e6eeeb 100%) fixed!important;background-attachment:fixed!important}
-:root[data-mode=dark] body{background:
-  radial-gradient(760px 560px at 100% 0%,rgba(30,199,154,.24) 0%,transparent 68%),
-  radial-gradient(680px 620px at -6% 46%,rgba(88,110,255,.16) 0%,transparent 66%),
-  radial-gradient(720px 520px at 58% 108%,rgba(30,199,154,.14) 0%,transparent 68%),
-  linear-gradient(165deg,#0e1312 0%,#0b0f0e 55%,#090c0b 100%) fixed!important;background-attachment:fixed!important}
-html body::before,html body::after{opacity:.38!important;filter:saturate(.8)!important}
-:root[data-mode=dark] body::before,:root[data-mode=dark] body::after{opacity:.2!important;filter:saturate(1.2)!important}
+  --g-pane:linear-gradient(180deg,rgba(255,255,255,.07) 0%,rgba(255,255,255,0) 30%),linear-gradient(135deg,rgba(255,255,255,.13) 0%,rgba(255,255,255,.045) 42%,rgba(255,255,255,.02) 72%,rgba(255,255,255,.06) 100%);
+  --g-edge:rgba(255,255,255,.15);
+  --g-lift:inset 0 1px 0 rgba(255,255,255,.24),inset 1px 0 0 rgba(255,255,255,.08),inset 0 -1px 0 rgba(255,255,255,.04),0 30px 64px -28px rgba(0,0,0,.9),0 4px 14px -6px rgba(0,0,0,.45);
+  --g-tile:rgba(255,255,255,.05);--g-tile-edge:rgba(255,255,255,.10);
+  --g-field:rgba(255,255,255,.065);--g-hover:rgba(255,255,255,.055);--g-rule:rgba(255,255,255,.08);
+  --g-float:rgba(18,24,27,.6);--g-bar:rgba(12,17,19,.42)}
+/* backdrop: base tint plus colour orbs (#orbs) that the glass blurs */
+html body{background:linear-gradient(160deg,#eef3f4 0%,#e7eef0 55%,#e2eaec 100%) fixed!important;background-attachment:fixed!important}
+:root[data-mode=dark] body{background:linear-gradient(160deg,#0a0f11 0%,#070b0d 55%,#05080a 100%) fixed!important;background-attachment:fixed!important}
+#orbs{position:fixed;inset:0;z-index:-2;overflow:hidden;pointer-events:none}
+#orbs i{position:absolute;border-radius:50%;filter:blur(36px)}
+#orbs i:nth-child(1){width:48vmax;height:48vmax;right:-12vmax;top:-16vmax;background:radial-gradient(circle at 42% 42%,#3ee6b8 0%,#16b88f 45%,rgba(22,184,143,0) 70%);opacity:.72}
+#orbs i:nth-child(2){width:40vmax;height:40vmax;left:-14vmax;top:24vh;background:radial-gradient(circle at 55% 45%,#6f9bff 0%,#4a6fe8 45%,rgba(74,111,232,0) 70%);opacity:.55}
+#orbs i:nth-child(3){width:36vmax;height:36vmax;left:34vw;bottom:-18vmax;background:radial-gradient(circle,#b597ff 0%,#8d6bf0 45%,rgba(141,107,240,0) 70%);opacity:.45}
+#orbs i:nth-child(4){width:24vmax;height:24vmax;right:2vw;bottom:-4vh;background:radial-gradient(circle,#ffc878 0%,#ffa54a 45%,rgba(255,165,74,0) 70%);opacity:.32}
+:root[data-mode=dark] #orbs i:nth-child(1){opacity:.5}:root[data-mode=dark] #orbs i:nth-child(2){opacity:.42}:root[data-mode=dark] #orbs i:nth-child(3){opacity:.38}:root[data-mode=dark] #orbs i:nth-child(4){opacity:.24}
+@media(max-width:860px){#orbs i:nth-child(1){width:70vmax;height:70vmax;top:-26vmax;right:-30vmax}#orbs i:nth-child(2){width:60vmax;height:60vmax;left:-32vmax}}
+html body::before,html body::after{opacity:.22!important;filter:saturate(.8)!important}
+:root[data-mode=dark] body::before,:root[data-mode=dark] body::after{opacity:.12!important;filter:saturate(1.2)!important}
 /* panes */
 html body .card,html body .kpis,html body .pcard,html body .bcol,html body .filters,html body .tlist,html body .hero,html body .lcard{
   background:var(--g-pane)!important;-webkit-backdrop-filter:var(--g-blur)!important;backdrop-filter:var(--g-blur)!important;
@@ -996,6 +995,7 @@ html body .shade,html body .modal{background:rgba(24,40,35,.16)!important;-webki
 </style>
 </head>
 <body>
+<div id="orbs" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <section class="login" id="login" hidden>
   <div class="lart la1" aria-hidden="true"></div><div class="lart la2" aria-hidden="true"></div><div class="lart la3" aria-hidden="true"></div>
   <form class="lcard" id="lform" autocomplete="on">
