@@ -110,6 +110,11 @@ function makeApi() {
     async jobTitles() { const r = await sb.from("job_titles").select("*").order("name"); return r.error ? null : r.data; },
     async titleNames() { const r = await sb.rpc("job_title_names"); return r.error ? null : r.data; },
     async setMyTitle(t) { return ok(await sb.rpc("set_my_job_title", { t })); },
+    /* forward requests (update 17): null when the database does not have them yet */
+    async fwdReqs() { const r = await sb.from("forward_requests").select("*").order("created_at", { ascending: false }).limit(300); return r.error ? null : r.data; },
+    async requestForward(p_task, p_to, p_note) { return ok(await sb.rpc("request_forward", { p_task, p_to, p_note })); },
+    async decideForward(p_id, p_ok, p_reason) { return ok(await sb.rpc("decide_forward", { p_id, p_ok, p_reason })); },
+    async cancelForward(p_id) { ok(await sb.rpc("cancel_forward", { p_id })); },
     async signOut() { await sb.auth.signOut(); },
     async changePassword(password) { ok(await sb.auth.updateUser({ password })); },
     async verifyPassword(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },
@@ -213,7 +218,7 @@ function sampleData(owner) {
 }
 
 /* =========================================================== state */
-let jobTitles = null, signupTitles = null, site = null, emailReq = null, rules = null, avMode = null, parentInfo = new Map();
+let jobTitles = null, fwdReqs = [], fwdOk = false, signupTitles = null, site = null, emailReq = null, rules = null, avMode = null, parentInfo = new Map();
 /* Team members can be allowed to see every checklist item and subtask given to them (update 13). */
 const partsReady = () => people.some(p => "see_parts" in p);
 /* Admin preview: an admin opens the tracker as a chosen person sees it (their pages, buttons and limits),
@@ -237,12 +242,12 @@ function allow(k) {
   return true;
 }
 const OFF_MSG = "Your admin has switched this off for your account";
-const ACT_PERM = { impundo: "import_export", impundogo: "import_export", bulkdel: "delete_tasks", backup: "import_export", restore: "import_export", export: "import_export", import: "import_export", exportsel: "import_export", exportrep: "import_export", xlgo: "import_export", impgo: "import_export", rstgo: "import_export",
+const ACT_PERM = { fwdask: "forward", frsend: "forward", impundo: "import_export", impundogo: "import_export", bulkdel: "delete_tasks", backup: "import_export", restore: "import_export", export: "import_export", import: "import_export", exportsel: "import_export", exportrep: "import_export", xlgo: "import_export", impgo: "import_export", rstgo: "import_export",
   forward: "forward", bulkfwd: "forward", bfgo: "forward", mailone: "email", mailsel: "email", pmwrite: "email", mailgo: "email", mailcopy: "email", savepw: "change_password", delacct: "delete_account", delacctgo: "delete_account", emreq: "change_email", saveuser: "change_username",
   new: "create_tasks", dup: "create_tasks", del: "delete_tasks", delyes: "delete_tasks", addsub: "subtasks", nsubadd: "subtasks", splitsub: "subtasks", bulkdone: "bulk", bulkurgent: "bulk",
   addcat: "categories", install: "install", savename: "change_name", avclear: "change_picture", bell: "notifications" };
 /* Every key the admin can switch off per person. Shown as body classes (np-<key>) so the matching controls disappear. */
-const PERM_KEYS = ["calendar", "reports", "team", "templates", "create_tasks", "delete_tasks", "subtasks", "bulk", "board", "recurring", "blocked_by", "attachments", "forward", "email",
+const PERM_KEYS = ["calendar", "reports", "team", "templates", "create_tasks", "delete_tasks", "subtasks", "bulk", "board", "recurring", "blocked_by", "attachments", "forward", "forward_free", "assign_others", "email",
   "share_tracker", "categories", "import_export", "notifications", "install", "dark_mode", "change_name", "change_picture", "change_username", "change_password", "change_email", "delete_account"];
 function paintPerms() { PERM_KEYS.forEach(k => document.body.classList.toggle("np-" + k, !allow(k))); if (!allow("board") && LAY.tasks === "board") LAY.tasks = "list"; }
 let fwdTree = new Map(); // your task id -> copies of it in other people's trackers (update 14)
@@ -301,7 +306,9 @@ const selfPids = () => !me ? [] : people.filter(p => p.owner_id === me.id && ((p
 const selfTask = t => mine(t) && !!t.person_id && selfPids().includes(t.person_id);
 /* "Assigned to me": tasks others gave you, plus tasks in your own tracker that are in your name. */
 const forMe = t => !mine(t) || selfTask(t);
-const inScope = t => scope === "shared" ? forMe(t) : mine(t);
+/* Without "give tasks to other people", your own tasks and the ones given to you are one tracker. */
+const canAssign = () => allow("assign_others");
+const inScope = t => !canAssign() ? true : scope === "shared" ? forMe(t) : mine(t);
 const isOpen = t => t.status !== "Completed" && t.status !== "Dropped";
 const awaiting = t => t.status === "Completed" && !t.validated;
 const needsAction = t => isOpen(t) || awaiting(t);
@@ -325,7 +332,7 @@ function flag(t) {
 }
 const dropReq = t => !!t.drop_requested && isOpen(t);
 const isStale = t => isOpen(t) && (!t.updated_on || days(t.updated_on, TODAY()) > STALE_DAYS);
-const missingList = t => isOpen(t) && mine(t) ? [!t.person_id && "assignee", !t.due_date && "due date", !t.category && "category", !t.status && "status"].filter(Boolean) : [];
+const missingList = t => isOpen(t) && mine(t) ? [!t.person_id && canAssign() && "assignee", !t.due_date && "due date", !t.category && "category", !t.status && "status"].filter(Boolean) : [];
 const missing = t => missingList(t).length > 0;
 const closed7 = t => !needsAction(t) && t.updated_on && days(t.updated_on, TODAY()) <= 7;
 const urgency = t => { if (!needsAction(t)) return 1e7; if (awaiting(t)) return -0.5; const d = left(t); return (d === null ? 1e6 : d) + (t.due_time ? dueMin(t) / 1440 * 0.5 : 0.5) - (urgentT(t) ? 0.25 : 0); };
@@ -436,7 +443,7 @@ const VIEWS = { profile: ["My profile", "team"], today: ["Today", "home"], tasks
 function view() { const v = (location.hash || "#today").slice(1); if (v === "accounts") return "today"; if (PAGE_PERM[v] && !allow(v)) return "today"; return VIEWS[v] ? v : "today"; }
 function attention() { const T = tasks.filter(mine); return T.filter(dropReq).length + T.filter(t => flag(t) === "Overdue").length + T.filter(dueToday).length + T.filter(awaiting).length; }
 function renderShell() {
-  const v = view(), T = tasks.filter(mine);
+  const v = view(), T = tasks.filter(t => mine(t) || (!canAssign() && forMe(t)));
   const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["calendar"], ["reports"], ["team", team().length], ["templates", templates.length || ""], ["settings"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
   const mi = nav.findIndex(([k]) => ["team", "templates", "settings"].includes(k));
   $("#nav").innerHTML = nav.map(([k, c], i) => `${i === mi ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("")
@@ -449,7 +456,7 @@ function renderShell() {
   $("#menm").textContent = nm; $("#meem").textContent = jt; $("#meem").title = jt; $("#meem").hidden = !jt;
   const mini = $(".shell").classList.contains("mini"), sb = $(".sbtn");
   sb.innerHTML = ic(mini ? "chevr" : "chevl"); sb.title = sb.ariaLabel = mini ? "Expand sidebar" : "Collapse sidebar";
-  const n = attention() + newOthers().length + noteSugg().length;
+  const n = attention() + newOthers().length + noteSugg().length + frToDecide().length;
   $$("[data-badge]").forEach(b => { b.hidden = !n; b.textContent = n > 99 ? "99+" : n; });
   $$('[data-act="bell"]').forEach(b => b.innerHTML = ic("bell"));
   $("#add").innerHTML = `${ic("plus")} New task`; $("#fab").innerHTML = ic("plus");
@@ -503,6 +510,7 @@ function showLogin() {
   paintMode();
 }
 function scopeBar() {
+  if (!canAssign()) return "";
   if (!tasks.some(forMe)) { scope = "mine"; return ""; }
   const c = k => tasks.filter(t => k === "shared" ? forMe(t) : mine(t)).filter(needsAction).length;
   return `<div class="seg" style="margin-bottom:14px">${[["mine", "My tracker"], ["shared", "Assigned to me"]].map(([k, l]) => `<button class="${scope === k ? "on" : ""}" data-scope="${k}">${l}<span>${c(k)}</span></button>`).join("")}</div>`;
@@ -521,11 +529,12 @@ function bellPop() {
   if (od.length) h += row("flag", pl(od.length, "task") + " overdue", "Oldest: " + esc(od.sort((a, b) => left(a) - left(b))[0].title), 'data-pf="Overdue"');
   if (td.length) h += row("cal", pl(td.length, "task") + " due today", esc(td.map(t => t.title + (t.due_time ? " (" + hm(t.due_time) + ")" : "")).slice(0, 2).join(", ")), 'data-pf="today"');
   const dr = T.filter(dropReq); if (dr.length) h += row("flag", pl(dr.length, "drop request") + " to confirm", esc(dr.map(t => "#" + t.no + " " + t.title).slice(0, 2).join(", ")), 'data-pf="dropreq"');
+  const fq = frToDecide(); if (fq.length) h += `<h4>Forward requests to approve</h4>` + fq.slice(0, 6).map(r => { const t = tById(r.task_id); return `<a href="#tasks" data-open="${t.id}">${ic("up")}<span><b>#${t.no} ${esc(t.title)}</b><br><span class="sub">${esc(r.by_name || "Someone")} asks to pass it to ${esc(r.to_name)} · ${ago(r.created_at)}</span></span></a>`; }).join("");
   if (aw.length) h += row("check", pl(aw.length, "task") + " awaiting your validation", "Check the work, then press Validate & close", 'data-pf="Awaiting validation"');
   if (bl.length) h += row("lock", pl(bl.length, "task") + " blocked", "Waiting for another task to finish", 'data-pf="blocked"');
   if (no.length) h += `<h4>New from others</h4>` + no.slice(0, 6).map(a => { const t = tById(a.task_id); return `<a href="#today" data-open="${t.id}">${av(a.author_name, 1)}<span><b>#${t.no} ${esc(t.title)}</b><br><span class="sub">${esc(a.author_name)}: ${esc(a.body)} · ${ago(a.created_at)}</span></span></a>`; }).join("");
   const ns = noteSugg(); if (ns.length) h += `<h4>New colleagues</h4><div class="sglist pops">${ns.slice(0, 6).map(a => sgRow(a, true)).join("")}</div>${ns.length > 6 ? `<a href="#team" data-gocol="1"><span class="sub">See all ${ns.length} under Colleagues</span></a>` : ""}`;
-  if (!od.length && !td.length && !aw.length && !bl.length && !no.length && !ns.length) h += `<div class="empty">All clear. Nothing needs you right now.</div>`;
+  if (!od.length && !td.length && !aw.length && !bl.length && !no.length && !ns.length && !fq.length) h += `<div class="empty">All clear. Nothing needs you right now.</div>`;
   return h + `</div>`;
 }
 function toggleBell(btn) {
@@ -546,7 +555,9 @@ function alertCandidates() {
   const od = tasks.filter(t => isOpen(t) && flag(t) === "Overdue" && (mine(t) || isAssignee(t)));
   const asg = tasks.filter(t => !mine(t) && isOpen(t) && isAssignee(t));
   const its = []; tasks.filter(t => !mine(t) && isOpen(t)).forEach(t => cl(t).forEach(x => { if (!x.done && myItem(t, x)) its.push({ t, x }); }));
-  return { od: od.map(t => ({ t, k: `od:${t.id}:${t.due_date}${t.due_time || ""}` })), asg: asg.map(t => ({ t, k: `as:${t.id}` })), its: its.map(o => ({ ...o, k: `it:${o.t.id}:${nmKey(o.x.text)}` })) };
+  const fr = frToDecide().map(r => ({ r, t: tById(r.task_id), k: `fr:${r.id}` }));
+  const frd = fwdReqs.filter(r => r.requested_by === me.id && (r.status === "approved" || r.status === "declined") && tById(r.task_id)).map(r => ({ r, t: tById(r.task_id), k: `frd:${r.id}` }));
+  return { fr, frd, od: od.map(t => ({ t, k: `od:${t.id}:${t.due_date}${t.due_time || ""}` })), asg: asg.map(t => ({ t, k: `as:${t.id}` })), its: its.map(o => ({ ...o, k: `it:${o.t.id}:${nmKey(o.x.text)}` })) };
 }
 function checkAlerts() {
   if (!me || preview || (ADMIN_ONLY && me.is_admin) || !tasks) return;
@@ -554,7 +565,8 @@ function checkAlerts() {
   const first = !st, seen = new Set(st ? st.seen : []), C = alertCandidates();
   const fresh = k => !seen.has(k);
   const nOd = C.od.filter(o => fresh(o.k)), nAs = first ? [] : C.asg.filter(o => fresh(o.k)), nIt = first ? [] : C.its.filter(o => fresh(o.k));
-  [...C.od, ...C.asg, ...C.its].forEach(o => seen.add(o.k));
+  const nFr = first ? [] : C.fr.filter(o => fresh(o.k)), nFd = first ? [] : C.frd.filter(o => fresh(o.k));
+  [...C.od, ...C.asg, ...C.its, ...C.fr, ...C.frd].forEach(o => seen.add(o.k));
   ls.set(alertKey(), JSON.stringify({ seen: [...seen].slice(-800) }));
   if (!popsOn()) return;
   const giver = t => { const o = sugg.find(x => x.id === t.owner_id); return o ? o.full_name || o.email : ""; };
@@ -562,6 +574,8 @@ function checkAlerts() {
   else if (nAs.length > 1) showAlert("new", `${pl(nAs.length, "new task")} for you`, nAs.slice(0, 3).map(o => o.t.title).join(", ") + (nAs.length > 3 ? "..." : ""), { scope: "shared" });
   if (nIt.length === 1) { const { t, x } = nIt[0]; showAlert("new", "New checklist item for you", `${x.text} · in ${t.title}${x.due ? " · due " + fmt(x.due) : ""}`, { open: t.id }); }
   else if (nIt.length > 1) showAlert("new", `${pl(nIt.length, "new checklist item")} for you`, nIt.slice(0, 3).map(o => o.x.text).join(", ") + (nIt.length > 3 ? "..." : ""), { scope: "shared" });
+  nFr.slice(0, 3).forEach(({ r, t }) => showAlert("new", "Forward request", `${r.by_name || "Someone"} asks to pass #${t.no} ${t.title} to ${r.to_name}`, { open: t.id }));
+  nFd.slice(0, 3).forEach(({ r, t }) => showAlert(r.status === "approved" ? "new" : "od", r.status === "approved" ? "Forward approved" : "Forward declined", `#${t.no} ${t.title} · ${r.to_name}${r.reason ? " · " + r.reason : ""}`, { open: t.id }));
   if (nOd.length === 1) { const t = nOd[0].t; showAlert("od", "Task overdue", `#${t.no} ${t.title} · ${cdText(t) || "past its due date"}`, { open: t.id }); }
   else if (nOd.length > 1) showAlert("od", `${pl(nOd.length, "task")} overdue`, nOd.slice(0, 3).map(o => o.t.title).join(", ") + (nOd.length > 3 ? "..." : ""), { flag: "Overdue" });
 }
@@ -598,11 +612,11 @@ function viewToday() {
   const att = sec("Overdue", sortU(T.filter(t => flag(t) === "Overdue")), "flag") + sec("Due in the next 3 days", sortU(O.filter(t => left(t) !== null && left(t) >= 0 && left(t) <= 3 && flag(t) !== "Overdue")), "cal") + sec("Drop requests to confirm", T.filter(dropReq), "flag") + sec("Awaiting your validation", T.filter(awaiting), "check") + sec("Blocked", O.filter(blockedT), "lock") + sec("Urgent, no due date", O.filter(t => urgentT(t) && !t.due_date), "flag");
   h += `<div class="grid2"><div class="card"><h2>Needs your attention</h2><div class="alist">${att || `<div class="empty">Nothing urgent. Good week.</div>`}</div></div><div class="stack">`;
   /* my tasks group by person; tasks shared with me group by the person who gave them */
-  const groups = {}; for (const t of T.filter(needsAction)) { const p = mine(t) ? String(t.person_id || 0) : "s" + t.owner_id; (groups[p] = groups[p] || []).push(t); }
+  const groups = {}; for (const t of T.filter(needsAction)) { const p = mine(t) ? (canAssign() ? String(t.person_id || 0) : "0") : "s" + t.owner_id; (groups[p] = groups[p] || []).push(t); }
   const giver = id => { const o = sugg.find(x => x.id === id); return o ? o.full_name || o.email : "Shared with me"; };
   const rows = Object.entries(groups).map(([p, G]) => ({ p, open: G.filter(isOpen).length, od: G.filter(t => flag(t) === "Overdue").length, av: G.filter(awaiting).length })).sort((a, b) => b.od - a.od || b.open - a.open);
-  const lab = p => p[0] === "s" ? giver(p.slice(1)) : +p ? pName(+p) : "Unassigned", pf = p => p[0] === "s" ? -1 : p;
-  h += `<div class="card"><h2>${scope === "shared" ? "Who gave you work" : "Team workload"}</h2><div class="tw"><table class="t"><thead><tr><th>${scope === "shared" ? "From" : "Person"}</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">To validate</th></tr></thead><tbody>${rows.map(r => `<tr class="click" data-pf-person="${pf(r.p)}"><td><span class="row" style="gap:8px">${av(lab(r.p), 1)}${esc(lab(r.p))}</span></td><td class="n">${r.open}</td><td class="n${r.od ? " hot" : ""}">${r.od}</td><td class="n">${r.av}</td></tr>`).join("") || `<tr><td colspan="4" class="sub">Nothing open.</td></tr>`}</tbody></table></div></div>`;
+  const lab = p => p[0] === "s" ? giver(p.slice(1)) : +p ? pName(+p) : canAssign() ? "Unassigned" : "Your own tasks", pf = p => p[0] === "s" ? -1 : p;
+  h += `<div class="card"><h2>${!canAssign() ? "Where your work comes from" : scope === "shared" ? "Who gave you work" : "Team workload"}</h2><div class="tw"><table class="t"><thead><tr><th>${scope === "shared" || !canAssign() ? "From" : "Person"}</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">To validate</th></tr></thead><tbody>${rows.map(r => `<tr class="click" data-pf-person="${pf(r.p)}"><td><span class="row" style="gap:8px">${av(lab(r.p), 1)}${esc(lab(r.p))}</span></td><td class="n">${r.open}</td><td class="n${r.od ? " hot" : ""}">${r.od}</td><td class="n">${r.av}</td></tr>`).join("") || `<tr><td colspan="4" class="sub">Nothing open.</td></tr>`}</tbody></table></div></div>`;
   const ids = new Set(T.map(t => t.id)), A = activity.filter(a => ids.has(a.task_id)).slice(0, 10);
   h += `<div class="card act"><h2>Recent activity</h2>${A.map(a => { const t = tById(a.task_id), other = byOther(a); return `<a href="#today" data-open="${t.id}" class="${other ? "other" : ""}">${av(a.author_name || "?", 1)}<span class="body"><b>#${t.no} ${esc(t.title)}</b><div>${esc(a.body)}</div><span class="tiny">${esc(a.author_name || "")} · ${ago(a.created_at)}</span></span></a>`; }).join("") || `<span class="sub">Changes and updates will show here.</span>`}</div></div></div>`;
   return h;
@@ -685,7 +699,7 @@ const shortDate = s => { const d = new Date(s); return `${d.getDate()} ${MON[d.g
 function taskRow(t) {
   const ago2 = t.updated_on ? days(t.updated_on, TODAY()) : null, c = cl(t), cd = c.filter(x => x.done).length, b = blockedT(t);
   const cn = coNames(t);
-  const who = mine(t) ? (t.person_id ? `<span class="who">${av(pName(t.person_id), 1)}${esc(pName(t.person_id))}${cn.length ? ` <span class="coplus" title="Also working on it: ${esc(cn.join(", "))}">+${cn.length}</span>` : ""}</span>` : cn.length ? `<span class="who sub">With ${esc(cn.join(", "))}</span>` : `<span class="who sub">Unassigned</span>`) : `<span class="chip c-blue">Shared with you</span>`;
+  const who = mine(t) ? (t.person_id ? `<span class="who">${av(pName(t.person_id), 1)}${esc(pName(t.person_id))}${cn.length ? ` <span class="coplus" title="Also working on it: ${esc(cn.join(", "))}">+${cn.length}</span>` : ""}</span>` : cn.length ? `<span class="who sub">With ${esc(cn.join(", "))}</span>` : canAssign() ? `<span class="who sub">Unassigned</span>` : "") : canAssign() ? `<span class="chip c-blue">Shared with you</span>` : `<span class="chip c-blue">From ${esc(frOwnerName(t))}</span>`;
   return `<div class="trow${needsAction(t) ? "" : " closed"}${flag(t) === "Overdue" ? " od" : ""}${selected.has(t.id) ? " sel" : ""}${openUpd.has(t.id) ? " xo" : ""}" data-u="${needsAction(t) ? segKind(t) : "done"}" data-id="${t.id}">
     <span class="ckc">${true ? `<input type="checkbox" data-sel="${t.id}" aria-label="Select task ${t.no}"${selected.has(t.id) ? " checked" : ""}>` : ""}</span>
     <span class="no">#${t.no}</span>
@@ -715,8 +729,8 @@ function viewTasks() {
   const chips = Object.keys(FN).flatMap(k => fv(k).map(v => { const m = FI[k].find(([x]) => String(x) === v); return chip(k, v, m ? m[1] : v); }));
   if (F.urgent) chips.push(`<span class="fchip">Urgent only<button type="button" data-fchip="urgent" aria-label="Remove Urgent only">${ic("x")}</button></span>`);
   if (showF || nf) h += `<div class="filters">
-    ${scope === "mine" ? msel("person", FI.person, "Everyone", "people") : ""}
-    ${scope === "mine" && FI.team.length ? msel("team", FI.team, "All teams", "teams") : ""}
+    ${scope === "mine" && canAssign() ? msel("person", FI.person, "Everyone", "people") : ""}
+    ${scope === "mine" && canAssign() && FI.team.length ? msel("team", FI.team, "All teams", "teams") : ""}
     ${msel("cat", FI.cat, "All categories", "categories")}
     ${msel("status", FI.status, "All statuses", "statuses")}
     ${msel("flag", fl, "Any flag", "flags")}
@@ -725,7 +739,7 @@ function viewTasks() {
   const SEL = tasks.filter(t => selected.has(t.id)), selOwn = SEL.filter(mine).length, selShared = SEL.length - selOwn;
   if (selected.size) h += `<div class="selbar"><b>${selected.size} selected${selShared ? ` <span class="sub" style="color:inherit;opacity:.75">(${selShared} shared with you)</span>` : ""}</b>
     <select data-bulk="status" aria-label="Set status"><option value="">Set status</option>${STAT.filter(s => s !== "Dropped").map(s => `<option>${s}</option>`).join("")}</select>
-    ${selOwn ? `<select data-bulk="person_id" aria-label="Assign to"><option value="">Assign to</option>${team().map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}<option value="0">Unassigned</option></select>` : ""}
+    ${selOwn && canAssign() ? `<select data-bulk="person_id" aria-label="Assign to"><option value="">Assign to</option>${team().map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}<option value="0">Unassigned</option></select>` : ""}
     <select data-bulk="category" aria-label="Category"><option value="">Category</option>${allCats().map(c => `<option>${esc(c)}</option>`).join("")}</select>
     <input type="date" data-bulk="due_date" aria-label="Set due date" title="Set due date">
     ${selOwn ? `<select data-bulk="access" aria-label="Assignee access"><option value="">Assignee access</option><option value="hide">Hide from assignee</option><option value="show">Show to assignee</option><option value="view">View only (no edits)</option><option value="update">Default rights</option><option value="edit">Allow all edits</option></select>` : ""}
@@ -1006,6 +1020,7 @@ async function openTask(id, preset) {
   if (!t0) return;
   editing = t0; draft = { ...t0, checklist: cl(t0).map(x => ({ ...x })), co_people: coP(t0), ...(preset || {}) };
   if (preset && preset.checklist) draft.checklist = preset.checklist.map(x => ({ text: x.text, done: false }));
+  if (!id && !canAssign()) { draft.person_id = null; draft.co_people = []; draft.checklist.forEach(x => { delete x.person_id; delete x.share; }); }
   const replacing = panelOpen() && history.state && history.state.layer === "panel";
   drawPanel(preset); openPanel();
   if (!arguments[2]) { try { if (replacing) history.replaceState(snapState({ layer: "panel", id: id ? +id : null }), ""); else { saveState(); history.pushState(snapState({ layer: "panel", id: id ? +id : null }), ""); } } catch (e) {} }
@@ -1028,15 +1043,16 @@ function drawPanel(preset) {
   else if (t.parent_id) h += `<div class="plink sub">&#8627; Part of a task you can no longer see</div>`;
   if (isNew && templates.length && !t.parent_id) h += `<label class="f" style="margin-bottom:14px">Start from a template<select id="e-tpl">${opt(templates.map(x => [x.id, x.name]), "", "Blank task")}</select></label>`;
   if (!isNew && dropReq(t0)) h += own ? `<div class="note err"><b>Drop requested</b>${t0.person_id ? ` by ${esc(pName(t0.person_id))}` : ""}. The reason is in the change history below. <div class="row" style="margin-top:8px"><button type="button" class="btn danger sm" data-act="dropok">Approve drop</button><button type="button" class="btn sm" data-act="dropno">Keep task</button></div></div>` : `<div class="note">You asked to drop this task. Waiting for the owner to confirm. <button type="button" class="linkb" data-act="dropcancel">Withdraw request</button></div>`;
+  if (!isNew) h += frBanner(t0, own);
   if (!own && isMember(t0)) h += `<div class="note">A checklist item on this task is shared with you. You can tick <b>your</b> items and add updates; everything else is read only.</div>`;
-  else if (!own) h += `<div class="note">${canArr(t0).length ? `Shared with you. You may: <b>${esc(rightsText(canArr(t0)))}</b>. Only the owner can change the assignee or validate it.` : "Shared with you as <b>view only</b>. You can read it but not change it."} You can forward it to your own team.</div>`;
+  else if (!own) h += `<div class="note">${canArr(t0).length ? `Shared with you. You may: <b>${esc(rightsText(canArr(t0)))}</b>. Only the owner can change the assignee or validate it.` : "Shared with you as <b>view only</b>. You can read it but not change it."}${!allow("forward") ? "" : askFwd() ? ` To pass it on, use Ask to forward. ${esc(frOwnerName(t0))} approves first.` : " You can forward it to your own team."}</div>`;
   if (preset && preset.status === "Dropped") h += `<div class="note err">You are dropping this task. Write the reason in the update box, then Save. It stays under the Closed tab.</div>`;
   h += `<textarea class="ttl" id="e-title" rows="2" placeholder="What needs to be done?"${d_("title")}>${esc(t.title)}</textarea>
   ${isNew ? "" : `<div class="pills" role="radiogroup" aria-label="Status">${statOpts(t0).map(s => `<button type="button" data-st="${s}" class="${t.status === s ? "on" : ""}"${d_("status")}><i class="dot" style="background:${SCOL[s]}"></i>${s}</button>`).join("")}</div>`}
   <div class="fgrid">
-    <label class="f">Assigned to${own ? `<select id="e-person_id">${opt(team().map(p => [p.id, p.name]), t.person_id || "", "Unassigned")}${newColleagues().length ? `<optgroup label="Colleagues with an account (joins your team)">${newColleagues().map(a => `<option value="acc:${esc(a.id)}">${esc(a.full_name || a.email)}</option>`).join("")}</optgroup>` : ""}</select>` : `<input value="You" disabled>`}</label>
-    <label class="f">Category${own ? `<select id="e-category">${opt([...new Set([...allCats(), t.category].filter(Boolean))].map(x => [x, x]), t.category || "", "None")}</select>` : `<input id="e-category" value="${esc(t.category || "")}"${d_("category")}>`}</label>
-    ${own && coReady() ? coField(t) : !own && coNames(t).length ? `<div class="f w"><span>Also working on it</span><div class="cochips">${coNames(t).map(n => `<span class="cochip">${esc(n)}</span>`).join("")}</div></div>` : ""}
+    ${own && !canAssign() ? (t.person_id && !selfTask(t) ? `<label class="f">Assigned to<input value="${esc(pName(t.person_id))}" disabled></label>` : "") : `<label class="f">Assigned to${own ? `<select id="e-person_id">${opt(team().map(p => [p.id, p.name]), t.person_id || "", "Unassigned")}${newColleagues().length ? `<optgroup label="Colleagues with an account (joins your team)">${newColleagues().map(a => `<option value="acc:${esc(a.id)}">${esc(a.full_name || a.email)}</option>`).join("")}</optgroup>` : ""}</select>` : `<input value="You" disabled>`}</label>`}
+    <label class="f${own && !canAssign() && !(t.person_id && !selfTask(t)) ? " w" : ""}">Category${own ? `<select id="e-category">${opt([...new Set([...allCats(), t.category].filter(Boolean))].map(x => [x, x]), t.category || "", "None")}</select>` : `<input id="e-category" value="${esc(t.category || "")}"${d_("category")}>`}</label>
+    ${own && coReady() && canAssign() ? coField(t) : !own && coNames(t).length ? `<div class="f w"><span>Also working on it</span><div class="cochips">${coNames(t).map(n => `<span class="cochip">${esc(n)}</span>`).join("")}</div></div>` : ""}
     <label class="f w">Due<span class="dt"><input type="date" id="e-due_date" value="${esc(t.due_date || "")}"${d_("due")}><input type="time" id="e-due_time" value="${esc((t.due_time || "").slice(0, 5))}" aria-label="Due time (optional)"${d_("due")}></span>${cn("due") ? `<span class="quick"><button type="button" data-due="0">Today</button><button type="button" data-due="1">Tomorrow</button><button type="button" data-due="7">+1 week</button><button type="button" data-due="30">+1 month</button></span>` : ""}</label>
     <label class="chk w"${cn("priority") ? "" : ' style="opacity:.6"'}><input type="checkbox" id="e-urgent"${urgentT(t) ? " checked" : ""}${d_("priority")}> ${ic("flag")} Urgent</label></div>`;
   /* one "Waiting on" covers both another task (#12) and anything else (a supplier, a PO, a person) */
@@ -1074,9 +1090,9 @@ function drawPanel(preset) {
   /* new task: list subtasks now; they are created together with the task */
   if (isNew && !t.parent_id && allow("subtasks")) {
     const S = t._subs || [];
-    h += `<div class="sec"><h3>${ic("tasks")} Subtasks <span class="sub">${S.length ? `${pl(S.length, "subtask")}, created with the task` : "separate tasks with their own person, date and status"}</span></h3>
+    h += `<div class="sec"><h3>${ic("tasks")} Subtasks <span class="sub">${S.length ? `${pl(S.length, "subtask")}, created with the task` : canAssign() ? "separate tasks with their own person, date and status" : "separate tasks with their own date and status"}</span></h3>
       ${S.length ? `<div class="nsubs">${S.map((x, i) => `<div class="nsub"><span class="no">${i + 1}</span><span class="grow"><b>${esc(x.title)}</b><span class="sub">${esc([x.person_id ? pName(x.person_id) : "", x.due_date ? "Due " + fmt(x.due_date) : "Same due date as the task"].filter(Boolean).join(" · "))}</span></span><button type="button" class="btn icon ghost sm" data-nsubdel="${i}" aria-label="Remove ${esc(x.title)}">${ic("x")}</button></div>`).join("")}</div>` : ""}
-      <div class="nsubadd"><input id="e-subnew" placeholder="Add a subtask and press Enter"><select id="e-subwho" aria-label="Who does this subtask">${opt(team().map(p => [p.id, p.name]), "", "Anyone")}</select><input type="date" id="e-subdue" aria-label="Subtask due date"><button type="button" class="btn" data-act="nsubadd">Add</button></div></div>`;
+      <div class="nsubadd${canAssign() ? "" : " np"}"><input id="e-subnew" placeholder="Add a subtask and press Enter">${canAssign() ? `<select id="e-subwho" aria-label="Who does this subtask">${opt(team().map(p => [p.id, p.name]), "", "Anyone")}</select>` : ""}<input type="date" id="e-subdue" aria-label="Subtask due date"><button type="button" class="btn" data-act="nsubadd">Add</button></div></div>`;
   }
   /* subtasks */
   if (!isNew && (own || canBreak(t0))) {
@@ -1096,7 +1112,7 @@ function drawPanel(preset) {
   /* change history is for the owner only; people the task is shared with still see updates */
   if (!isNew && own) h += `<div class="sec"><h3>${ic("list")} Change history <span class="sub">who changed what</span></h3><div class="hist hchg" id="hist"><span class="sub">Loading...</span></div></div>`;
   $("#pb").innerHTML = h;
-  $("#pfoot").innerHTML = `${upd ? `<button class="btn pri" data-act="save">${isNew ? (t.parent_id ? "Create subtask" : "Create task") : "Save"}</button>` : `<button class="btn" data-act="close">Close</button>`}${!isNew && own && awaiting(t0) ? `<button class="btn brand" data-act="validate">${ic("check")} Validate &amp; close</button>` : ""}${!isNew && cn("status") && isOpen(t0) && t.status !== "Completed" ? `<button class="btn" data-act="done">Mark completed</button>` : ""}${!isNew && !own && isOpen(t0) ? `<button class="btn" data-act="forward">${ic("up")} Forward</button>` : ""}${!isNew && isAssignee(t0) && can(t0, "status") && isOpen(t0) && !t0.drop_requested ? `<button class="btn ghost" data-act="dropask">Request to drop</button>` : ""}<span class="grow"></span>${!isNew ? `<div class="menu" id="pmenu"><button class="btn icon" data-act="pmenu" aria-label="More actions">${ic("more")}</button><div class="dd"><button data-act="mailone">${ic("mail")} Email this task</button>${own ? `<button data-act="savetplfrom">${ic("tpl")} Save as template</button><button data-act="dup">${ic("plus")} Duplicate</button><button data-act="del" class="danger">${ic("x")} Delete for good</button>` : `<button data-act="forward">${ic("up")} Forward or split</button>`}</div></div>` : ""}
+  $("#pfoot").innerHTML = `${upd ? `<button class="btn pri" data-act="save">${isNew ? (t.parent_id ? "Create subtask" : "Create task") : "Save"}</button>` : `<button class="btn" data-act="close">Close</button>`}${!isNew && own && awaiting(t0) ? `<button class="btn brand" data-act="validate">${ic("check")} Validate &amp; close</button>` : ""}${!isNew && cn("status") && isOpen(t0) && t.status !== "Completed" ? `<button class="btn" data-act="done">Mark completed</button>` : ""}${!isNew && !own && isOpen(t0) && allow("forward") ? askFwd() ? (frMine(t0.id).some(r => r.status === "pending") ? "" : `<button class="btn" data-act="fwdask">${ic("up")} Ask to forward</button>`) : `<button class="btn" data-act="forward">${ic("up")} Forward</button>` : ""}${!isNew && isAssignee(t0) && can(t0, "status") && isOpen(t0) && !t0.drop_requested ? `<button class="btn ghost" data-act="dropask">Request to drop</button>` : ""}<span class="grow"></span>${!isNew ? `<div class="menu" id="pmenu"><button class="btn icon" data-act="pmenu" aria-label="More actions">${ic("more")}</button><div class="dd"><button data-act="mailone">${ic("mail")} Email this task</button>${own ? `<button data-act="savetplfrom">${ic("tpl")} Save as template</button><button data-act="dup">${ic("plus")} Duplicate</button><button data-act="del" class="danger">${ic("x")} Delete for good</button>` : allow("forward") && !askFwd() ? `<button data-act="forward">${ic("up")} Forward or split</button>` : ""}</div></div>` : ""}
   <div class="confirm" id="cf">Delete task #${t0.no} for good? Use Dropped to keep the record. <button class="btn danger sm" data-act="delyes">Delete</button><button class="btn sm" data-act="delno">Keep</button></div>`;
 }
 function syncDraft() {
@@ -1187,7 +1203,7 @@ function openItem(tid, i) {
   openModal("Checklist item", `<p class="sub" style="margin:-4px 0 12px">In <b>${esc(t.title)}</b>${t.person_id ? `, ${esc(pName(t.person_id))}'s task` : ""}</p>
     <div class="fgrid">
       <label class="f w">Item<input id="it-text" value="${esc(x.text)}"${full ? "" : " disabled"}></label>
-      ${own ? `<label class="f">Person<select id="it-person">${opt(team().map(p => [p.id, p.name]), pid || "", "Anyone")}</select></label>` : `<label class="f">Person<input value="${esc(pid ? pName(pid) || x.person_name || "" : "Anyone")}" disabled></label>`}
+      ${own && canAssign() ? `<label class="f">Person<select id="it-person">${opt(team().map(p => [p.id, p.name]), pid || "", "Anyone")}</select></label>` : `<label class="f">Person<input value="${esc(pid ? pName(pid) || x.person_name || "" : "Anyone")}" disabled></label>`}
       <label class="f">Due date<input id="it-due" type="date" value="${esc(x.due || "")}"${full ? "" : " disabled"}></label>
       <label class="f w">Remarks<textarea id="it-note" rows="3"${full ? "" : " disabled"} placeholder="Latest status, what is pending">${esc(x.note || "")}</textarea></label>
       <label class="chk w"><input type="checkbox" id="it-done"${x.done ? " checked" : ""}${tick ? "" : " disabled"}> Done</label>
@@ -1278,7 +1294,7 @@ async function save(extra) {
       const n = await api.insertTask(row);
       if (note) await api.addNote(n.id, note);
       const pend = ($("#e-subnew")?.value || "").trim(); /* typed but not added yet */
-      const subs = [...(d._subs || []), ...(pend ? [{ title: pend, person_id: +$("#e-subwho").value || null, due_date: $("#e-subdue").value || null }] : [])].filter(x => x.title.trim()); let subFail = 0;
+      const subs = [...(d._subs || []), ...(pend ? [{ title: pend, person_id: ($("#e-subwho") ? +$("#e-subwho").value || null : null), due_date: $("#e-subdue").value || null }] : [])].filter(x => x.title.trim()); let subFail = 0;
       for (const x of subs) {
         try { await api.insertTask({ title: x.title.trim(), parent_id: n.id, owner_id: me.id, person_id: x.person_id || null, status: "Not Started", category: row.category, due_date: x.due_date || row.due_date, due_time: x.due_date ? null : row.due_time, assignee_can_see: false, assignee_can: DEF_CAN }); }
         catch (e) { subFail++; }
@@ -1449,6 +1465,62 @@ async function fxApply(taskIds) {
   }
   return failed;
 }
+/* ---------- forward requests ----------
+   Without "forward without approval" (or without "give tasks to other people"), someone given a task
+   asks its owner to pass it on. The owner approves (a linked task for the colleague is made in the
+   owner's tracker) or declines with a reason. */
+const askFwd = () => fwdOk && allow("forward") && !(allow("forward_free") && canAssign());
+const frOwnerName = t => { const o = sugg.find(x => x.id === t.owner_id); return o ? o.full_name || o.email : "the person who gave it to you"; };
+const frToDecide = () => fwdReqs.filter(r => r.status === "pending" && r.requested_by !== me.id && (tById(r.task_id) || {}).owner_id === me.id);
+const frMine = id => fwdReqs.filter(r => r.task_id === id && r.requested_by === me.id);
+function fwdAskModal(t) {
+  const list = sugg.filter(a => a.id !== me.id && a.id !== t.owner_id).sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email));
+  if (!list.length) { toast("No colleague has an account yet to pass it to"); return; }
+  FRT = t;
+  openModal(`Ask to forward #${t.no}`, `<p style="margin-top:0"><b>#${t.no} ${esc(t.title)}</b></p>
+    <p class="sub" style="margin:0 0 12px">${esc(frOwnerName(t))} gave you this task, so they approve before it goes to someone else.</p>
+    <label class="f">Forward to<select id="fr-to">${opt(list.map(a => [a.id, a.full_name || a.email]), "", "Choose a colleague")}</select></label>
+    <label class="f" style="margin-top:10px">Why (optional)<textarea id="fr-note" rows="3" placeholder="For example: Kesav handles this site"></textarea></label>`,
+    `<button class="btn pri" data-act="frsend">Send request</button><button class="btn" data-act="mclose">Cancel</button>`);
+}
+let FRT = null;
+/* after a request changes, show the open task again with its new state (unless it has unsaved edits) */
+const frRefresh = async id => { if (editing && editing.id === id && !isDirty()) await openTask(id); };
+async function fwdAskGo() {
+  const to = $("#fr-to").value; if (!to) { toast("Choose who it should go to"); return; }
+  const btn = $('[data-act="frsend"]'); btn.disabled = true;
+  try { await api.requestForward(FRT.id, to, $("#fr-note").value); closeModal(); await reload(); await frRefresh(FRT.id); toast(`Request sent to ${frOwnerName(FRT)}`); }
+  catch (e) { btn.disabled = false; toast(errMsg(e)); }
+}
+async function fwdDecide(id, ok) {
+  const r = fwdReqs.find(x => x.id === id), t = r && tById(r.task_id); if (!r || !t) return;
+  if (!ok) {
+    openModal("Decline the forward", `<p style="margin-top:0">${esc(r.by_name || "They")} asked to pass <b>#${t.no} ${esc(t.title)}</b> to ${esc(r.to_name)}. Tell them why not.</p><label class="f">Reason<textarea id="fr-why" rows="3"></textarea></label>`,
+      `<button class="btn danger" data-act="frno" data-id="${id}">Decline</button><button class="btn" data-act="mclose">Cancel</button>`);
+    return;
+  }
+  try {
+    const a = { id: r.to_user, full_name: r.to_name, email: r.to_email || "" };
+    if (r.to_user && !sugg.some(x => x.id === r.to_user)) sugg.push(a);
+    const pid = r.to_user ? await addColleague(r.to_user) : null; if (!pid) throw new Error(`${r.to_name} no longer has an account`);
+    const nt = await api.insertTask({ title: t.title, person_id: pid, owner_id: me.id, parent_id: t.id, status: "Not Started", due_date: t.due_date || null, due_time: t.due_time || null, category: t.category || null, assignee_can_see: true });
+    await api.decideForward(id, true, `Now task #${nt.no} for ${r.to_name}`);
+    await reload(); await frRefresh(t.id); toast(`Forwarded: #${nt.no} is now with ${r.to_name}`);
+  } catch (e) { toast(errMsg(e)); }
+}
+async function fwdDeclineGo(id) {
+  const why = $("#fr-why").value.trim(); if (!why) { toast("Write a reason"); return; }
+  try { await api.decideForward(id, false, why); closeModal(); const r = fwdReqs.find(x => x.id === id); await reload(); if (r) await frRefresh(r.task_id); toast("Declined"); } catch (e) { toast(errMsg(e)); }
+}
+function frBanner(t0, own) {
+  if (!fwdOk) return "";
+  if (own) return fwdReqs.filter(r => r.task_id === t0.id && r.status === "pending" && r.requested_by !== me.id).map(r => `<div class="note"><b>${esc(r.by_name || "Someone")}</b> asks to forward this to <b>${esc(r.to_name)}</b>${r.note ? `: ${esc(r.note)}` : "."}
+    <div class="row" style="margin-top:8px"><button type="button" class="btn pri sm" data-fra="${r.id}">Approve</button><button type="button" class="btn sm" data-frd="${r.id}">Decline</button></div></div>`).join("");
+  const r = frMine(t0.id)[0]; if (!r || r.status === "cancelled") return "";
+  if (r.status === "pending") return `<div class="note">Waiting for ${esc(frOwnerName(t0))} to approve forwarding this to <b>${esc(r.to_name)}</b>. <button type="button" class="btn ghost sm" data-frc="${r.id}">Withdraw</button></div>`;
+  if (r.status === "approved") return `<div class="note">${esc(frOwnerName(t0))} approved forwarding this to <b>${esc(r.to_name)}</b>.${r.reason ? " " + esc(r.reason) + "." : ""}</div>`;
+  return `<div class="note err">${esc(frOwnerName(t0))} declined forwarding this to <b>${esc(r.to_name)}</b>${r.reason ? `: ${esc(r.reason)}` : "."}</div>`;
+}
 function splitModal(parent, mode) {
   fxReset();
   const fwdMode = mode === "fwd", T = team();
@@ -1460,7 +1532,7 @@ function drawSplit() {
   const { parent, mode, rows } = SPL, fwdMode = mode === "fwd", T = team();
   openModal(fwdMode ? `Forward #${parent.no}` : `Subtasks for #${parent.no}`, `<p style="margin-top:0"><b>#${parent.no} ${esc(parent.title)}</b>${parent.due_date ? ` · due ${esc(dueText(parent))}` : ""}</p>
     ${fwdMode ? `<p class="sub" style="margin:0 0 10px">Forward the whole task to one person, or add rows to split it into parts for different people. The new tasks go into <b>your</b> tracker, linked to this one. The owner sees how many are done, not your tracker.</p>` : `<p class="sub" style="margin:0 0 10px">Each row becomes a subtask in your tracker, linked to #${parent.no}.</p>`}
-    <div class="splits">${rows.map((r, i) => `<div class="splitrow"><input data-sp="title" data-i="${i}" value="${esc(r.title)}" placeholder="${fwdMode && rows.length === 1 ? "Task" : "Part " + (i + 1)}" aria-label="Title"><select data-sp="person_id" data-i="${i}" aria-label="Person">${opt(T.map(p => [p.id, p.name]), r.person_id, fwdMode ? "Choose person" : (mine(parent) ? "Unassigned" : "Me"))}</select><input type="date" data-sp="due" data-i="${i}" value="${esc(r.due)}" aria-label="Due date">${rows.length > 1 ? `<button type="button" class="btn icon ghost" data-sprm="${i}" aria-label="Remove row">${ic("x")}</button>` : ""}</div>`).join("")}</div>
+    <div class="splits">${rows.map((r, i) => `<div class="splitrow${fwdMode || canAssign() ? "" : " np"}"><input data-sp="title" data-i="${i}" value="${esc(r.title)}" placeholder="${fwdMode && rows.length === 1 ? "Task" : "Part " + (i + 1)}" aria-label="Title">${fwdMode || canAssign() ? `<select data-sp="person_id" data-i="${i}" aria-label="Person">${opt(T.map(p => [p.id, p.name]), r.person_id, fwdMode ? "Choose person" : (mine(parent) ? "Unassigned" : "Me"))}</select>` : ""}<input type="date" data-sp="due" data-i="${i}" value="${esc(r.due)}" aria-label="Due date">${rows.length > 1 ? `<button type="button" class="btn icon ghost" data-sprm="${i}" aria-label="Remove row">${ic("x")}</button>` : ""}</div>`).join("")}</div>
     <button type="button" class="btn" style="margin-top:8px" data-act="spadd">${ic("plus")} ${fwdMode && rows.length === 1 ? "Split into parts" : "Add another part"}</button>
     ${fxHtml()}
     ${seeTick("sp-see")}
@@ -2210,8 +2282,8 @@ function friendly(err) { const m = (err && err.message) || String(err); const k 
 async function reload() {
   if (!me || loading) return; loading = true;
   try {
-    const [d, A, N, FW, SG, JT] = await Promise.all([api.loadAll(), api.activity().catch(() => []), api.notes().catch(() => []), (api.forwarded ? api.forwarded() : Promise.resolve([])).catch(() => []), (api.suggestions ? api.suggestions() : Promise.resolve([])).catch(() => []), (api.jobTitles ? api.jobTitles() : Promise.resolve(null)).catch(() => null)]);
-    jobTitles = JT; fwd = new Map((FW || []).map(r => [r.parent_id, r])); sugg = SG || [];
+    const [d, A, N, FW, SG, JT, FR] = await Promise.all([api.loadAll(), api.activity().catch(() => []), api.notes().catch(() => []), (api.forwarded ? api.forwarded() : Promise.resolve([])).catch(() => []), (api.suggestions ? api.suggestions() : Promise.resolve([])).catch(() => []), (api.jobTitles ? api.jobTitles() : Promise.resolve(null)).catch(() => null), (api.fwdReqs ? api.fwdReqs() : Promise.resolve(null)).catch(() => null)]);
+    jobTitles = JT; fwdReqs = FR || []; fwdOk = FR !== null; fwd = new Map((FW || []).map(r => [r.parent_id, r])); sugg = SG || [];
     fwdTree = new Map(); if (api.forwardTree && (FW || []).length) { try { for (const r of await api.forwardTree()) { if (!fwdTree.has(r.root_id)) fwdTree.set(r.root_id, []); fwdTree.get(r.root_id).push(r); } } catch (e) {} }
     notesBy = new Map(); for (const n of N || []) { if (!notesBy.has(n.task_id)) notesBy.set(n.task_id, []); notesBy.get(n.task_id).push(n); }
     tasks = d.tasks; people = d.people; cats = d.categories; profiles = d.profiles; templates = d.templates || []; activity = A || [];
@@ -2319,7 +2391,7 @@ document.addEventListener("click", async e => {
   if (!cl0("#pop") && !cl0('[data-act="bell"]') && $("#pop").innerHTML) $("#pop").innerHTML = "";
   if (!cl0("#pmenu") && $("#pmenu")) $("#pmenu").classList.remove("open");
   const pf = cl0("[data-pf]"); if (pf) { e.preventDefault(); $("#pop").innerHTML = ""; const v = pf.dataset.pf; F = { ...blankF(), flag: v, view: "open" }; location.hash = "tasks"; render(); return; }
-  const pp = cl0("[data-pf-person]"); if (pp) { const p = +pp.dataset.pfPerson; scope = p === -1 ? "shared" : "mine"; F = { ...blankF(), person: p === -1 ? "" : String(p) }; location.hash = "tasks"; render(); return; }
+  const pp = cl0("[data-pf-person]"); if (pp) { const p = +pp.dataset.pfPerson; scope = p === -1 ? "shared" : "mine"; F = { ...blankF(), person: p === -1 || !canAssign() ? "" : String(p) }; location.hash = "tasks"; render(); return; }
   const o = cl0("[data-open]"); if (o) { e.preventDefault(); $("#pop").innerHTML = ""; openTask(o.dataset.open); return; }
   const sc = cl0("[data-scope]"); if (sc) { reload.scoped = true; scope = sc.dataset.scope; render(); return; }
   const vw = cl0("[data-view]"); if (vw) { F.view = vw.dataset.view; if (F.view === "open") F.flag = fv("flag").filter(x => !["closed7", "Done", "Dropped"].includes(x)).join("|"); render(); return; }
@@ -2388,6 +2460,11 @@ document.addEventListener("click", async e => {
   const clx = cl0("[data-clx]"); if (clx) { e.preventDefault(); syncDraft(); draft.checklist.splice(+clx.dataset.clx, 1); redrawKeep(); return; }
   const fo = cl0("[data-fopen]"); if (fo) { const w = window.open("", "_blank"); try { const url = await api.fileUrl(editing.owner_id, editing.id, fo.dataset.fopen); if (w) w.location = url; else location.href = url; } catch (err) { if (w) w.close(); toast(errMsg(err)); } return; }
   const fd = cl0("[data-fdel]"); if (fd) { try { await api.removeFile(editing.owner_id, editing.id, fd.dataset.fdel); loadFiles(editing); toast("File deleted"); } catch (err) { toast(errMsg(err)); } return; }
+  const frq = cl0("[data-fra],[data-frd],[data-frc]");
+  if (frq) {
+    if (frq.dataset.frc) { try { const r = fwdReqs.find(x => x.id === +frq.dataset.frc); await api.cancelForward(+frq.dataset.frc); await reload(); if (r) await frRefresh(r.task_id); toast("Request withdrawn"); } catch (err) { toast(errMsg(err)); } return; }
+    frq.disabled = true; await fwdDecide(+(frq.dataset.fra || frq.dataset.frd), !!frq.dataset.fra); frq.disabled = false; return;
+  }
   const a = cl0("[data-act]");
   if (a) {
     const act = a.dataset.act;
@@ -2430,7 +2507,8 @@ document.addEventListener("click", async e => {
       sysask: async () => { try { const r = await Notification.requestPermission(); toast(r === "granted" ? "Alerts on for this device" : "Alerts not allowed. You can change this in your browser settings"); } catch (e) { toast("This browser cannot show alerts"); } render(); },
       addsub: () => { const p = editing; syncDraft(); openTask(null, { parent_id: p.id, category: p.category, due_date: p.due_date, due_time: p.due_time, priority: p.priority }); },
       splitsub: () => splitModal(editing, "sub"),
-      forward: () => { $("#pmenu") && $("#pmenu").classList.remove("open"); splitModal(editing, "fwd"); },
+      forward: () => { $("#pmenu") && $("#pmenu").classList.remove("open"); if (askFwd()) fwdAskModal(editing); else splitModal(editing, "fwd"); },
+      fwdask: () => fwdAskModal(editing), frsend: () => fwdAskGo(), frno: () => fwdDeclineGo(+a.dataset.id),
       spadd: () => { syncSplit(); const p = SPL.parent; SPL.rows.push({ title: "", person_id: "", due: p.due_date || "" }); if (SPL.mode === "fwd" && SPL.rows.length === 2 && SPL.rows[0].title === p.title) SPL.rows[0].title = ""; drawSplit(); },
       spgo: () => { syncSplit(); splitGo(); },
       dupcancel: () => { closeModal(); DUP = null; },
@@ -2481,7 +2559,7 @@ function syncSplit() { fxSync(); if (!SPL) return; $$("#mb [data-sp]").forEach(e
 function redrawKeep() { const note = $("#e-new")?.value || ""; drawPanel(); $("#e-new").value = note; if (editing.id) { loadHistory(editing); loadFiles(editing); } }
 function addNewSub() {
   const i = $("#e-subnew"), v = i.value.trim(); if (!v) return; syncDraft();
-  draft._subs = [...(draft._subs || []), { title: v, person_id: +$("#e-subwho").value || null, due_date: $("#e-subdue").value || null }];
+  draft._subs = [...(draft._subs || []), { title: v, person_id: ($("#e-subwho") ? +$("#e-subwho").value || null : null), due_date: $("#e-subdue").value || null }];
   redrawKeep(); $("#e-subnew").focus();
 }
 function addChecklist() { const i = $("#e-clnew"), v = i.value.trim(); if (!v) return; syncDraft(); draft.checklist.push({ text: v, done: false }); redrawKeep(); $("#e-clnew").focus(); }

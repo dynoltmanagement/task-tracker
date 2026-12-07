@@ -938,6 +938,9 @@ details.more>summary:focus-visible{outline:2px solid var(--brand);outline-offset
 html body .side .me .mode,html body .side .me .meout{position:absolute;top:13px;width:34px!important;height:34px!important;min-width:34px!important;min-height:34px!important}
 .side .me .mode{right:44px}.side .me .meout{right:6px}
 .shell.mini .side .me .mode,.shell.mini .side .me .meout{position:static}.shell.mini .side .me #menm{padding-right:0}
+/* v52: no person pickers for titles that cannot give tasks to others */
+.splitrow.np{grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto}
+@media(min-width:861px){.nsubadd.np{grid-template-columns:minmax(0,1fr) 150px auto}}
 /* v50: glass. Frosted panes: fine grain, clear tint, a bright rim and a light sheen across the top;
    floating panes frost heavier so text stays sharp. */
 :root{
