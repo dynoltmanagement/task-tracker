@@ -699,7 +699,9 @@ const shortDate = s => { const d = new Date(s); return `${d.getDate()} ${MON[d.g
 function taskRow(t) {
   const ago2 = t.updated_on ? days(t.updated_on, TODAY()) : null, c = cl(t), cd = c.filter(x => x.done).length, b = blockedT(t);
   const cn = coNames(t);
-  const who = mine(t) ? (t.person_id ? `<span class="who">${av(pName(t.person_id), 1)}${esc(pName(t.person_id))}${cn.length ? ` <span class="coplus" title="Also working on it: ${esc(cn.join(", "))}">+${cn.length}</span>` : ""}</span>` : cn.length ? `<span class="who sub">With ${esc(cn.join(", "))}</span>` : canAssign() ? `<span class="who sub">Unassigned</span>` : "") : canAssign() ? `<span class="chip c-blue">Shared with you</span>` : `<span class="chip c-blue">From ${esc(frOwnerName(t))}</span>`;
+  /* titles that cannot give tasks out: every task is theirs, so show their own name (who gave it shows on hover) */
+  const selfWho = x => `<span class="who"${mine(x) ? "" : ` title="Given by ${esc(frOwnerName(x))}"`}>${av(me.full_name || me.email, 1)}${esc(me.full_name || me.email)}</span>`;
+  const who = mine(t) ? (t.person_id ? `<span class="who">${av(pName(t.person_id), 1)}${esc(pName(t.person_id))}${cn.length ? ` <span class="coplus" title="Also working on it: ${esc(cn.join(", "))}">+${cn.length}</span>` : ""}</span>` : cn.length ? `<span class="who sub">With ${esc(cn.join(", "))}</span>` : canAssign() ? `<span class="who sub">Unassigned</span>` : selfWho(t)) : canAssign() ? `<span class="chip c-blue">Shared with you</span>` : selfWho(t);
   return `<div class="trow${needsAction(t) ? "" : " closed"}${flag(t) === "Overdue" ? " od" : ""}${selected.has(t.id) ? " sel" : ""}${openUpd.has(t.id) ? " xo" : ""}" data-u="${needsAction(t) ? segKind(t) : "done"}" data-id="${t.id}">
     <span class="ckc">${true ? `<input type="checkbox" data-sel="${t.id}" aria-label="Select task ${t.no}"${selected.has(t.id) ? " checked" : ""}>` : ""}</span>
     <span class="no">#${t.no}</span>
