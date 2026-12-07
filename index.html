@@ -921,6 +921,13 @@ details.more[open]>summary::before{transform:rotate(45deg)}
 details.more>summary .sub{font-weight:500}
 details.more>.fgrid{margin-top:12px}
 details.more>summary:focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:6px}
+/* job title: must-fill screen and profile row */
+#titlegate{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:20px;background:rgba(20,32,30,.28);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%)}
+:root[data-mode=dark] #titlegate{background:rgba(0,0,0,.5)}
+.tgcard{width:min(440px,100%);display:grid;gap:12px;padding:26px 26px 20px;border-radius:24px;background:var(--g-grain),var(--g-float,#fff);border:1px solid var(--g-edge,var(--line));box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 40px 90px -40px rgba(10,30,26,.6)}
+:root[data-mode=dark] .tgcard{box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 40px 90px -36px rgba(0,0,0,.9)}
+.tgcard h2{margin:0;font-size:20px}.tgcard .sub{margin:0}.tgcard .err{margin:0;min-height:0}
+.jtrow{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:8px 0}.jtrow b{font-size:15px}
 /* v50: glass. Frosted panes: fine grain, clear tint, a bright rim and a light sheen across the top;
    floating panes frost heavier so text stays sharp. */
 :root{
@@ -996,6 +1003,7 @@ html body .shade,html body .modal{background:rgba(24,40,35,.16)!important;-webki
     <h1 id="ltitle">Task Tracker</h1>
     <p id="lintro">Sign in to your private team tracker.</p>
     <label class="f" id="lname-wrap" hidden>Your name<input id="lname" autocomplete="name"></label>
+    <label class="f" id="ltitle-wrap" hidden>Job title<span id="ltitle-box"></span><span class="sub" id="ltitle-hint" style="font-weight:400"></span></label>
     <label class="f" id="lemail-wrap"><span id="lemail-lbl">Email or username</span><input type="text" id="lemail" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
     <label class="f" id="lpass-wrap"><span id="lpass-lbl">Password</span><input type="password" id="lpass" autocomplete="current-password" required></label>
     <label class="f" id="lpass2-wrap" hidden>Repeat new password<input type="password" id="lpass2" autocomplete="new-password"></label>

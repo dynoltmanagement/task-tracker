@@ -105,7 +105,11 @@ function makeApi() {
   return {
     async user() { const { data } = await sb.auth.getSession(); return data.session ? data.session.user : null; },
     async signIn(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },
-    async signUp(full_name, email, password) { const d = ok(await sb.auth.signUp({ email, password, options: { data: { full_name } } })); return !!d.session; },
+    async signUp(full_name, email, password, job_title) { const d = ok(await sb.auth.signUp({ email, password, options: { data: { full_name, job_title } } })); return !!d.session; },
+    /* job titles (update 16): null when the database does not have them yet, so nothing is gated */
+    async jobTitles() { const r = await sb.from("job_titles").select("*").order("name"); return r.error ? null : r.data; },
+    async titleNames() { const r = await sb.rpc("job_title_names"); return r.error ? null : r.data; },
+    async setMyTitle(t) { return ok(await sb.rpc("set_my_job_title", { t })); },
     async signOut() { await sb.auth.signOut(); },
     async changePassword(password) { ok(await sb.auth.updateUser({ password })); },
     async verifyPassword(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },
@@ -209,7 +213,7 @@ function sampleData(owner) {
 }
 
 /* =========================================================== state */
-let site = null, emailReq = null, rules = null, avMode = null, parentInfo = new Map();
+let jobTitles = null, signupTitles = null, site = null, emailReq = null, rules = null, avMode = null, parentInfo = new Map();
 /* Team members can be allowed to see every checklist item and subtask given to them (update 13). */
 const partsReady = () => people.some(p => "see_parts" in p);
 /* Admin preview: an admin opens the tracker as a chosen person sees it (their pages, buttons and limits),
@@ -220,10 +224,13 @@ const isAdmin = () => !!(me && me.is_admin && !preview);
 /* Admin-controlled access. A key set to false in the person's perms switches that page or feature off.
    Site-wide switches (app_settings) can also turn off password and email changes for everyone. */
 const PAGE_PERM = { calendar: 1, reports: 1, team: 1, templates: 1 };
+/* A person's switches = their job title's switches, then anything the admin set for that one person. */
+const titleOf = id => (jobTitles || []).find(x => x.id === id) || null;
+const effPerms = p => ({ ...((titleOf(p && p.job_title_id) || {}).perms || {}), ...((p && p.perms) || {}) });
 function allow(k) {
   if (!me) return true;
   if (me.is_admin && !preview) return true;
-  const P = preview ? preview.perms : me.perms;
+  const P = preview ? preview.perms : effPerms(me);
   if (P && P[k] === false) return false;
   if (k === "change_password" && site && site.allow_password_change === false) return false;
   if (k === "change_email" && site && site.allow_email_change === false) return false;
@@ -419,6 +426,7 @@ function errMsg(e) {
   const m = (e && (e.message || e.error_description)) || "Something went wrong";
   if (/fetch|network/i.test(m)) return "No connection. Check your internet and try again.";
   if (/NOT_INVITED|Database error saving new user/i.test(m)) return "This email has not been invited. Ask the person who runs this site to invite you.";
+  const k = m.match(/TT_[A-Z_]+:\s*(.*)$/s); if (k) return k[1][0].toUpperCase() + k[1].slice(1) + (/[.!?]$/.test(k[1]) ? "" : ".");
   return m.replace(/^.*?ERROR:\s*/, "");
 }
 const undoTo = t => () => api.updateTask(t.id, { status: t.status, validated: !!t.validated && t.status === "Completed" });
@@ -460,6 +468,7 @@ function render() {
   const ae = document.activeElement, keep = ae && ae.id === "q2" ? ae.selectionStart : null;
   $("#page").innerHTML = { today: viewToday, tasks: viewTasks, calendar: viewCalendar, reports: viewReports, team: viewTeam, templates: viewTemplates, settings: viewSettings, more: viewMore, profile: viewProfile }[v]();
   if (keep !== null && $("#q2")) { const i = $("#q2"); i.focus(); i.setSelectionRange(keep, keep); }
+  paintTitleGate();
 }
 /* Keep the clock, greeting and time-based countdowns current. */
 setInterval(() => { if (!me || document.hidden) return; if (view() === "today") { $("#ptitle").textContent = greeting(); const c = heroClock(); if ($("#hclock")) { $("#hclock").textContent = c.t; $("#hdate").textContent = c.d; } } }, 10000);
@@ -469,6 +478,10 @@ function showLogin() {
   $("#app").hidden = true; $("#login").hidden = false; setTimeout(paintInstall, 0); if ($("#pvbar")) $("#pvbar").hidden = true;
   const fg = lmode === "forgot", rc = lmode === "recover", su = signup && !lmode;
   $("#lname-wrap").hidden = !su; $("#lname").required = su;
+  if (su && signupTitles === null && api.titleNames && !showLogin.tAsked) { showLogin.tAsked = 1; api.titleNames().then(r => { signupTitles = r || false; if ($("#app").hidden) showLogin(); }).catch(() => { signupTitles = false; }); }
+  const tOn = su && !!signupTitles; $("#ltitle-wrap").hidden = !tOn;
+  if (tOn && !$("#ljtitle")) { $("#ltitle-box").innerHTML = titleField("ljtitle", "ljtitles", signupTitles.titles || [], signupTitles.allow_new !== false, ""); $("#ltitle-hint").textContent = signupTitles.allow_new !== false ? "Pick from the list or type yours. It decides which features you see." : "Pick from the list. Ask your admin if yours is missing."; }
+  if ($("#ljtitle")) $("#ljtitle").required = tOn;
   $("#lemail-wrap").hidden = rc; $("#lemail").required = !rc;
   $("#lpass-wrap").hidden = fg; $("#lpass").required = !fg;
   $("#lpass2-wrap").hidden = !rc; $("#lpass2").required = rc;
@@ -926,6 +939,7 @@ function viewProfile() {
       : `<p class="sub" style="margin:0">Showing your initials. Upload a photo or pick an avatar to change it.</p>`}</div></div>
   <div class="card"><h2>Your account</h2><div class="fgrid"><label class="f w">Your name<input id="a-name" value="${esc(me.full_name)}"${allow("change_name") ? "" : " disabled"}></label><label class="f w">Email<input value="${esc(me.email)}" disabled></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button></div>
+    ${me.has_title && jobTitles !== null ? `<div class="f w" style="margin-top:16px"><span>Job title</span><div class="jtrow"><b>${esc((titleOf(me.job_title_id) || {}).name || "Not set")}</b><span class="sub">Only your admin can change it.</span></div></div>` : ""}
     ${me.has_user ? `<div class="f w" style="margin-top:16px"><span>Username for signing in</span>${allow("change_username") ? `<div class="row nowrap"><input id="a-user" value="${esc(me.username || "")}" autocapitalize="none" spellcheck="false" aria-label="Username"><button class="btn" data-act="saveuser">Save username</button></div>` : `<input value="${esc(me.username || "")}" disabled aria-label="Username">`}</div>
     <p class="sub" style="margin:6px 0 0">Sign in with this or your email.${allow("change_username") ? " 3 to 30 letters, numbers, dots, dashes or underscores." : " Ask your admin to change it."}</p>` : ""}</div>
   </div><div class="stack">
@@ -2181,7 +2195,7 @@ function paintPreview() {
   let id = null; try { id = sessionStorage.getItem("tt_preview"); } catch (e) {}
   const t = id && me && me.is_admin ? profiles.find(x => x.id === id) : null;
   if (id && !t && me && profiles.length) { try { sessionStorage.removeItem("tt_preview"); } catch (e) {} }
-  preview = t ? { id: t.id, name: t.full_name || t.email, perms: t.perms || {} } : null;
+  preview = t ? { id: t.id, name: t.full_name || t.email, perms: effPerms(t) } : null;
   const b = $("#pvbar"); if (!b) return;
   const on = !!(preview || (ADMIN_ONLY && me && me.is_admin));
   b.hidden = !on; document.body.classList.toggle("pv", on);
@@ -2195,12 +2209,12 @@ function friendly(err) { const m = (err && err.message) || String(err); const k 
 async function reload() {
   if (!me || loading) return; loading = true;
   try {
-    const [d, A, N, FW, SG] = await Promise.all([api.loadAll(), api.activity().catch(() => []), api.notes().catch(() => []), (api.forwarded ? api.forwarded() : Promise.resolve([])).catch(() => []), (api.suggestions ? api.suggestions() : Promise.resolve([])).catch(() => [])]);
-    fwd = new Map((FW || []).map(r => [r.parent_id, r])); sugg = SG || [];
+    const [d, A, N, FW, SG, JT] = await Promise.all([api.loadAll(), api.activity().catch(() => []), api.notes().catch(() => []), (api.forwarded ? api.forwarded() : Promise.resolve([])).catch(() => []), (api.suggestions ? api.suggestions() : Promise.resolve([])).catch(() => []), (api.jobTitles ? api.jobTitles() : Promise.resolve(null)).catch(() => null)]);
+    jobTitles = JT; fwd = new Map((FW || []).map(r => [r.parent_id, r])); sugg = SG || [];
     fwdTree = new Map(); if (api.forwardTree && (FW || []).length) { try { for (const r of await api.forwardTree()) { if (!fwdTree.has(r.root_id)) fwdTree.set(r.root_id, []); fwdTree.get(r.root_id).push(r); } } catch (e) {} }
     notesBy = new Map(); for (const n of N || []) { if (!notesBy.has(n.task_id)) notesBy.set(n.task_id, []); notesBy.get(n.task_id).push(n); }
     tasks = d.tasks; people = d.people; cats = d.categories; profiles = d.profiles; templates = d.templates || []; activity = A || [];
-    const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, avatar: p.avatar || null, perms: p.perms || {}, username: p.username || "", has_user: "username" in p, has_weekly: "weekly_email" in p };
+    const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, avatar: p.avatar || null, perms: p.perms || {}, username: p.username || "", has_user: "username" in p, has_weekly: "weekly_email" in p, job_title_id: p.job_title_id || null, has_title: "job_title_id" in p };
     paintPreview();
     parentInfo = new Map(); if (api.subtaskParents && tasks.some(t => t.parent_id && !tById(t.parent_id))) { try { (await api.subtaskParents()).forEach(r => parentInfo.set(r.id, r)); } catch (e) {} }
     if (preview || (ADMIN_ONLY && me.is_admin)) { const S = sampleData(me.id); tasks = S.tasks; people = S.people; cats = S.categories; templates = S.templates; activity = []; notesBy = new Map(); fwd = new Map(); sugg = []; if (preview) me.full_name = preview.name; }
@@ -2225,6 +2239,38 @@ async function start() {
   else render();
 }
 
+/* =========================================================== job title gate */
+/* Everyone needs a job title. Accounts that do not have one see this before anything else.
+   They pick one (or type a new one, when the admin allows it). Only an admin changes it afterwards. */
+const needsTitle = () => !!(me && !preview && me.has_title && jobTitles !== null && !me.job_title_id);
+function titleField(id, listId, names, allowNew, value) {
+  return allowNew
+    ? `<input id="${id}" list="${listId}" value="${esc(value || "")}" autocomplete="organization-title" placeholder="e.g. Quality Engineer" maxlength="60"><datalist id="${listId}">${names.map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist>`
+    : `<select id="${id}">${opt(names.map(n => [n, n]), value || "", "Choose your job title")}</select>`;
+}
+function paintTitleGate() {
+  let g = $("#titlegate");
+  if (!needsTitle()) { if (g) g.remove(); return; }
+  if (g) return;
+  const names = jobTitles.map(t => t.name).sort((a, b) => a.localeCompare(b)), allowNew = !site || site.allow_new_titles !== false;
+  document.body.insertAdjacentHTML("beforeend", `<div id="titlegate" role="dialog" aria-modal="true" aria-labelledby="tg-h"><form class="tgcard" id="tgform">
+    <h2 id="tg-h">Add your job title</h2>
+    <p class="sub">Everyone in the tracker has a job title. It decides which features you see, and only your admin can change it later.</p>
+    <label class="f">Job title${titleField("tg-in", "tg-list", names, allowNew, "")}</label>
+    <p class="tiny" style="margin:0">${allowNew ? (names.length ? "Pick yours from the list, or type it if it is not there." : "Type your job title.") : "Pick yours from the list. Ask your admin if it is missing."}</p>
+    <p class="err" id="tg-err" role="alert"></p>
+    <div class="row" style="justify-content:space-between"><button type="button" class="linkb" data-act="signout">Sign out</button><button class="btn pri" id="tg-go">Continue</button></div></form></div>`);
+  setTimeout(() => $("#tg-in") && $("#tg-in").focus(), 50);
+  $("#tgform").addEventListener("submit", async e => {
+    e.preventDefault(); const v = ($("#tg-in").value || "").trim().replace(/\s+/g, " "), b = $("#tg-go");
+    if (v.length < 2) { $("#tg-err").textContent = "Enter your job title."; return; }
+    if (!allowNew && !names.some(n => n.toLowerCase() === v.toLowerCase())) { $("#tg-err").textContent = "Pick your job title from the list."; return; }
+    b.disabled = true; b.textContent = "Saving...";
+    try { const saved = await api.setMyTitle(v); $("#titlegate").remove(); await reload(); toast(`Job title saved: ${saved || v}`); }
+    catch (err) { $("#tg-err").textContent = errMsg(err); b.disabled = false; b.textContent = "Continue"; }
+  });
+}
+
 /* =========================================================== events */
 $("#lform").addEventListener("submit", async e => {
   e.preventDefault(); $("#lerr").textContent = ""; $("#lok").textContent = ""; const b = $("#lbtn"), label = b.textContent; b.disabled = true; b.textContent = "Please wait...";
@@ -2247,7 +2293,9 @@ $("#lform").addEventListener("submit", async e => {
       lmode = ""; $("#lpass").value = $("#lpass2").value = ""; await start(); toast("Password changed. You are signed in.");
       return;
     }
-    if (signup) { const dom = (rules && rules.domain) || "dynolt.com"; if (rules && rules.allow_signup === false) throw new Error("New accounts are created by the admin. Ask your admin for an account."); if (!email.endsWith("@" + dom)) throw new Error(`Use your @${dom} email address to create an account.`); if (pw.length < 8) throw new Error("Use a password of at least 8 characters."); const live = await api.signUp($("#lname").value.trim(), email, pw); if (!live) { $("#lerr").textContent = "Account created, but it needs confirming before you can sign in. Ask the person who runs this site."; return; } }
+    if (signup) { const dom = (rules && rules.domain) || "dynolt.com"; if (rules && rules.allow_signup === false) throw new Error("New accounts are created by the admin. Ask your admin for an account."); if (!email.endsWith("@" + dom)) throw new Error(`Use your @${dom} email address to create an account.`); if (pw.length < 8) throw new Error("Use a password of at least 8 characters."); let jt = null;
+      if (signupTitles && $("#ljtitle")) { jt = $("#ljtitle").value.trim().replace(/\s+/g, " "); if (jt.length < 2) throw new Error("Enter your job title."); if (signupTitles.allow_new === false && !(signupTitles.titles || []).some(n => n.toLowerCase() === jt.toLowerCase())) throw new Error("Pick your job title from the list."); }
+      const live = await api.signUp($("#lname").value.trim(), email, pw, jt); if (!live) { $("#lerr").textContent = "Account created, but it needs confirming before you can sign in. Ask the person who runs this site."; return; } }
     else await api.signIn(email, pw);
     signup = false; await start();
   } catch (err) {
@@ -2509,6 +2557,7 @@ document.addEventListener("input", e => {
   if (e.target.closest && e.target.closest("#mb") && $("#x-count")) updateXCount();
 });
 document.addEventListener("keydown", e => {
+  if (needsTitle()) return; /* nothing else works until the job title is set */
   if (e.key === "Escape") { if (RSN) endReason(null); else if ($("#modal").classList.contains("open")) closeModal(); else closeOrSave(); $("#pop").innerHTML = ""; return; }
   if (e.target.id === "e-clnew" && e.key === "Enter") { e.preventDefault(); addChecklist(); return; }
   if (e.target.id === "e-subnew" && e.key === "Enter") { e.preventDefault(); addNewSub(); return; }
