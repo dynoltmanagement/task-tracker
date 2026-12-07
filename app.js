@@ -445,7 +445,8 @@ function renderShell() {
   $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
   const nm = me.full_name || me.email;
   $("#meav").innerHTML = meAv(); const mav = $("#mav"); if (mav) mav.innerHTML = meAv("sm");
-  $("#menm").textContent = nm; $("#meem").textContent = me.email; $("#meem").title = me.email;
+  const jt = (titleOf(me.job_title_id) || {}).name || ""; /* sidebar card: name and job title only */
+  $("#menm").textContent = nm; $("#meem").textContent = jt; $("#meem").title = jt; $("#meem").hidden = !jt;
   const mini = $(".shell").classList.contains("mini"), sb = $(".sbtn");
   sb.innerHTML = ic(mini ? "chevr" : "chevl"); sb.title = sb.ariaLabel = mini ? "Expand sidebar" : "Collapse sidebar";
   const n = attention() + newOthers().length + noteSugg().length;

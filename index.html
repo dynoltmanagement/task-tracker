@@ -928,6 +928,16 @@ details.more>summary:focus-visible{outline:2px solid var(--brand);outline-offset
 :root[data-mode=dark] .tgcard{box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 40px 90px -36px rgba(0,0,0,.9)}
 .tgcard h2{margin:0;font-size:20px}.tgcard .sub{margin:0}.tgcard .err{margin:0;min-height:0}
 .jtrow{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:8px 0}.jtrow b{font-size:15px}
+/* sidebar card: the name line leaves room for the two buttons; the job title runs underneath at full width */
+.side .me{position:relative}
+.side .me .melink{flex:1 1 100%;align-items:flex-start}
+.side .me .who2{min-width:0;flex:1}
+.side .me #menm{padding-right:80px;min-height:34px;display:flex;align-items:center}
+.side .me #meem{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:11.5px;line-height:1.3;margin-top:1px}
+.side .me #meav{margin-top:1px}
+html body .side .me .mode,html body .side .me .meout{position:absolute;top:13px;width:34px!important;height:34px!important;min-width:34px!important;min-height:34px!important}
+.side .me .mode{right:44px}.side .me .meout{right:6px}
+.shell.mini .side .me .mode,.shell.mini .side .me .meout{position:static}.shell.mini .side .me #menm{padding-right:0}
 /* v50: glass. Frosted panes: fine grain, clear tint, a bright rim and a light sheen across the top;
    floating panes frost heavier so text stays sharp. */
 :root{
