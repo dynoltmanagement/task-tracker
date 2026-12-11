@@ -168,9 +168,12 @@ function makeApi() {
     async upload(owner, taskId, file) { const safe = file.name.replace(/[^\w.\- ]+/g, "_").slice(-90); ok(await B().upload(`${owner}/${taskId}/${Date.now()}_${safe}`, file, { upsert: false })); },
     async fileUrl(owner, taskId, name) { return ok(await B().createSignedUrl(`${owner}/${taskId}/${name}`, 600)).signedUrl; },
     async removeFile(owner, taskId, name) { ok(await B().remove([`${owner}/${taskId}/${name}`])); },
-    subscribe(cb) {
+    subscribe(cb, onState) {
       sb.channel("tt-live").on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, cb)
-        .on("postgres_changes", { event: "*", schema: "public", table: "task_updates" }, cb).subscribe();
+        .on("postgres_changes", { event: "*", schema: "public", table: "task_updates" }, cb)
+        .on("postgres_changes", { event: "*", schema: "public", table: "forward_requests" }, cb)
+        .on("postgres_changes", { event: "*", schema: "public", table: "people" }, cb)
+        .subscribe(st => onState && onState(st));
     }
   };
 }
@@ -596,29 +599,148 @@ async function sysNotify(title, body, taskId) {
 }
 document.body.insertAdjacentHTML("beforeend", `<div id="alerts" aria-live="polite"></div>`);
 setInterval(() => { if (me) checkAlerts(); }, 30000);
+/* Spelling and grammar: the browser checks every text box you type in. */
+document.addEventListener("focusin", e => { const el = e.target; if (el.matches && el.matches("textarea, input[type=text], input:not([type])")) el.spellcheck = true; });
 if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.tt === "open" && me) openTask(+e.data.id); });
 
 /* =========================================================== Today */
+/* Five-block progress bar: how far a task has got, coloured by how urgent it is. */
+function chargeBar(t) {
+  const k = segKind(t), c = cl(t), r = c.length ? c.filter(x => x.done).length / c.length : 0;
+  const n = t.status === "Completed" ? 5 : t.status === "On Hold" ? 2 : t.status === "In Progress" ? 2 + Math.round(r * 2) : 1;
+  return `<span class="chgb ${k}" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => `<i${i < n ? ' class="on"' : ""}></i>`).join("")}</span>`;
+}
+function duePill(t) {
+  const f = flag(t), k = segKind(t), d = left(t);
+  const txt = f === "Awaiting validation" ? "Waiting for you" : f === "No due date" ? "No due date" : d < 0 ? `${pl(-d, "day")} late` : d === 0 ? (t.due_time ? "Today, " + hm(t.due_time) : "Due today") : d === 1 ? "Tomorrow" : `In ${d} days`;
+  return `<span class="dpill ${k}">${txt}</span>`;
+}
+/* ---------- quick add: "Hemanth check bay 4 earth fault Monday 5pm #Service urgent" ---------- */
+let qaFiles = [];
+function parseQuick(raw) {
+  let s = " " + String(raw || "").replace(/\s+/g, " ").trim() + " ";
+  const out = { title: "", person_id: null, due_date: null, due_time: null, category: null, urgent: false };
+  s = s.replace(/#([\w&/.-]+)/g, (m, c) => { out.category = allCats().find(x => x.toLowerCase() === c.toLowerCase()) || c; return " "; });
+  s = s.replace(/ (urgent|asap|high priority) /gi, () => { out.urgent = true; return " "; });
+  s = s.replace(/ (?:at |by )?(\d{1,2})(?:[:.](\d{2}))? ?(am|pm) /i, (m, h, mi, ap) => { out.due_time = String(+h % 12 + (ap.toLowerCase() === "pm" ? 12 : 0)).padStart(2, "0") + ":" + (mi || "00"); return " "; });
+  if (!out.due_time) s = s.replace(/ (?:at |by )([01]?\d|2[0-3]):([0-5]\d) /, (m, h, mi) => { out.due_time = String(+h).padStart(2, "0") + ":" + mi; return " "; });
+  const T0 = TODAY(), wd = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"], mon = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const tries = [
+    [/ (?:by |on |due )?(today|tonight) /i, () => T0],
+    [/ (?:by |on |due )?(?:tomorrow|tmrw|tmr) /i, () => addDays(T0, 1)],
+    [/ (?:by |on |due )?day after tomorrow /i, () => addDays(T0, 2)],
+    [/ (?:by |on |due )?next week /i, () => addDays(T0, 7)],
+    [/ in (\d{1,3}) days? /i, m => addDays(T0, +m[1])],
+    [/ (?:by |on |due )?(?:next )?(sun|mon|tue|wed|thu|fri|sat)[a-z]* /i, m => { const want = wd.indexOf(m[1].toLowerCase()), now = new Date(T0 + "T12:00:00").getDay(); let n = (want - now + 7) % 7; if (n === 0) n = 7; return addDays(T0, n); }],
+    [/ (?:by |on |due )?(\d{1,2}) (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* /i, m => { const y = +T0.slice(0, 4), mm = mon.indexOf(m[2].toLowerCase()) + 1; let d = `${y}-${String(mm).padStart(2, "0")}-${String(+m[1]).padStart(2, "0")}`; if (d < T0) d = `${y + 1}` + d.slice(4); return d; }],
+    [/ (?:by |on |due )?(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))? /, m => { const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : +T0.slice(0, 4); let d = `${y}-${String(+m[2]).padStart(2, "0")}-${String(+m[1]).padStart(2, "0")}`; if (!m[3] && d < T0) d = `${y + 1}` + d.slice(4); return d; }]
+  ];
+  for (const [re, fn] of tries) { const m = s.match(re); if (m) { const v = fn(m); if (/^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v + "T12:00:00"))) { out.due_date = v; s = s.replace(re, " "); } break; } }
+  if (out.due_time && !out.due_date) out.due_date = T0;
+  if (canAssign()) {
+    let best = null;
+    for (const p of team()) for (const nm of [p.name, p.name.split(" ")[0]]) {
+      if (!nm || nm.length < 2) continue;
+      const re = new RegExp(" (?:for |to |ask )?" + nm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?:'s)? ", "i");
+      if (re.test(s) && (!best || nm.length > best.nm.length)) best = { p, nm, re };
+    }
+    if (best) { out.person_id = best.p.id; s = s.replace(best.re, " "); }
+  }
+  let title = s.replace(/\s+/g, " ").trim().replace(/^(to|for|and|please)\s+/i, "").replace(/[,;:\-]+$/, "").trim();
+  out.title = title ? title[0].toUpperCase() + title.slice(1) : "";
+  return out;
+}
+function quickAdd() {
+  if (!allow("create_tasks")) return "";
+  return `<form class="qa" id="qa" aria-label="Quick add" autocomplete="off">
+    ${ic("plus")}
+    <input type="text" id="qa-in" spellcheck="true" aria-label="New task" placeholder="${canAssign() ? "Add a task: who, what, when. Try “Hemanth check bay 4 earth fault Monday 5pm”" : "Add a task: what and when. Try “Send FAT report Friday 5pm”"}">
+    <input type="file" id="qa-file" multiple hidden>
+    ${allow("attachments") ? `<button type="button" class="btn icon" data-act="qafile" aria-label="Attach files" title="Attach files">${CLIP}</button>` : ""}
+    <button type="button" class="qa-more" data-act="qamore">More options</button>
+    <button type="submit" class="btn brand">Add</button>
+  </form><div class="qa-chips" id="qa-chips"></div>`;
+}
+const CLIP = `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.5 12.6 21a5.5 5.5 0 0 1-7.8-7.8l8.9-8.9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6L15.5 8.6"/></svg>`;
+function paintQa() {
+  const box = $("#qa-chips"), inp = $("#qa-in"); if (!box || !inp) return;
+  const q = parseQuick(inp.value), c = [];
+  if (inp.value.trim()) {
+    if (q.person_id) c.push(`<span>${esc(pName(q.person_id))}</span>`);
+    if (q.due_date) c.push(`<span>${esc(fmt(q.due_date))}${q.due_time ? ", " + esc(hm(q.due_time)) : ""}</span>`);
+    if (q.category) c.push(`<span>${esc(q.category)}</span>`);
+    if (q.urgent) c.push(`<span>Urgent</span>`);
+  }
+  qaFiles.forEach((f, i) => c.push(`<span class="f">${esc(f.name)}<button type="button" data-qarm="${i}" aria-label="Remove ${esc(f.name)}">×</button></span>`));
+  box.innerHTML = c.join("");
+}
+async function qaCreate() {
+  const inp = $("#qa-in"), raw = inp.value.trim();
+  if (!raw) { inp.focus(); return; }
+  const q = parseQuick(raw);
+  if (!q.title) { toast("Write what needs to be done"); return; }
+  const btn = $('#qa [type="submit"]'); btn.disabled = true;
+  try {
+    const row = { title: q.title, category: q.category || null, priority: q.urgent ? "HIGH" : null, status: "Not Started", due_date: q.due_date, due_time: q.due_date && q.due_time ? q.due_time : null, waiting_on: null, person_id: q.person_id, owner_id: me.id, recurrence: null, blocked_by: null, checklist: [], assignee_can_see: true, assignee_can: DEF_CAN };
+    const sight = await ensureSight({ person_id: q.person_id, co_people: [], assignee_can_see: true });
+    const n = await api.insertTask(row);
+    let fail = 0; for (const f of qaFiles) { try { await api.upload(me.id, n.id, f); } catch (e) { fail++; } }
+    const nf = qaFiles.length - fail; qaFiles = []; inp.value = ""; paintQa();
+    await reload();
+    toast(`#${n.no} added${q.person_id ? " for " + pName(q.person_id) : ""}${nf ? ` with ${pl(nf, "file")}` : ""}.${fail ? ` ${pl(fail, "file")} did not upload; attach ${fail > 1 ? "them" : "it"} from the task.` : ""}${sight}`);
+  } catch (e) { toast(errMsg(e)); }
+  finally { btn.disabled = false; }
+}
+document.addEventListener("submit", e => { if (e.target.id === "qa") { e.preventDefault(); qaCreate(); } });
+document.addEventListener("input", e => { if (e.target.id === "qa-in") paintQa(); });
+document.addEventListener("change", e => {
+  if (e.target.id !== "qa-file") return;
+  for (const f of e.target.files) { if (f.size > MAX_MB * 1048576) toast(`${f.name} is over ${MAX_MB} MB`); else qaFiles.push(f); }
+  e.target.value = ""; paintQa();
+});
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-qarm]"); if (b) { qaFiles.splice(+b.dataset.qarm, 1); paintQa(); } });
+
 function viewToday() {
   const T = tasks.filter(inScope), O = T.filter(isOpen);
   let h = scopeBar();
-  if (!tasks.length) return h + `<div class="card"><h2>Welcome. This tracker is private to you.</h2><p class="sub" style="margin:0 0 12px">Your team members do not need a login and cannot see it.</p><div class="row"><a class="btn pri" href="#team">${ic("team")} Add your team</a><button class="btn" data-act="new">${ic("plus")} Create the first task</button><button class="btn" data-goto="settings#data">${ic("xls")} Import from Excel</button></div></div>`;
-  const k = [["Open", O.length, "", { view: "open" }], ["Overdue", T.filter(t => flag(t) === "Overdue").length, "red", { flag: "Overdue" }], ["Due in 10 days", T.filter(t => flag(t) === "Due soon").length, "amber", { flag: "Due soon" }],
-    ["To validate", T.filter(awaiting).length, "orange", { flag: "Awaiting validation" }], [`No update ${STALE_DAYS}+ days`, O.filter(isStale).length, "orange", { flag: "stale" }], ["Closed this week", T.filter(closed7).length, "green", { flag: "closed7", view: "closed" }]];
+  if (!tasks.length) return h + quickAdd() + `<div class="card" style="margin-top:20px"><h2>Welcome. This tracker is private to you.</h2><p class="sub" style="margin:0 0 12px">Your team members do not need a login and cannot see it.</p><div class="row"><a class="btn pri" href="#team">${ic("team")} Add your team</a><button class="btn" data-act="new">${ic("plus")} Create the first task</button><button class="btn" data-goto="settings#data">${ic("xls")} Import from Excel</button></div></div>`;
+  const late = T.filter(t => flag(t) === "Overdue"), aw = T.filter(t => awaiting(t) && mine(t)), drops = T.filter(t => dropReq(t) && mine(t)), frs = frToDecide();
+  const waitN = aw.length + drops.length + frs.length, week = O.filter(t => { const d = left(t); return d !== null && d >= 0 && d <= 7; }).length;
+  const k = [["Late", late.length, "od", { flag: "Overdue" }], ["Waiting on you", waitN, "aw", { flag: "Awaiting validation" }], ["Due in 7 days", week, "soon", { flag: "Due soon" }], ["Open", O.length, "", { view: "open" }]];
   viewToday.k = k;
-  h += heroPanel(T, k);
-  const sec = (title, arr, icn) => arr.length ? `<h4>${ic(icn)} ${title} <span class="sub">${arr.length}</span></h4>` + arr.slice(0, 6).map(t => `<a href="#today" data-open="${t.id}"><span><b style="font-weight:500">${esc(t.title)}</b></span>${countdown(t)}<span class="sub">#${t.no}${t.person_id ? " · " + esc(pName(t.person_id)) : ""}${blockedT(t) ? " · blocked by #" + blockedT(t).no : ""}</span></a>`).join("") + (arr.length > 6 ? `<a href="#tasks" data-pf="${title === "Overdue" ? "Overdue" : ""}" class="sub">+ ${arr.length - 6} more</a>` : "") : "";
-  const sortU = a => a.sort((x, y) => urgency(x) - urgency(y));
-  const att = sec("Overdue", sortU(T.filter(t => flag(t) === "Overdue")), "flag") + sec("Due in the next 3 days", sortU(O.filter(t => left(t) !== null && left(t) >= 0 && left(t) <= 3 && flag(t) !== "Overdue")), "cal") + sec("Drop requests to confirm", T.filter(dropReq), "flag") + sec("Awaiting your validation", T.filter(awaiting), "check") + sec("Blocked", O.filter(blockedT), "lock") + sec("Urgent, no due date", O.filter(t => urgentT(t) && !t.due_date), "flag");
-  h += `<div class="grid2"><div class="card"><h2>Needs your attention</h2><div class="alist">${att || `<div class="empty">Nothing urgent. Good week.</div>`}</div></div><div class="stack">`;
-  /* my tasks group by person; tasks shared with me group by the person who gave them */
+  const n2w = n => ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"][n] || String(n);
+  const head = late.length && waitN ? `${n2w(late.length)} ${late.length === 1 ? "task is" : "tasks are"} late and ${n2w(waitN).toLowerCase()} ${waitN === 1 ? "is" : "are"} waiting on you.`
+    : late.length ? `${n2w(late.length)} ${late.length === 1 ? "task is" : "tasks are"} late. Start there.` : waitN ? `Nothing is late. ${n2w(waitN)} ${waitN === 1 ? "thing is" : "things are"} waiting on you.`
+    : week ? `Nothing is late. ${n2w(week)} due in the next 7 days.` : O.length ? "All clear. Everything open is on track." : "All clear. Nothing open.";
+  const kc = { od: "var(--od)", aw: "var(--aw)", soon: "var(--soon)" };
+  h += `<section class="tz-head"><h2>${esc(head)}</h2><div class="tz-stats">${k.map((x, i) => `<button data-act="kpi" data-i="${i}"><b style="color:${x[1] && kc[x[2]] ? kc[x[2]] : "var(--ink)"}">${x[1]}</b><span>${x[0]}</span></button>`).join("")}</div></section>`;
+  h += quickAdd();
+  /* up next: the five most urgent open tasks, in order */
+  const next = T.filter(needsAction).sort((x, y) => urgency(x) - urgency(y)).slice(0, 5);
+  const who = t => mine(t) ? (t.person_id ? pName(t.person_id) : canAssign() ? "Unassigned" : me.full_name) : "From " + frOwnerName(t);
+  h += `<div class="tz-grid"><div class="tz-main"><section aria-labelledby="h-next"><div class="tz-sh"><h3 id="h-next">Up next, in order</h3><a href="#tasks">All ${O.length} open ${O.length === 1 ? "task" : "tasks"}</a></div>`;
+  h += next.length ? `<ol class="tz-next">${next.map((t, i) => `<li><a href="#today" data-open="${t.id}"><span class="rk">${i + 1}</span><span style="min-width:0"><span class="tt">${esc(t.title)}</span><span class="mt">${av(who(t).replace(/^From /, ""), 1)}${esc(who(t))}${t.category ? " · " + esc(t.category) : ""} · #${t.no}</span></span><span class="cb">${chargeBar(t)}<span class="st">${esc(t.status === "Completed" ? "Done" : t.status || "")}</span></span>${duePill(t)}</a></li>`).join("")}</ol>`
+    : `<div class="tz-card sub">Nothing open. Add a task above.</div>`;
+  h += `</section>`;
+  /* this week: Monday to Sunday with what is due each day */
+  const t0 = TODAY(), dow = (new Date(t0 + "T12:00:00").getDay() + 6) % 7, mon = addDays(t0, -dow), DN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  h += `<section aria-labelledby="h-week"><div class="tz-sh"><h3 id="h-week">This week</h3><a href="#calendar">Calendar</a></div><div class="tz-week">${DN.map((dn, i) => { const day = addDays(mon, i), its = T.filter(t => needsAction(t) && t.due_date === day);
+    return `<div class="tz-day${day === t0 ? " today" : ""}"><div class="dh">${dn}<b>${+day.slice(8)}</b></div>${its.slice(0, 3).map(t => `<a href="#today" data-open="${t.id}" class="${segKind(t)}" title="#${t.no} ${esc(t.title)}">#${t.no} ${esc(t.title)}</a>`).join("")}${its.length > 3 ? `<a href="#calendar" class="more">+${its.length - 3} more</a>` : ""}</div>`; }).join("")}</div></section></div>`;
+  /* right: what is waiting on you, team load, latest */
+  h += `<aside class="tz-side"><section class="tz-wait" aria-labelledby="h-wait"><h3 id="h-wait">Waiting on you</h3><p>${waitN ? "Nothing moves until you decide." : "Nothing is waiting for your decision."}</p>`;
+  h += aw.slice(0, 3).map(t => `<div class="tz-wi"><div class="k">${esc(t.person_id ? pName(t.person_id) : "Someone")} marked done</div><a class="ti" href="#today" data-open="${t.id}">#${t.no} ${esc(t.title)}</a><div class="row2"><button class="go" data-val="${t.id}">Validate and close</button><button class="no" data-open="${t.id}">Open</button></div></div>`).join("");
+  h += frs.slice(0, 3).map(r => { const t = tById(r.task_id); return `<div class="tz-wi"><div class="k">Forward request from ${esc(r.by_name || "someone")}</div><a class="ti" href="#today" data-open="${t.id}">#${t.no} ${esc(t.title)} → ${esc(r.to_name)}</a><div class="row2"><button class="go" data-fra="${r.id}">Approve</button><button class="no" data-frd="${r.id}">Decline</button></div></div>`; }).join("");
+  h += drops.slice(0, 3).map(t => `<div class="tz-wi"><div class="k">Asked to drop${t.person_id ? " by " + esc(pName(t.person_id)) : ""}</div><a class="ti" href="#today" data-open="${t.id}">#${t.no} ${esc(t.title)}</a><div class="row2"><button class="go" data-open="${t.id}">Review</button></div></div>`).join("");
+  if (waitN > 9) h += `<a href="#tasks" data-pf="Awaiting validation" style="display:block;margin-top:12px;color:inherit;opacity:.8">See all ${waitN}</a>`;
+  h += `</section>`;
   const groups = {}; for (const t of T.filter(needsAction)) { const p = mine(t) ? (canAssign() ? String(t.person_id || 0) : "0") : "s" + t.owner_id; (groups[p] = groups[p] || []).push(t); }
   const giver = id => { const o = sugg.find(x => x.id === id); return o ? o.full_name || o.email : "Shared with me"; };
   const rows = Object.entries(groups).map(([p, G]) => ({ p, open: G.filter(isOpen).length, od: G.filter(t => flag(t) === "Overdue").length, av: G.filter(awaiting).length })).sort((a, b) => b.od - a.od || b.open - a.open);
   const lab = p => p[0] === "s" ? giver(p.slice(1)) : +p ? pName(+p) : canAssign() ? "Unassigned" : "Your own tasks", pf = p => p[0] === "s" ? -1 : p;
-  h += `<div class="card"><h2>${!canAssign() ? "Where your work comes from" : scope === "shared" ? "Who gave you work" : "Team workload"}</h2><div class="tw"><table class="t"><thead><tr><th>${scope === "shared" || !canAssign() ? "From" : "Person"}</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">To validate</th></tr></thead><tbody>${rows.map(r => `<tr class="click" data-pf-person="${pf(r.p)}"><td><span class="row" style="gap:8px">${av(lab(r.p), 1)}${esc(lab(r.p))}</span></td><td class="n">${r.open}</td><td class="n${r.od ? " hot" : ""}">${r.od}</td><td class="n">${r.av}</td></tr>`).join("") || `<tr><td colspan="4" class="sub">Nothing open.</td></tr>`}</tbody></table></div></div>`;
-  const ids = new Set(T.map(t => t.id)), A = activity.filter(a => ids.has(a.task_id)).slice(0, 10);
-  h += `<div class="card act"><h2>Recent activity</h2>${A.map(a => { const t = tById(a.task_id), other = byOther(a); return `<a href="#today" data-open="${t.id}" class="${other ? "other" : ""}">${av(a.author_name || "?", 1)}<span class="body"><b>#${t.no} ${esc(t.title)}</b><div>${esc(a.body)}</div><span class="tiny">${esc(a.author_name || "")} · ${ago(a.created_at)}</span></span></a>`; }).join("") || `<span class="sub">Changes and updates will show here.</span>`}</div></div></div>`;
+  const mx = Math.max(3, ...rows.map(r => r.open + r.av));
+  h += `<section class="tz-card" aria-labelledby="h-load"><h3 id="h-load">${!canAssign() ? "Where your work comes from" : "Team load"}</h3>${rows.slice(0, 8).map(r => `<button class="tz-load" data-pf-person="${pf(r.p)}" title="${r.open} open, ${r.od} late, ${r.av} to validate"><span class="nm">${esc(lab(r.p))}</span><span class="bar"><i style="width:${r.od / mx * 100}%;background:var(--f-od)"></i><i style="width:${(r.open - r.od) / mx * 100}%;background:var(--ink)"></i><i style="width:${r.av / mx * 100}%;background:var(--f-aw)"></i></span><b>${r.open}</b></button>`).join("") || `<span class="sub">Nothing open.</span>`}</section>`;
+  const ids = new Set(T.map(t => t.id)), A = activity.filter(a => ids.has(a.task_id)).slice(0, 6);
+  h += `<section class="tz-card tz-feed" aria-labelledby="h-feed"><h3 id="h-feed">Latest</h3>${A.map(a => { const t = tById(a.task_id); return `<a href="#today" data-open="${t.id}">${av(a.author_name || "?", 1)}<span><span class="w"><b>${esc(a.author_name || "")}</b> <span>on #${t.no} · ${ago(a.created_at)}</span></span><span class="m">${esc(a.body)}</span></span></a>`; }).join("") || `<span class="sub">Updates from your team show here.</span>`}</section></aside></div>`;
   return h;
 }
 
@@ -710,7 +832,7 @@ function taskRow(t) {
       ${openCl.has(t.id) && c.length ? `<div class="rowcl">${c.map((x, i) => `<label class="chk"><input type="checkbox" data-rcl="${t.id}:${i}"${x.done ? " checked" : ""}${can(t, "checklist") || myItem(t, x) ? "" : " disabled"}> <span${x.done ? ' class="dn"' : ""}>${esc(x.text)}</span>${itemWho(x) ? ` <span class="tag">${esc(itemWho(x))}</span>` : ""}</label>`).join("")}${can(t, "checklist") && cd < c.length ? `<button type="button" class="linkb" data-rclall="${t.id}">Tick all</button>` : ""}</div>` : ""}
       ${updBlock(t)}</div>
     <span class="stc"><select data-qs="${t.id}" data-st="${esc(t.status || "")}" aria-label="Status"${can(t, "status") ? "" : " disabled title=\"You cannot change the status\""}>${statOpts(t).map(s => `<option${s === t.status ? " selected" : ""}>${s}</option>`).join("")}</select>${awaiting(t) && mine(t) ? ` <button class="btn sm brand" data-val="${t.id}">Validate &amp; close</button>` : ""}</span>
-    <span class="due">${t.due_date ? `<span>${esc(dueText(t))}</span>` : ""}${countdown(t)}</span>
+    <span class="due">${t.due_date ? `<span>${esc(dueText(t))}</span>` : ""}${countdown(t)}${needsAction(t) ? chargeBar(t) : ""}</span>
     <span class="ago${isStale(t) ? " stale" : ""}">${ago2 === null ? "Never" : ago2 === 0 ? "Today" : ago2 + "d ago"}</span></div>`;
 }
 function viewTasks() {
@@ -783,7 +905,7 @@ function viewBoard(R) {
   const card = t => `<div class="bcard${flag(t) === "Overdue" ? " od" : ""}" data-u="${needsAction(t) ? segKind(t) : "done"}" draggable="${can(t, "status") || mine(t)}" data-bid="${t.id}" data-open="${t.id}" tabindex="0">
     <div class="bt">${urgentT(t) ? `<span class="flag-urgent">${ic("flag")}</span> ` : ""}<span class="no">#${t.no}</span> ${esc(t.title)}</div>
     <div class="bm">${LAY.board === "status" && t.person_id && mine(t) ? `<span class="who">${av(pName(t.person_id), 1)}${esc(pName(t.person_id))}</span>` : ""}${!mine(t) ? `<span class="chip c-blue">Shared</span>` : ""}${(() => { const s = subInfo(t); return s ? `<span class="tag">${s.done}/${s.total} sub</span>` : ""; })()}${cl(t).length ? `<span class="tag">${ic("check")} ${cl(t).filter(x => x.done).length}/${cl(t).length}</span>` : ""}</div>
-    <div class="bd">${t.due_date ? `<span class="sub">${esc(dueText(t))}</span>` : ""}${countdown(t)}</div></div>`;
+    ${needsAction(t) ? `<div class="bcb">${chargeBar(t)}</div>` : ""}<div class="bd">${t.due_date ? `<span class="sub">${esc(dueText(t))}</span>` : ""}${countdown(t)}</div></div>`;
   return `<div class="board">${cols.map(c => `<div class="bcol" data-col="${c.key}"><div class="bh">${c.av ? av(c.label, 1) : `<i class="dot" style="background:${SCOL[c.label] || (c.label === "Awaiting validation" ? "var(--s-aw)" : "var(--faint)")}"></i>`}<b>${esc(c.label)}</b><span class="sub">${c.items.length}</span></div><div class="bl">${c.items.map(card).join("") || `<div class="bempty">Drop tasks here</div>`}</div></div>`).join("")}</div>
   <p class="tiny" style="margin-top:8px">${R.length} shown · drag a card to another column to ${LAY.board === "person" ? "reassign it" : "change its status"} · tap a card to open it</p>`;
 }
@@ -2302,13 +2424,25 @@ async function reload() {
   finally { loading = false; }
   const ae = document.activeElement, typing = ae && ae.matches && ae.matches("#page input:not(#q2):not([type=checkbox]), #page textarea");
   if (!typing) render(); else renderShell();
+  refreshOpenTask();
   checkAlerts();
 }
+/* Live: an open task that changed elsewhere is redrawn, unless you have unsaved edits in it. */
+const taskSig = t => t ? JSON.stringify([t.status, t.title, t.due_date, t.due_time, t.person_id, t.validated, t.checklist, t.waiting_on, t.priority, t.category, t.drop_requested, (notesBy.get(t.id) || []).length]) : "";
+function refreshOpenTask() {
+  if (!editing || !editing.id || !panelOpen()) return;
+  const now = tById(editing.id); if (!now) return;
+  if (taskSig(now) === taskSig(editing)) return;
+  if (isDirty()) { const pb = $("#pb"); if (pb && !$("#livenote")) pb.insertAdjacentHTML("afterbegin", `<div class="note" id="livenote">Someone else just changed this task. Save or close to see their change.</div>`); return; }
+  const y = $("#pb") ? $("#pb").scrollTop : 0; openTask(editing.id).then(() => { if ($("#pb")) $("#pb").scrollTop = y; });
+}
+function setLive(on) { document.querySelectorAll("[data-live]").forEach(b => { b.classList.toggle("live", on); b.title = on ? "Live: changes from others appear on their own. Click to refresh now." : "Reconnecting. Click to refresh now."; }); }
+async function refreshNow(btn) { if (btn) btn.classList.add("spin"); await reload(); if (btn) setTimeout(() => btn.classList.remove("spin"), 300); toast("Up to date"); }
 async function start() {
   if (!api) { render(); return; }
   if (lmode === "recover") { me = null; render(); return; }
   const u = await api.user().catch(() => null);
-  if (u) { me = { id: u.id, email: u.email, full_name: "", is_admin: false }; await reload(); api.subscribe(() => { clearTimeout(start.t); start.t = setTimeout(reload, 500); });
+  if (u) { me = { id: u.id, email: u.email, full_name: "", is_admin: false }; await reload(); api.subscribe(() => { clearTimeout(start.t); start.t = setTimeout(reload, 400); }, st => setLive(st === "SUBSCRIBED"));
     /* a tap on a phone or desktop notification opens its task */
     const oq = +new URLSearchParams(location.search).get("open"); if (oq) { try { history.replaceState(history.state, "", location.pathname + location.hash); } catch (e) {} if (tById(oq)) openTask(oq); } }
   else render();
@@ -2474,7 +2608,7 @@ document.addEventListener("click", async e => {
     if (act === "bulkdel" && !allow("bulk")) { toast(OFF_MSG); return; }
     if (ACT_PERM[act] && !allow(ACT_PERM[act])) { toast(preview ? `${preview.name} cannot use this: switched off for them` : OFF_MSG); return; }
     const acts = {
-      bell: () => toggleBell(a), sidemini: () => setMini(!$(".shell").classList.contains("mini")), new: () => openTask(null), newon: () => openTask(null, { due_date: a.dataset.day }), kpi: () => { F = { ...blankF(), ...viewToday.k[+a.dataset.i][3] }; location.hash = "tasks"; render(); },
+      refresh: () => refreshNow(a), qafile: () => $("#qa-file").click(), qamore: () => { const q = parseQuick(($("#qa-in") || {}).value || ""); if (qaFiles.length) toast("Attach the files after you save, from the task"); openTask(null, { title: q.title, person_id: q.person_id, due_date: q.due_date || "", due_time: q.due_time || "", category: q.category || "", priority: q.urgent ? "HIGH" : null }); }, bell: () => toggleBell(a), sidemini: () => setMini(!$(".shell").classList.contains("mini")), new: () => openTask(null), newon: () => openTask(null, { due_date: a.dataset.day }), kpi: () => { F = { ...blankF(), ...viewToday.k[+a.dataset.i][3] }; location.hash = "tasks"; render(); },
       ftog: () => { showF = !showF; render(); }, clear: () => { F = { ...blankF(), view: F.view }; sort = { k: "urgency", d: 1 }; showF = false; render(); },
       save: () => save(), validate: () => save({ validated: true }), done: () => { syncDraft(); draft.status = "Completed"; save(); },
       tickall: () => { syncDraft(); draft.checklist = draft.checklist.map(x => ({ ...x, done: true })); redrawKeep(); },
