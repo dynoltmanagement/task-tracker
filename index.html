@@ -1089,6 +1089,10 @@ html:root body .login::before,html:root body .login::after{display:none!importan
 @media(min-width:861px){html:root body header.top,html:root body main.page{width:100%!important}}
 @media(max-width:860px){html:root body header.top .refbtn{display:none!important}html:root body .qa .qa-more{display:none}}
 html:root body .qa .qa-more{border:0!important;background:transparent!important;min-height:40px;cursor:pointer;font:inherit;font-size:13px}
+/* number rows (Reports and others): one panel, thin lines between the numbers, no gaps */
+html:root body .kpis{gap:0!important;padding:0!important;overflow:hidden!important;background:var(--surface)!important;border:1px solid var(--line)!important;border-radius:16px!important;box-shadow:var(--shadow)!important}
+html:root body .kpis .kpi,html:root body .kpis .kpi:nth-child(n){margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:-1px 0 0 var(--line),0 -1px 0 var(--line)!important}
+@media(max-width:860px){html:root body .kpis{background:var(--surface)!important;border:1px solid var(--line)!important}}
 /* refresh button: a green dot while live updates are connected */
 .refbtn{position:relative}
 .refbtn::after{content:"";position:absolute;top:7px;right:7px;width:7px;height:7px;border-radius:50%;background:var(--mute);opacity:.5}
