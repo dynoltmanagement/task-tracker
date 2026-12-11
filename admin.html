@@ -117,6 +117,9 @@ tr.click:hover td{background:var(--soft)}
 .tchips .chip{border-radius:6px}
 .chk input{accent-color:#0B7A5E}
 @media(max-width:700px){.top{padding:0 14px;height:56px}.tabs{padding:0 14px}main{padding:18px 14px 48px}}
+#tabs{position:relative}
+#tabs .flbar{position:absolute;bottom:0;height:3px;border-radius:3px;background:var(--brand);pointer-events:none;z-index:1}
+#tabs.fl .tab,#tabs.fl .tab.on{border-bottom-color:transparent}
 </style>
 </head>
 <body>

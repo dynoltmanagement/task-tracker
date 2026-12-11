@@ -96,7 +96,7 @@ $("#lform").addEventListener("submit", async e => {
 const TABS = [["accounts", "Accounts"], ["titles", "Job titles"], ["create", "Create account"], ["requests", "Email requests"], ["settings", "Site settings"], ["mine", "My admin account"]];
 function render() {
   $("#who").textContent = `${me.full_name || ""} · ${me.email}`;
-  $("#tabs").innerHTML = TABS.map(([k, l]) => `<button class="tab${tab === k ? " on" : ""}" data-tab="${k}">${l}${k === "requests" && pendingN() ? `<span class="n">${pendingN()}</span>` : ""}</button>`).join("");
+  $("#tabs").innerHTML = TABS.map(([k, l]) => `<button class="tab${tab === k ? " on" : ""}" data-tab="${k}"><span class="tl">${l}</span>${k === "requests" && pendingN() ? `<span class="n">${pendingN()}</span>` : ""}</button>`).join("");
   $("#main").innerHTML = { accounts: vAccounts, titles: vTitles, create: vCreate, requests: vRequests, settings: vSettings, mine: vMine }[tab]();
   if (openId) drawUser(openId); else if (openTitle) drawTitle(openTitle);
 }
@@ -270,3 +270,31 @@ document.addEventListener("input", e => { if (e.target.id === "aq") { q = e.targ
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
 start();
 }
+
+/* Tab underline: glides to the chosen tab, bounces as it lands and off the first and last tab, and sits exactly under the word. */
+(() => {
+  const host = document.getElementById("tabs"); if (!host) return;
+  const rm = matchMedia("(prefers-reduced-motion: reduce)").matches, k = 260, c = 2 * .49 * Math.sqrt(k);
+  const bar = document.createElement("span"); bar.className = "flbar"; bar.setAttribute("aria-hidden", "true");
+  const L = { x: null, v: 0 }, R = { x: null, v: 0 }; let tl = 0, tr = 0, raf = 0, t = 0, snap = true;
+  const box = el => { const a = host.getBoundingClientRect(), q = el.getBoundingClientRect(); return { l: q.left - a.left + host.scrollLeft, r: q.right - a.left + host.scrollLeft }; };
+  const draw = () => { const l = Math.min(L.x, R.x - 6); bar.style.left = l + "px"; bar.style.width = Math.max(6, R.x - l) + "px"; };
+  const wall = () => { const max = host.scrollWidth;
+    if (R.x > max) { const o = R.x - max; R.x -= o; L.x -= o; if (R.v > 0) { R.v = -R.v * .45; L.v = -Math.abs(L.v) * .45; } }
+    if (L.x < 0) { const o = -L.x; L.x += o; R.x += o; if (L.v < 0) { L.v = -L.v * .45; R.v = Math.abs(R.v) * .45; } } };
+  const frame = now => { const dt = Math.min(.032, (now - t) / 1000 || .016); t = now;
+    for (let s = 0; s < 4; s++) { for (const [e, to] of [[L, tl], [R, tr]]) { e.v += (k * (to - e.x) - c * e.v) * dt / 4; e.x += e.v * dt / 4; } wall(); }
+    if (Math.abs(L.x - tl) < .3 && Math.abs(R.x - tr) < .3 && Math.abs(L.v) < 2 && Math.abs(R.v) < 2) { L.x = tl; R.x = tr; L.v = R.v = 0; raf = 0; draw(); return; }
+    draw(); raf = requestAnimationFrame(frame); };
+  const sync = () => {
+    const on = host.querySelector(".tab.on .tl"); if (!on || !host.offsetParent) return;
+    if (!host.contains(bar)) host.prepend(bar); host.classList.add("fl");
+    const b = box(on); tl = b.l; tr = b.r;
+    if (snap || rm || L.x === null) { L.x = tl; R.x = tr; L.v = R.v = 0; snap = false; draw(); return; }
+    if (Math.abs(L.x - tl) > .5 || Math.abs(R.x - tr) > .5) { if (!raf) { t = performance.now(); raf = requestAnimationFrame(frame); } } else draw();
+  };
+  new MutationObserver(() => requestAnimationFrame(sync)).observe(host, { childList: true });
+  addEventListener("resize", () => { snap = true; sync(); });
+  if (document.fonts) document.fonts.ready.then(() => { snap = true; sync(); });
+  sync();
+})();
