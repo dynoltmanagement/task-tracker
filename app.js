@@ -481,6 +481,75 @@ function render() {
   if (keep !== null && $("#q2")) { const i = $("#q2"); i.focus(); i.setSelectionRange(keep, keep); }
   paintTitleGate();
 }
+/* Switches and the top navigation: the dark pill (or the green underline) glides to the new choice and
+   bounces as it lands. Both edges are springs; the first and last options bounce off the end of the switch.
+   White text is a copy of the labels clipped to the pill, so letters turn white only where the pill covers them. */
+document.documentElement.classList.add("flon");
+const FL = { last: new Map(), live: new Set(), raf: 0, t: 0, zeta: .49, k: 260, rm: matchMedia("(prefers-reduced-motion: reduce)").matches, snap: false };
+function flBox(host, el) { const r = host.getBoundingClientRect(), q = el.getBoundingClientRect(); return { l: q.left - r.left - host.clientLeft + host.scrollLeft, r: q.right - r.left - host.clientLeft + host.scrollLeft, t: q.top - r.top - host.clientTop, h: q.height }; }
+function fluid() {
+  const hosts = [...document.querySelectorAll(".seg:not(.flov), #nav")];
+  hosts.forEach((host, i) => {
+    if (!host.offsetParent) return;
+    const nav = host.id === "nav", on = nav ? host.querySelector("a.on .nl") : host.querySelector(":scope > button.on, :scope > a.on");
+    if (!on) return;
+    const key = view() + "|" + (host.id || host.className.replace(/\bfl\b/g, "").trim()) + "|" + [...host.children].filter(c => c.matches("button, a")).map(c => c.textContent.replace(/[\d\s]+/g, "")).join(",");
+    const tgt = flBox(host, on);
+    let it = host._fl;
+    if (!it) {
+      const pill = document.createElement("span"); pill.className = nav ? "flp flbar" : "flp"; pill.setAttribute("aria-hidden", "true");
+      host.prepend(pill); host.classList.add("fl");
+      const ov = nav ? null : flOverlay(host);
+      const prev = !FL.snap && !FL.rm ? FL.last.get(key) : null;
+      it = host._fl = { host, nav, pill, ov, key, L: { x: prev ? prev.l : tgt.l, v: 0 }, R: { x: prev ? prev.r : tgt.r, v: 0 }, tl: tgt.l, tr: tgt.r, top: tgt.t, h: tgt.h };
+    } else {
+      /* the same switch was redrawn inside: put the pill back where it was and copy the new labels */
+      if (!host.contains(it.pill)) { host.prepend(it.pill); host.classList.add("fl"); if (!nav) { if (it.ov) it.ov.remove(); it.ov = flOverlay(host); } }
+      it.tl = tgt.l; it.tr = tgt.r; it.top = tgt.t; it.h = tgt.h;
+    }
+    flDraw(it);
+    if (Math.abs(it.L.x - it.tl) > .5 || Math.abs(it.R.x - it.tr) > .5) { FL.live.add(it); flKick(); } else FL.last.set(key, { l: it.tl, r: it.tr });
+  });
+  FL.snap = false;
+}
+function flOverlay(host) {
+  const ov = host.cloneNode(true); ov.classList.add("flov"); ov.classList.remove("fl"); ov.removeAttribute("id"); ov.setAttribute("aria-hidden", "true"); ov.inert = true;
+  ov.querySelectorAll("[id]").forEach(x => x.removeAttribute("id")); ov.querySelectorAll(".flp, .flov").forEach(x => x.remove());
+  ov.style.cssText = `position:absolute;left:${-host.clientLeft}px;top:${-host.clientTop}px;width:${host.offsetWidth}px;height:${host.offsetHeight}px;margin:0;pointer-events:none;z-index:2;overflow:hidden`;
+  host.appendChild(ov); ov.scrollLeft = host.scrollLeft; return ov;
+}
+function flDraw(it) {
+  const L = Math.min(it.L.x, it.R.x - 6), R = it.R.x, p = it.pill;
+  if (it.nav) { p.style.left = L + "px"; p.style.width = Math.max(6, R - L) + "px"; return; }
+  p.style.left = L + "px"; p.style.width = Math.max(8, R - L) + "px"; p.style.top = it.top + "px"; p.style.height = it.h + "px";
+  if (it.ov) { const W = it.host.offsetWidth, H = it.host.offsetHeight, cl = it.host.clientLeft, ct = it.host.clientTop, sl = it.host.scrollLeft;
+    it.ov.style.clipPath = `inset(${it.top + ct}px ${Math.max(0, W - (R + cl - sl))}px ${Math.max(0, H - (it.top + ct + it.h))}px ${L + cl - sl}px round 10px)`; }
+}
+function flWall(it) {
+  const pad = it.nav ? 0 : 3, max = (it.nav ? it.host.scrollWidth : it.host.scrollWidth) - pad;
+  if (it.R.x > max) { const o = it.R.x - max; it.R.x -= o; it.L.x -= o; if (it.R.v > 0) { it.R.v = -it.R.v * .45; it.L.v = -Math.abs(it.L.v) * .45; } }
+  if (it.L.x < pad) { const o = pad - it.L.x; it.L.x += o; it.R.x += o; if (it.L.v < 0) { it.L.v = -it.L.v * .45; it.R.v = Math.abs(it.R.v) * .45; } }
+}
+function flFrame(now) {
+  const dt = Math.min(.032, (now - FL.t) / 1000 || .016); FL.t = now;
+  const c = 2 * FL.zeta * Math.sqrt(FL.k);
+  for (const it of [...FL.live]) {
+    if (!it.host.isConnected) { FL.live.delete(it); continue; }
+    for (let s = 0; s < 4; s++) { for (const [e, to] of [[it.L, it.tl], [it.R, it.tr]]) { e.v += (FL.k * (to - e.x) - c * e.v) * dt / 4; e.x += e.v * dt / 4; } flWall(it); }
+    const done = Math.abs(it.L.x - it.tl) < .3 && Math.abs(it.R.x - it.tr) < .3 && Math.abs(it.L.v) < 2 && Math.abs(it.R.v) < 2;
+    if (done) { it.L.x = it.tl; it.R.x = it.tr; FL.live.delete(it); }
+    FL.last.set(it.key, { l: it.L.x, r: it.R.x });
+    flDraw(it);
+  }
+  FL.raf = FL.live.size ? requestAnimationFrame(flFrame) : 0;
+}
+function flKick() { if (!FL.raf) { FL.t = performance.now(); FL.raf = requestAnimationFrame(flFrame); } }
+function flSnap() { FL.snap = true; document.querySelectorAll(".seg:not(.flov), #nav").forEach(h => { if (h._fl) { h._fl.pill.remove(); h._fl.ov && h._fl.ov.remove(); h.classList.remove("fl"); h._fl = null; } }); FL.live.clear(); fluid(); }
+let flQ = 0; new MutationObserver(() => { if (!flQ) flQ = requestAnimationFrame(() => { flQ = 0; fluid(); }); }).observe(document.body, { childList: true, subtree: true });
+document.addEventListener("click", () => setTimeout(fluid, 0), true);
+addEventListener("resize", () => { clearTimeout(flSnap.t); flSnap.t = setTimeout(flSnap, 120); });
+if (document.fonts) document.fonts.ready.then(flSnap);
+
 /* Keep the clock, greeting and time-based countdowns current. */
 setInterval(() => { if (!me || document.hidden) return; if (view() === "today") { $("#ptitle").textContent = greeting(); const c = heroClock(); if ($("#hclock")) { $("#hclock").textContent = c.t; $("#hdate").textContent = c.d; } } }, 10000);
 let lastMin = -1; setInterval(() => { const m = nowMin(); if (m === lastMin || !me || document.hidden) return; lastMin = m; const busy = document.body.classList.contains("p-open") || $("#modal").classList.contains("open") || (document.activeElement && document.activeElement.matches && document.activeElement.matches("#page input, #page textarea, #page select")); if (!busy && tasks.some(t => isOpen(t) && t.due_time && left(t) === 0)) render(); }, 15000);

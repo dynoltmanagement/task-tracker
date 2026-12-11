@@ -1093,6 +1093,19 @@ html:root body .qa .qa-more{border:0!important;background:transparent!important;
 html:root body .kpis{gap:0!important;padding:0!important;overflow:hidden!important;background:var(--surface)!important;border:1px solid var(--line)!important;border-radius:16px!important;box-shadow:var(--shadow)!important}
 html:root body .kpis .kpi,html:root body .kpis .kpi:nth-child(n){margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:-1px 0 0 var(--line),0 -1px 0 var(--line)!important}
 @media(max-width:860px){html:root body .kpis{background:var(--surface)!important;border:1px solid var(--line)!important}}
+/* glide and bounce: the pill and the underline are drawn by app.js; the labels stay where they are */
+html:root body .seg{position:relative}
+html:root body .seg .flp{position:absolute;z-index:0;background:var(--ink);border-radius:10px;pointer-events:none}
+html:root body .seg.fl>button,html:root body .seg.fl>a{position:relative;z-index:1}
+html:root.flon body .seg:not(.flov)>button.on,html:root.flon body .seg:not(.flov)>a.on,html:root body .seg.fl>button.on,html:root body .seg.fl>a.on{background:transparent!important;color:var(--mute)!important}
+html:root.flon body .seg>button,html:root.flon body .seg>a{transition:none!important}
+html:root.flon body #nav a,html:root.flon body #nav a.on{border-bottom-color:transparent!important}
+html:root body .seg,html:root body .seg.flov{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html:root body .seg.flov{border-color:transparent!important;background:transparent!important;box-shadow:none!important}
+html:root.flon body .seg.flov,html:root.flon body .seg.flov *,html:root.flon body .seg.flov>button.on{color:var(--bg)!important;background:transparent!important;background-image:none!important;box-shadow:none!important;opacity:1!important}
+html:root body #nav{position:relative}
+html:root body #nav .flbar{position:absolute;bottom:0;height:3px;border-radius:3px;background:#1EC79A;pointer-events:none;z-index:1}
+html:root body #nav.fl a,html:root body #nav.fl a.on{border-bottom-color:transparent!important}
 /* refresh button: a green dot while live updates are connected */
 .refbtn{position:relative}
 .refbtn::after{content:"";position:absolute;top:7px;right:7px;width:7px;height:7px;border-radius:50%;background:var(--mute);opacity:.5}
