@@ -311,46 +311,6 @@ function vReportMonth() {
     <div class="pd-legend"><span><i class="lg b1"></i>Plan</span><span><i class="lg b2"></i>Produced</span><span><i class="lg b3"></i>Dispatched</span><span><i class="lg off"></i>Leave</span></div></div>`;
 }
 const xd = (m, d) => new Date(Date.UTC(+m.slice(0, 4), mParts(m)[1], d));
-async function exportMonth() {
-  try {
-    const X = await loadXL(), m = S.month, R = reportRows(m), k = monthTotals(m), T = dayTotals(m), wb = new X.Workbook(), mn = MON[mParts(m)[1]] + " " + m.slice(0, 4);
-    const F = { name: "Arial", size: 10 }, B = { ...F, bold: true }, H = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE3E8E6" } };
-    const head = (ws, cols) => { ws.columns = cols.map(([h, w]) => ({ header: h, width: w })); ws.getRow(1).eachCell(c => { c.font = B; c.fill = H; c.alignment = { vertical: "middle", wrapText: true }; }); ws.views = [{ state: "frozen", ySplit: 1, xSplit: 1 }]; };
-    const body = ws => ws.eachRow((r, i) => { if (i > 1) r.eachCell(c => { if (!c.font || !c.font.bold) c.font = F; }); });
-    const s1 = wb.addWorksheet("Summary");
-    s1.getColumn(1).width = 34; s1.getColumn(2).width = 16;
-    [["Production & dispatch report", mn], [], ["Required (open projects)", k.req], ["Produced", k.prod], ["Dispatched", k.disp], ["Balance", k.bal], ["Dispatched % of required", k.req ? k.disp / k.req : 0], ["Working days left", k.wl], ["Dispatch per day needed", k.need], [],
-      ["Projects in plan", R.length], ...STATUS.map(s => [s, R.filter(x => x.p.status === s).length]), [], ["On hold, closed and cancelled projects are not counted in required."]].forEach(r => s1.addRow(r));
-    s1.eachRow(r => r.eachCell(c => c.font = F)); s1.getCell("A1").font = { ...B, size: 13 }; s1.getCell("B1").font = { ...B, size: 13 }; s1.getCell("B7").numFmt = "0%";
-    [3, 4, 5, 6, 8, 9].forEach(i => s1.getCell("B" + i).numFmt = "#,##0");
-    const s2 = wb.addWorksheet("Project-wise");
-    head(s2, [["Project", 24], ["Full name", 34], ["Customer", 28], ["Priority", 9], ["Status", 11], ["Line", 7], ["In charge", 20], ["Plan type", 11], ["Pending", 10], ["This month required", 12], ["Original", 10], ["Revision", 10], ["Total required", 12], ["Produced", 11], ["Dispatched", 11], ["Balance", 11], ["Dispatched %", 11], ["Days with production", 11], ["Last dispatch", 12], ["Expected start", 12], ["Expected completion", 12], ["Material status", 26], ["Critical points", 36], ["Remark", 40]]);
-    R.forEach(x => s2.addRow([x.j.code, x.j.name || "", x.j.customer || "", x.p.priority || "", x.p.status, x.p.line || x.j.line || "", x.p.in_charge || "", x.p.plan_type || "", num(x.p.pending), num(x.p.required), x.p.original ?? null, x.rev, x.c.target, x.c.prod, x.c.disp, counts(x.p) ? x.c.bal : null, x.c.target ? x.c.disp / x.c.target : null, x.prodDays, x.lastD ? xd(m, x.lastD) : null, x.p.start_date ? new Date(x.p.start_date) : null, x.p.end_date ? new Date(x.p.end_date) : null, x.p.material || "", x.p.critical || "", x.p.remark || ""]));
-    const n2 = R.length + 1, tr = s2.addRow(["Total (open)", "", "", "", "", "", "", "", { formula: `SUMIFS(I2:I${n2},E2:E${n2},"Open")` }, { formula: `SUMIFS(J2:J${n2},E2:E${n2},"Open")` }, "", "", { formula: `SUMIFS(M2:M${n2},E2:E${n2},"Open")` }, { formula: `SUM(N2:N${n2})` }, { formula: `SUM(O2:O${n2})` }, { formula: `SUM(P2:P${n2})` }, { formula: `IFERROR(O${n2 + 1}/M${n2 + 1},0)` }]);
-    body(s2); tr.eachCell(c => c.font = B);
-    ["I", "J", "K", "L", "M", "N", "O", "P"].forEach(c => s2.getColumn(c).numFmt = "#,##0"); s2.getColumn("Q").numFmt = "0%"; ["S", "T", "U"].forEach(c => s2.getColumn(c).numFmt = "dd-mmm-yy");
-    ["V", "W", "X"].forEach(c => s2.getColumn(c).alignment = { wrapText: true, vertical: "top" });
-    const s3 = wb.addWorksheet("Day-wise");
-    head(s3, [["Date", 12], ["Day", 6], ["Leave", 8], ["Planned", 11], ["Produced", 11], ["Dispatched", 11], ["Produced (cumulative)", 13], ["Dispatched (cumulative)", 13]]);
-    T.forEach((x, i) => s3.addRow([xd(m, x.d), ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dow(m, x.d)], x.off ? "Yes" : "", x.plan || null, x.ap || null, x.ad || null, { formula: `SUM(E$2:E${i + 2})` }, { formula: `SUM(F$2:F${i + 2})` }]));
-    const n3 = T.length + 1, t3 = s3.addRow(["Total", "", "", { formula: `SUM(D2:D${n3})` }, { formula: `SUM(E2:E${n3})` }, { formula: `SUM(F2:F${n3})` }]);
-    body(s3); t3.eachCell(c => c.font = B); s3.getColumn(1).numFmt = "dd-mmm-yy"; ["D", "E", "F", "G", "H"].forEach(c => s3.getColumn(c).numFmt = "#,##0");
-    const grid = (name, f) => { const ws = wb.addWorksheet(name), n = dim(m); head(ws, [["Project", 24], ...Array.from({ length: n }, (_, i) => [`${i + 1} ${DOW[dow(m, i + 1)]}`, 6]), ["Total", 10]]);
-      R.forEach(x => { const r = ws.addRow([x.j.code, ...Array.from({ length: n }, (_, i) => { const v = num((x.p.days[i + 1] || {})[f]); return v || null; })]); r.getCell(n + 2).value = { formula: `SUM(B${r.number}:${ws.getColumn(n + 1).letter}${r.number})` }; });
-      body(ws); offOf(m).forEach(d => ws.getColumn(d + 1).eachCell((c, i) => { if (i > 1) c.fill = H; })); };
-    grid("Produced by day", "ap"); grid("Dispatched by day", "ad");
-    const s6 = wb.addWorksheet("Dispatch invoices");
-    head(s6, [["Date", 12], ["Project", 24], ["Customer", 30], ["Qty", 9], ["Invoice / DC", 34]]);
-    R.flatMap(x => x.invs.map(([d, q, inv]) => [d, x, q, inv])).sort((a, b) => a[0] - b[0]).forEach(([d, x, q, inv]) => s6.addRow([xd(m, d), x.j.code, x.j.customer || "", q, inv]));
-    body(s6); s6.getColumn(1).numFmt = "dd-mmm-yy";
-    const s7 = wb.addWorksheet("Bottlenecks");
-    head(s7, [["Date", 12], ["Project", 24], ["Bottleneck", 60], ["Critical points", 40]]);
-    R.flatMap(x => x.bns.map(([d, b]) => [d, x, b])).sort((a, b) => a[0] - b[0]).forEach(([d, x, b]) => s7.addRow([xd(m, d), x.j.code, b, x.p.critical || ""]));
-    body(s7); s7.getColumn(1).numFmt = "dd-mmm-yy";
-    const buf = await wb.xlsx.writeBuffer(), a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = `Production_Dispatch_Report_${MON[mParts(m)[1]]}_${m.slice(0, 4)}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  } catch (e) { toast((e && e.message) || "Download failed"); }
-}
 /* Report for any period: a day, a week, a month, a financial year or chosen dates */
 const RMODES = [["day", "Daily"], ["week", "Weekly"], ["month", "Monthly"], ["year", "Yearly"], ["custom", "Custom"]];
 const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -371,8 +331,13 @@ function rangeData(from, to) {
   const rows = new Map(), invs = [], bns = [];
   S.plans.filter(p => months.includes(p.month)).sort((a, b) => a.month.localeCompare(b.month)).forEach(p => {
     const c = calc(p), j = proj(p.project_id), on = counts(p);
-    const r = rows.get(p.project_id) || { j, p, req: 0, bal: 0, plan: 0, ap: 0, ad: 0, prodDays: 0, last: "", st: {} };
-    r.p = p; r.st[p.status] = 1; if (on) { r.req += c.target; r.bal += c.bal; }
+    const r = rows.get(p.project_id) || { j, p, req: 0, bal: 0, plan: 0, ap: 0, ad: 0, prodDays: 0, last: "", st: {}, pend: 0, tm: 0, orig: 0, hasOrig: false, rev: 0, tgt: 0, open: false, need: 0, unpl: false };
+    r.p = p; r.st[p.status] = 1; if (on) { r.req += c.target; r.bal += c.bal; r.open = true; if (todayD(p.month) > 0 && todayD(p.month) < 99) r.need += c.need; }
+    if (p.plan_type === "Unplanned") r.unpl = true;
+    /* quantities: open months count; a project with no open month keeps its own numbers (shown grey, not totalled) */
+    const q = r.qs || (r.qs = { o: { pend: 0, tm: 0, tgt: 0, orig: 0, rev: 0, ho: false }, a: { pend: 0, tm: 0, tgt: 0, orig: 0, rev: 0, ho: false } });
+    [on ? q.o : null, q.a].filter(Boolean).forEach(z => { z.pend += num(p.pending); z.tm += num(p.required); z.tgt += c.target;
+      if (p.original !== null && p.original !== undefined) { z.ho = true; z.orig += num(p.original); z.rev += num(p.required) - num(p.original); } else z.orig += num(p.required); });
     Object.entries(p.days || {}).forEach(([d, x]) => { const day = di.get(dateOf(p.month, +d)); if (!day || !x) return;
       const pl = on ? c.plan[d] || 0 : 0, ap = num(x.ap), ad = num(x.ad);
       r.plan += pl; r.ap += ap; r.ad += ad; if (ap) r.prodDays++; if (ad && day.iso > r.last) r.last = day.iso;
@@ -380,7 +345,8 @@ function rangeData(from, to) {
       if (x.inv) invs.push([day.iso, j, ad, x.inv]); if (x.b) bns.push([day.iso, j, x.b, p.critical || ""]); });
     rows.set(p.project_id, r);
   });
-  const R = [...rows.values()].filter(r => r.req || r.plan || r.ap || r.ad).sort((a, b) => b.ad - a.ad || byRating(a.j, b.j));
+  rows.forEach(r => { const z = r.open ? r.qs.o : r.qs.a; r.pend = z.pend; r.tm = z.tm; r.tgt = z.tgt; r.orig = z.orig; r.rev = z.rev; r.hasOrig = z.ho; });
+  const R = [...rows.values()].filter(r => r.tgt || r.plan || r.ap || r.ad).sort((a, b) => b.ad - a.ad || byRating(a.j, b.j));
   invs.sort((a, b) => a[0].localeCompare(b[0])); bns.sort((a, b) => a[0].localeCompare(b[0]));
   return { days, months, R, invs, bns };
 }
@@ -426,41 +392,6 @@ function vReportRange(g) {
     ${D.invs.length ? `<h3 class="pd-h3">Dispatches</h3><div class="tw"><table class="t"><thead><tr><th>Date</th><th>Project</th><th class="n">Qty</th><th>Invoice / DC</th></tr></thead><tbody>${D.invs.slice(0, long ? 0 : 200).map(([d, j, q, inv]) => `<tr><td>${fmtD(d)}</td><td>${esc(j.code)}</td><td class="n">${fmt(q)}</td><td>${esc(inv)}</td></tr>`).join("")}</tbody></table></div>${long ? `<p class="sub">${D.invs.length} dispatches. The full list is in the Excel download.</p>` : ""}` : ""}
     ${D.bns.length ? `<h3 class="pd-h3">Bottlenecks</h3><div class="tw"><table class="t"><thead><tr><th>Date</th><th>Project</th><th>Bottleneck</th></tr></thead><tbody>${D.bns.map(([d, j, b]) => `<tr><td>${fmtD(d)}</td><td>${esc(j.code)}</td><td>${esc(b)}</td></tr>`).join("")}</tbody></table></div>` : ""}
   </div>`;
-}
-async function exportRange(g) {
-  try {
-    const X = await loadXL(), D = rangeData(g.from, g.to), R = D.R, wb = new X.Workbook(), long = D.days.length > 62;
-    const F = { name: "Arial", size: 10 }, B = { ...F, bold: true }, H = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE3E8E6" } };
-    const U = s => new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)));
-    const head = (ws, cols) => { ws.columns = cols.map(([h, w]) => ({ header: h, width: w })); ws.getRow(1).eachCell(c => { c.font = B; c.fill = H; c.alignment = { vertical: "middle", wrapText: true }; }); ws.views = [{ state: "frozen", ySplit: 1, xSplit: 1 }]; };
-    const body = ws => ws.eachRow((r, i) => { if (i > 1) r.eachCell(c => { if (!c.font || !c.font.bold) c.font = F; }); });
-    const tot = k => sum(R.map(r => r[k]));
-    const s1 = wb.addWorksheet("Summary"); s1.getColumn(1).width = 36; s1.getColumn(2).width = 18;
-    [["Production & dispatch report", g.label], ["From", U(g.from)], ["To", U(g.to)], [], ["Planned (day plan in the period)", tot("plan")], ["Produced", tot("ap")], ["Dispatched", tot("ad")], ["Dispatched % of planned", tot("plan") ? tot("ad") / tot("plan") : 0], ["Required (months in the period, open projects)", tot("req")], ["Still to dispatch (those months)", tot("bal")], ["Projects", R.length]].forEach(r => s1.addRow(r));
-    s1.eachRow(r => r.eachCell(c => c.font = F)); s1.getCell("A1").font = { ...B, size: 13 }; s1.getCell("B1").font = { ...B, size: 13 };
-    s1.getCell("B2").numFmt = s1.getCell("B3").numFmt = "dd-mmm-yy"; s1.getCell("B8").numFmt = "0%"; [5, 6, 7, 9, 10].forEach(i => s1.getCell("B" + i).numFmt = "#,##0");
-    const s2 = wb.addWorksheet("Project-wise");
-    head(s2, [["Project", 24], ["Full name", 34], ["Customer", 28], ["Status", 14], ["Planned", 11], ["Produced", 11], ["Dispatched", 11], ["Dispatched % of planned", 12], ["Required (months)", 12], ["Still to dispatch", 12], ["Days with production", 11], ["Last dispatch", 12], ["Critical points", 36], ["Remark", 40], ["Dispatched % of required", 12]]);
-    R.forEach(r => s2.addRow([r.j.code, r.j.name || "", r.j.customer || "", Object.keys(r.st).join(", "), r.plan, r.ap, r.ad, null, r.req, r.bal, r.prodDays, r.last ? U(r.last) : null, r.p.critical || "", r.p.remark || "", null]));
-    const n = R.length + 1; for (let i = 2; i <= n; i++) { s2.getCell("H" + i).value = { formula: `IF(E${i}>0,G${i}/E${i},"")` }; s2.getCell("O" + i).value = { formula: `IF(I${i}>0,G${i}/I${i},"")` }; }
-    const tr = s2.addRow(["Total", "", "", "", { formula: `SUM(E2:E${n})` }, { formula: `SUM(F2:F${n})` }, { formula: `SUM(G2:G${n})` }, { formula: `IF(E${n + 1}>0,G${n + 1}/E${n + 1},"")` }, { formula: `SUM(I2:I${n})` }, { formula: `SUM(J2:J${n})` }, "", "", "", "", { formula: `IF(I${n + 1}>0,G${n + 1}/I${n + 1},"")` }]);
-    body(s2); tr.eachCell(c => c.font = B); ["E", "F", "G", "I", "J"].forEach(c => s2.getColumn(c).numFmt = "#,##0"); s2.getColumn("H").numFmt = "0%"; s2.getColumn("O").numFmt = "0%"; s2.getColumn("L").numFmt = "dd-mmm-yy"; ["M", "N"].forEach(c => s2.getColumn(c).alignment = { wrapText: true, vertical: "top" });
-    const s3 = wb.addWorksheet(long ? "Month-wise" : "Day-wise");
-    if (long) { head(s3, [["Month", 12], ["Planned", 11], ["Produced", 11], ["Dispatched", 11]]); D.months.forEach(m => { const Xs = D.days.filter(x => x.m === m); s3.addRow([mName(m), sum(Xs.map(x => x.plan)), sum(Xs.map(x => x.ap)), sum(Xs.map(x => x.ad))]); }); }
-    else { head(s3, [["Date", 12], ["Day", 6], ["Leave", 8], ["Planned", 11], ["Produced", 11], ["Dispatched", 11]]); D.days.forEach(x => s3.addRow([U(x.iso), ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dOf(x.iso).getDay()], x.off ? "Yes" : "", x.plan || null, x.ap || null, x.ad || null])); s3.getColumn(1).numFmt = "dd-mmm-yy"; }
-    const n3 = s3.rowCount, c0 = long ? 2 : 4, t3 = s3.addRow([]); t3.getCell(1).value = "Total"; for (let c = c0; c < c0 + 3; c++) { const L = s3.getColumn(c).letter; t3.getCell(c).value = { formula: `SUM(${L}2:${L}${n3})` }; s3.getColumn(c).numFmt = "#,##0"; }
-    body(s3); t3.eachCell(c => c.font = B);
-    if (!long && D.days.length > 1) ["ap", "ad"].forEach(f => { const ws = wb.addWorksheet(f === "ap" ? "Produced by day" : "Dispatched by day");
-      head(ws, [["Project", 24], ...D.days.map(x => [`${x.d} ${MON[mParts(x.m)[1]]}`, 7]), ["Total", 10]]);
-      R.forEach(r => { const vals = D.days.map(x => { const p = planFor(r.j.id, x.m), v = p ? num((p.days[x.d] || {})[f]) : 0; return v || null; }); const row = ws.addRow([r.j.code, ...vals]); row.getCell(D.days.length + 2).value = { formula: `SUM(B${row.number}:${ws.getColumn(D.days.length + 1).letter}${row.number})` }; });
-      body(ws); D.days.forEach((x, i) => { if (x.off) ws.getColumn(i + 2).eachCell((c, k) => { if (k > 1) c.fill = H; }); }); });
-    const s6 = wb.addWorksheet("Dispatch invoices"); head(s6, [["Date", 12], ["Project", 24], ["Customer", 30], ["Qty", 9], ["Invoice / DC", 34]]);
-    D.invs.forEach(([d, j, q, inv]) => s6.addRow([U(d), j.code, j.customer || "", q, inv])); body(s6); s6.getColumn(1).numFmt = "dd-mmm-yy";
-    const s7 = wb.addWorksheet("Bottlenecks"); head(s7, [["Date", 12], ["Project", 24], ["Bottleneck", 60], ["Critical points", 40]]);
-    D.bns.forEach(([d, j, b, c]) => s7.addRow([U(d), j.code, b, c])); body(s7); s7.getColumn(1).numFmt = "dd-mmm-yy";
-    const buf = await wb.xlsx.writeBuffer(), a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = `Production_Dispatch_Report_${g.from}_to_${g.to}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  } catch (e) { toast((e && e.message) || "Download failed"); }
 }
 /* Year (April to March) */
 function fyOf(m) { const [y, mo] = mParts(m); return mo >= 3 ? y : y - 1; }
@@ -598,8 +529,10 @@ document.addEventListener("click", async e => {
   else if (k === "add") openAdd();
   else if (k === "paste") openPaste();
   else if (k === "copy") openCopy();
-  else if (k === "xlsx") exportXlsx();
-  else if (k === "xlrep") { rangeNow(); if (S.rp.mode === "month") exportMonth(); else exportRange(rangeNow()); }
+  else if (k === "xlsx") openExport({ from: S.month, to: dateOf(S.month, dim(S.month)), label: mName(S.month) });
+  else if (k === "xlrep") openExport(rangeNow());
+  else if (k === "xlgo") { const o = readExport(); TT().closeModal(); buildExcel(XG, o); }
+  else if (k === "xlall" || k === "xlnone") { $$(a.dataset.v === "cols" ? "#mb [data-xlc]" : "#mb [data-xls]").forEach(c => c.checked = k === "xlall"); }
   else if (k === "rmode") { rangeNow(); S.rp.mode = a.dataset.v; rerender(); }
   else if (k === "rprev" || k === "rnext") { const st = k === "rprev" ? -1 : 1, R = S.rp; if (R.mode === "day") R.day = addD(R.day, st); else if (R.mode === "week") R.day = addD(R.day, 7 * st); else if (R.mode === "month") S.month = mShift(S.month, st); rerender(); }
   else if (k === "usepb") { $("#pe-pend").value = a.dataset.v; }
@@ -772,23 +705,137 @@ document.addEventListener("keydown", e => {
 });
 addEventListener("beforeunload", e => { if (saveQ.size || S.saving) { saveQ.forEach((t, id) => { clearTimeout(t); const p = S.plans.find(x => x.id === id); if (p) savePlan(p); }); e.preventDefault(); } });
 
-/* ---------- Excel download ---------- */
-let XL = null;
+/* ---------- Excel download: pick what goes in; laid out like the Dynolt tracker workbook ---------- */
+let XL = null, XG = null;
 function loadXL() { if (window.ExcelJS) return Promise.resolve(window.ExcelJS); if (XL) return XL; XL = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "vendor/exceljs.min.js"; s.onload = () => res(window.ExcelJS); s.onerror = () => { XL = null; rej(new Error("Could not load the Excel tool")); }; document.head.appendChild(s); }); return XL; }
-async function exportXlsx() {
+const XSECT = [["summary", "Summary boxes", "Required, produced, dispatched, remaining and % completed for the period"], ["projects", "Project-wise table", "One row per project, with the columns ticked below"], ["daywise", "Day-wise totals", "Plan, produced and dispatched for each day (each month for long periods)"],
+  ["gplan", "Plan by day", "Project x day grid of the day plan (by month for long periods)"], ["gprod", "Produced by day", "Project x day grid of produced quantities (by month for long periods)"], ["gdisp", "Dispatched by day", "Project x day grid of dispatched quantities (by month for long periods)"], ["invoices", "Dispatch log", "Every dispatch with its invoice or DC number"], ["bottlenecks", "Bottlenecks", "Day-wise bottlenecks and critical points"]];
+const XCOLS = [
+  ["priority", "Priority", 9, "t", r => r.p.priority || ""], ["pend", "PM Pending Qty.", 11, "n", r => r.pend, "open"], ["tm", "TM Required Qty.", 11, "n", r => r.tm, "open"],
+  ["orig", "Original TM Qty.", 11, "n", r => r.hasOrig ? r.orig : null, "open"], ["rev", "Revision", 10, "r", r => r.rev, "open"], ["tgt", "Total Required Qty.", 12, "n", r => r.tgt, "open"],
+  ["plan", "Planned Qty. (period)", 12, "n", r => r.plan, "sum"], ["ap", "Produced Qty.", 11, "n", r => r.ap, "sum"], ["ad", "Dispatched Qty.", 11, "n", r => r.ad, "sum"],
+  ["bal", "Remaining Qty.", 11, "n", r => r.open ? r.bal : null, "open"], ["pct", "% Completed", 11, "p", null, "pct"], ["need", "PDD Qty. (per day needed)", 12, "n", r => r.open && r.need ? r.need : null, "open"],
+  ["status", "Status", 11, "t", r => Object.keys(r.st).join(", ")], ["line", "Line", 7, "t", r => r.p.line || r.j.line || ""], ["incharge", "In Charge", 18, "t", r => r.p.in_charge || ""],
+  ["prodDays", "Days with Production", 11, "n", r => r.prodDays], ["last", "Last Dispatch", 12, "d", r => r.last || null], ["start", "Expected Start", 12, "d", r => r.p.start_date || null], ["end", "Expected Completion", 12, "d", r => r.p.end_date || null],
+  ["material", "Material Status", 24, "w", r => r.p.material || ""], ["remark", "Remark", 34, "w", r => r.p.remark || ""], ["critical", "Critical Points to Track", 34, "w", r => r.p.critical || ""],
+  ["name", "Project Name", 34, "w", r => r.j.name || ""], ["customer", "Customer", 26, "w", r => r.j.customer || ""], ["ptype", "Plan Type", 11, "t", r => r.unpl ? "Unplanned" : "Planned"]];
+const XDEF = { s: ["summary", "projects", "daywise", "gprod", "gdisp", "invoices", "bottlenecks"], c: ["priority", "pend", "tm", "tgt", "ap", "ad", "bal", "pct", "need", "status", "line", "incharge", "material", "remark", "critical"], closed: true };
+function openExport(g) {
+  XG = g; let o = XDEF; try { o = { ...XDEF, ...JSON.parse(ls.get("pd-xl") || "{}") }; } catch (e) {}
+  TT().openModal(`Download Excel: ${g.label}`, `<p class="sub" style="margin-top:0">Pick what goes into the file. Your choice is remembered for next time.</p>
+    <div class="row" style="gap:8px"><b class="grow">Sheets</b><button class="linkb" type="button" data-pd="xlall" data-v="sheets">All</button><button class="linkb" type="button" data-pd="xlnone" data-v="sheets">None</button></div>
+    <div class="pd-xs">${XSECT.map(([k, l, d]) => `<label class="pd-xo"><input type="checkbox" data-xls="${k}"${o.s.includes(k) ? " checked" : ""}><span><b>${l}</b><small>${d}</small></span></label>`).join("")}</div>
+    <div class="pd-msec"><div class="row" style="gap:8px"><b class="grow">Project-wise columns</b><button class="linkb" type="button" data-pd="xlall" data-v="cols">All</button><button class="linkb" type="button" data-pd="xlnone" data-v="cols">None</button></div>
+    <p class="sub" style="margin:4px 0 8px">Sl. No. and Project Code are always included.</p>
+    <div class="pd-xc">${XCOLS.map(([k, l]) => `<label class="chk"><input type="checkbox" data-xlc="${k}"${o.c.includes(k) ? " checked" : ""}> ${l}</label>`).join("")}</div>
+    <label class="chk" style="margin-top:14px"><input type="checkbox" id="xl-closed"${o.closed ? " checked" : ""}> Include closed and cancelled projects (shown in grey, not counted in totals)</label></div>`,
+    `<button class="btn pri" data-pd="xlgo">${TT().ic("xls")} Download</button><button class="btn ghost" data-pd="close">Cancel</button>`);
+}
+function readExport() {
+  const o = { s: $$("#mb [data-xls]").filter(c => c.checked).map(c => c.dataset.xls), c: $$("#mb [data-xlc]").filter(c => c.checked).map(c => c.dataset.xlc), closed: !!($("#xl-closed") || {}).checked };
+  ls.set("pd-xl", JSON.stringify(o)); return o;
+}
+async function buildExcel(g, o) {
+  if (!o.s.length) { toast("Pick at least one sheet"); return; }
   try {
-    const X = await loadXL(), m = S.month, n = dim(m), off = offOf(m), R = rowsFor(m), wb = new X.Workbook(), F = { name: "Arial", size: 10 }, B = { ...F, bold: true };
-    const sheet = (name, field) => {
-      const ws = wb.addWorksheet(name, { views: [{ state: "frozen", xSplit: 1, ySplit: 1 }] });
-      const head = ["Project", "Priority", "Status", "Line", "Pending", "TM required", "Total", ...Array.from({ length: n }, (_, i) => `${i + 1} ${DOW[dow(m, i + 1)]}`), "Produced", "Dispatched", "Balance"];
-      ws.addRow(head).eachCell(c => { c.font = B; c.alignment = { horizontal: "center" }; });
-      R.forEach(({ p, j }) => { const c = calc(p); ws.addRow([j.code, p.priority, p.status, p.line || j.line || "", num(p.pending), num(p.required), c.target, ...Array.from({ length: n }, (_, i) => { const d = i + 1, x = p.days[d] || {}; const v = field === "plan" ? (x.s ? c.plan[d] : null) : x[field]; return v === undefined || v === null || v === "" ? null : +v; }), c.prod, c.disp, c.bal]).eachCell(cc => cc.font = F); });
-      ws.getColumn(1).width = 26; for (let i = 2; i <= head.length; i++) ws.getColumn(i).width = i <= 7 ? 10 : i > 7 + n ? 11 : 6;
-      off.forEach(d => ws.getColumn(7 + d).eachCell(c => c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE3E8E6" } }));
+    const X = await loadXL(), D = rangeData(g.from, g.to), wb = new X.Workbook(), long = D.days.length > 62;
+    const R = D.R.filter(r => o.closed || r.open || r.ap || r.ad || r.p.status === "On Hold").sort((a, b) => (a.open === b.open ? 0 : a.open ? -1 : 1) || byRating(a.j, b.j));
+    const NAVY = "FF1F3864", LINE = "FFC9D3E3", AR = "Arial";
+    const fill = c => ({ type: "pattern", pattern: "solid", fgColor: { argb: c } });
+    const bd = { top: { style: "thin", color: { argb: LINE } }, left: { style: "thin", color: { argb: LINE } }, bottom: { style: "thin", color: { argb: LINE } }, right: { style: "thin", color: { argb: LINE } } };
+    const NUM = '#,##0;-#,##0;"-"', PCT = '0%;-0%;"-"', REV = '+#,##0;-#,##0;"-"', DT = "dd-mmm-yy";
+    const U = s => new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)));
+    const sheet = (name, title, widths) => {
+      const ws = wb.addWorksheet(name, { views: [{ showGridLines: false }], properties: { defaultRowHeight: 18 } });
+      widths.forEach((w, i) => ws.getColumn(i + 1).width = w);
+      const t = ws.getCell("A1"); t.value = title; t.font = { name: AR, size: 15, bold: true, color: { argb: NAVY } }; t.alignment = { vertical: "middle" }; ws.getRow(1).height = 28;
+      ws.getRow(2).height = 8.5;
+      const sel = (col, lab, val, fmt) => { const a = ws.getCell(3, col), b = ws.getCell(3, col + 1); a.value = lab; a.font = { name: AR, size: 10, bold: true }; a.fill = fill("FFD9E1F2"); b.value = val; b.font = { name: AR, size: 11, bold: true, color: { argb: "FF0000FF" } }; b.fill = fill("FFFFF2CC"); if (fmt) b.numFmt = fmt; [a, b].forEach(c => { c.border = bd; c.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; }); };
+      sel(1, "Period", g.from === g.to ? g.label : `${g.label}  (${fmtD(g.from)} to ${fmtD(g.to)})`); ws.mergeCells(3, 2, 3, 6); for (let c = 3; c <= 6; c++) ws.getCell(3, c).border = bd; ws.getRow(3).height = 30;
+      ws.getRow(4).height = 8.5; return ws;
     };
-    sheet("Plan per day", "plan"); sheet("Produced", "ap"); sheet("Dispatched", "ad");
+    const header = (ws, row, labels) => { labels.forEach((l, i) => { const c = ws.getCell(row, i + 1); c.value = l; c.font = { name: AR, size: 10, bold: true, color: { argb: "FFFFFFFF" } }; c.fill = fill(NAVY); c.border = bd; c.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; }); ws.getRow(row).height = 39; };
+    const totalRow = (ws, row, n) => { for (let i = 1; i <= n; i++) { const c = ws.getCell(row, i); c.font = { name: AR, size: 10, bold: true }; c.fill = fill("FFDDEBF7"); c.border = bd; c.alignment = { horizontal: i === 2 ? "left" : "center", vertical: "middle" }; } ws.getCell(row, 1).value = "TOTAL"; ws.getRow(row).height = 22; };
+    const dataCell = (c, kind, grey, band) => { c.font = { name: AR, size: 10, color: grey ? { argb: "FFA6A6A6" } : undefined }; c.border = bd; if (band) c.fill = fill("FFF5F8FC");
+      c.alignment = { horizontal: kind === "w" || kind === "code" ? "left" : "center", vertical: "middle", wrapText: kind === "w" };
+      if (kind === "n") c.numFmt = NUM; else if (kind === "p") c.numFmt = PCT; else if (kind === "r") c.numFmt = REV; else if (kind === "d") c.numFmt = DT; };
+    const tiles = (ws, row, items) => { items.forEach(([lab, f, fmt], i) => { const col = 3 + i * 2; ws.mergeCells(row, col, row, col + 1); ws.mergeCells(row + 1, col, row + 1, col + 1); const h = ws.getCell(row, col), v = ws.getCell(row + 1, col);
+      [ws.getCell(row, col + 1), ws.getCell(row + 1, col + 1)].forEach(c => c.border = bd);
+      h.value = lab; h.font = { name: AR, size: 9, bold: true, color: { argb: "FFFFFFFF" } }; h.fill = fill(NAVY); v.value = f; v.font = { name: AR, size: 16, bold: true, color: { argb: NAVY } }; v.fill = fill("FFEEF3FA"); v.numFmt = fmt || NUM;
+      [h, v].forEach(c => { c.border = bd; c.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; }); }); ws.getRow(row).height = 26; ws.getRow(row + 1).height = 32; ws.getRow(row + 2).height = 8.5; };
+    const cols = XCOLS.filter(([k]) => o.c.includes(k));
+    let first = null;
+    if (o.s.includes("summary") || o.s.includes("projects")) {
+      const ws = first = sheet("SUMMARY", `PRODUCTION & DISPATCH SUMMARY - ${g.label}`, [7, 24, ...cols.map(c => c[2]), 4]);
+      let row = 5;
+      if (o.s.includes("projects")) {
+        const top = o.s.includes("summary") ? 8 : 5, HR = top, TR = top + 1, F = top + 2, L = F + Math.max(R.length, 1) - 1;
+        header(ws, HR, ["Sl. No.", "Project Code", ...cols.map(c => c[1])]); totalRow(ws, TR, cols.length + 2);
+        const flagCol = cols.length + 3, FL = ws.getColumn(flagCol).letter; ws.getColumn(flagCol).hidden = true; ws.getCell(HR, flagCol).value = "Counted";
+        R.forEach((r, i) => { const rr = F + i, grey = !r.open && !(r.p.status === "On Hold"), band = i % 2 === 1;
+          const a = ws.getCell(rr, 1); a.value = i + 1; dataCell(a, "c", grey, band);
+          const b = ws.getCell(rr, 2); b.value = r.j.code; dataCell(b, "code", grey, band); if (r.unpl) b.fill = fill("FFE4DFEC");
+          cols.forEach(([k, , , kind, fn], ci) => { const c = ws.getCell(rr, ci + 3);
+            if (k === "pct") { const tg = cols.findIndex(x => x[0] === "tgt"), adI = cols.findIndex(x => x[0] === "ad"); c.value = tg >= 0 && adI >= 0 ? { formula: `IF(N(${ws.getColumn(tg + 3).letter}${rr})=0,"",${ws.getColumn(adI + 3).letter}${rr}/${ws.getColumn(tg + 3).letter}${rr})` } : (r.tgt ? r.ad / r.tgt : null); }
+            else { let v = fn(r); if (kind === "d" && v) v = U(v); c.value = v === "" ? null : v; }
+            dataCell(c, kind, grey, band);
+            if (k === "priority" && !grey) { const pf = { P0: ["FFFFC7CE", "FF9C0006"], P1: ["FFFFEB9C"], P2: ["FFC6EFCE"] }[r.p.priority]; if (pf) { c.fill = fill(pf[0]); if (pf[1]) c.font = { name: AR, size: 10, color: { argb: pf[1] } }; } }
+            if (k === "status" && r.p.status === "On Hold") c.fill = fill("FFFFEB9C"); });
+          ws.getCell(rr, flagCol).value = r.open ? 1 : 0; });
+        cols.forEach(([k, , , kind, , tot], ci) => { const c = ws.getCell(TR, ci + 3), L0 = ws.getColumn(ci + 3).letter; if (!R.length) return;
+          if (tot === "sum") c.value = { formula: `SUM(${L0}${F}:${L0}${L})` };
+          else if (tot === "open") c.value = { formula: `SUMIFS(${L0}${F}:${L0}${L},${FL}${F}:${FL}${L},1)` };
+          else if (tot === "pct") { const tg = cols.findIndex(x => x[0] === "tgt"), adI = cols.findIndex(x => x[0] === "ad"); if (tg >= 0 && adI >= 0) c.value = { formula: `IF(N(${ws.getColumn(tg + 3).letter}${TR})=0,"",${ws.getColumn(adI + 3).letter}${TR}/${ws.getColumn(tg + 3).letter}${TR})` }; }
+          c.numFmt = kind === "p" ? PCT : kind === "r" ? REV : NUM; });
+        const pc = cols.findIndex(x => x[0] === "pct"); if (pc >= 0 && R.length) ws.addConditionalFormatting({ ref: `${ws.getColumn(pc + 3).letter}${F}:${ws.getColumn(pc + 3).letter}${L}`, rules: [{ type: "dataBar", minLength: 0, maxLength: 100, cfvo: [{ type: "num", value: 0 }, { type: "num", value: 1 }], color: { argb: "FF5B9BD5" } }] });
+        ws.views = [{ state: "frozen", xSplit: 2, ySplit: TR, showGridLines: false }];
+        if (o.s.includes("summary") && R.length) { const L1 = c => { const i = cols.findIndex(x => x[0] === c); return i >= 0 ? `${ws.getColumn(i + 3).letter}${TR}` : null; };
+          const it = [["Total Required", L1("tgt") ? { formula: L1("tgt") } : sum(R.filter(r => r.open).map(r => r.tgt))], ["Produced", L1("ap") ? { formula: L1("ap") } : sum(R.map(r => r.ap))], ["Dispatched", L1("ad") ? { formula: L1("ad") } : sum(R.map(r => r.ad))], ["Remaining", L1("bal") ? { formula: L1("bal") } : sum(R.filter(r => r.open).map(r => r.bal))]];
+          it.push(["% Completed", { formula: `IF(N(C6)=0,"",G6/C6)` }, PCT]); tiles(ws, 5, it); }
+      } else { const it = [["Total Required", sum(R.filter(r => r.open).map(r => r.tgt))], ["Produced", sum(R.map(r => r.ap))], ["Dispatched", sum(R.map(r => r.ad))], ["Remaining", sum(R.filter(r => r.open).map(r => r.bal))], ["% Completed", { formula: `IF(N(C6)=0,"",G6/C6)` }, PCT]]; tiles(ws, 5, it); }
+    }
+    if (o.s.includes("daywise")) {
+      const ws = sheet(long ? "MONTH-WISE" : "DAY-WISE", `${long ? "MONTH" : "DAY"}-WISE PRODUCTION & DISPATCH - ${g.label}`, long ? [14, 13, 13, 13, 13, 13] : [12, 8, 10, 13, 13, 13, 14, 14]);
+      const labs = long ? ["Month", "Planned", "Produced", "Dispatched", "Produced (cumulative)", "Dispatched (cumulative)"] : ["Date", "Day", "Working", "Planned", "Produced", "Dispatched", "Produced (cumulative)", "Dispatched (cumulative)"];
+      header(ws, 5, labs); totalRow(ws, 6, labs.length); ws.getCell(6, 1).value = "TOTAL";
+      const rows = long ? D.months.map(m => { const Xs = D.days.filter(x => x.m === m); return [mName(m), sum(Xs.map(x => x.plan)), sum(Xs.map(x => x.ap)), sum(Xs.map(x => x.ad)), false]; })
+        : D.days.map(x => [U(x.iso), ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dOf(x.iso).getDay()], x.off ? "Leave" : "Working", x.plan, x.ap, x.ad, x.off]);
+      const q0 = long ? 2 : 4, F = 7, L = F + rows.length - 1;
+      rows.forEach((v, i) => { const rr = F + i, off = v[v.length - 1], band = i % 2 === 1; v.slice(0, -1).forEach((val, ci) => { const c = ws.getCell(rr, ci + 1); c.value = val; dataCell(c, ci === 0 && !long ? "d" : ci + 1 >= q0 ? "n" : "t", false, band); if (off) c.fill = fill("FFEDEDED"); });
+        for (let k = 0; k < 2; k++) { const L0 = ws.getColumn(q0 + 1 + k).letter, c = ws.getCell(rr, q0 + 3 + k); c.value = { formula: `SUM(${L0}$${F}:${L0}${rr})` }; dataCell(c, "n", false, band); if (off) c.fill = fill("FFEDEDED"); } });
+      for (let k = 0; k < 3; k++) { const L0 = ws.getColumn(q0 + k).letter, c = ws.getCell(6, q0 + k); c.value = { formula: `SUM(${L0}${F}:${L0}${L})` }; c.numFmt = NUM; }
+      ws.views = [{ state: "frozen", ySplit: 6, showGridLines: false }];
+    }
+    const grid = (key, name, title, f) => {
+      if (!o.s.includes(key)) return;
+      const buckets = long ? D.months.map(m => ({ lab: MON[mParts(m)[1]] + " " + m.slice(2, 4), m, off: false })) : D.days.map(x => ({ lab: `${x.d}\n${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dOf(x.iso).getDay()]}`, x, off: x.off }));
+      const ws = sheet(name, `${title} - ${g.label}`, [7, 24, ...buckets.map(() => long ? 9 : 6.5), 11]);
+      header(ws, 5, ["Sl. No.", "Project Code", ...buckets.map(b => b.lab), "Total"]); totalRow(ws, 6, buckets.length + 3);
+      const F = 7, L = F + R.length - 1, TL = ws.getColumn(buckets.length + 3).letter;
+      R.forEach((r, i) => { const rr = F + i, grey = !r.open && r.p.status !== "On Hold", band = i % 2 === 1;
+        const a = ws.getCell(rr, 1); a.value = i + 1; dataCell(a, "c", grey, band); const b = ws.getCell(rr, 2); b.value = r.j.code; dataCell(b, "code", grey, band);
+        buckets.forEach((bk, bi) => { const c = ws.getCell(rr, bi + 3); let v = 0;
+          if (long) { const p = planFor(r.j.id, bk.m); if (p) { const cc = calc(p); Object.entries(p.days || {}).forEach(([d, x]) => { const iso = dateOf(p.month, +d); if (iso < g.from || iso > g.to || !x) return; v += f === "plan" ? (counts(p) ? cc.plan[d] || 0 : 0) : num(x[f]); }); } }
+          else { const p = planFor(r.j.id, bk.x.m); if (p) { const x = p.days[bk.x.d] || {}; v = f === "plan" ? (counts(p) && x.s ? calc(p).plan[bk.x.d] || 0 : 0) : num(x[f]); } }
+          c.value = v || null; dataCell(c, "n", grey, band); if (bk.off) c.fill = fill("FFEDEDED"); });
+        const t = ws.getCell(rr, buckets.length + 3); t.value = { formula: `SUM(C${rr}:${ws.getColumn(buckets.length + 2).letter}${rr})` }; dataCell(t, "n", grey, band); t.font = { name: AR, size: 10, bold: true, color: grey ? { argb: "FFA6A6A6" } : undefined }; });
+      if (R.length) for (let bi = 0; bi <= buckets.length; bi++) { const L0 = ws.getColumn(bi + 3).letter, c = ws.getCell(6, bi + 3); c.value = { formula: `SUM(${L0}${F}:${L0}${L})` }; c.numFmt = NUM; }
+      ws.views = [{ state: "frozen", xSplit: 2, ySplit: 6, showGridLines: false }];
+    };
+    const per = long ? "MONTH" : "DAY";
+    grid("gplan", `PLAN BY ${per}`, `${long ? "MONTHLY" : "DAY"} PLAN`, "plan"); grid("gprod", `PRODUCED BY ${per}`, `PRODUCTION BY ${per}`, "ap"); grid("gdisp", `DISPATCHED BY ${per}`, `DISPATCH BY ${per}`, "ad");
+    const list = (key, name, title, labels, widths, rows, kinds) => {
+      if (!o.s.includes(key)) return;
+      const ws = sheet(name, `${title} - ${g.label}`, widths); header(ws, 5, labels);
+      rows.forEach((v, i) => v.forEach((val, ci) => { const c = ws.getCell(6 + i, ci + 1); c.value = val; dataCell(c, kinds[ci], false, i % 2 === 1); }));
+      if (!rows.length) ws.getCell(6, 1).value = "Nothing in this period";
+      ws.views = [{ state: "frozen", ySplit: 5, showGridLines: false }];
+    };
+    list("invoices", "DISPATCH LOG", "DISPATCH LOG", ["Sl. No.", "Date", "Project Code", "Customer", "Dispatched Qty.", "Invoice / DC No."], [7, 12, 24, 30, 12, 34], D.invs.map(([d, j, q, inv], i) => [i + 1, U(d), j.code, j.customer || "", q, inv]), ["c", "d", "code", "w", "n", "w"]);
+    list("bottlenecks", "BOTTLENECKS", "BOTTLENECKS", ["Sl. No.", "Date", "Project Code", "Bottleneck", "Critical Points to Track"], [7, 12, 24, 50, 44], D.bns.map(([d, j, b, c], i) => [i + 1, U(d), j.code, b, c]), ["c", "d", "code", "w", "w"]);
     const buf = await wb.xlsx.writeBuffer(), a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = `Production_Dispatch_${MON[mParts(m)[1]]}_${m.slice(0, 4)}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = `Dynolt_Production_Dispatch_${g.from}_to_${g.to}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast("Excel downloaded");
   } catch (e) { toast((e && e.message) || "Download failed"); }
 }
 
