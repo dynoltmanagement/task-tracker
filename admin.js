@@ -1,5 +1,7 @@
 /* Dynolt Task Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
+const TT_VERSION = "20261216100302";
+if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -15,13 +17,13 @@ const PERMS = [
     ["recurring", "Repeating tasks"], ["blocked_by", "\"Blocked by\" links"], ["attachments", "Attachments"], ["assign_others", "Give tasks to other people"], ["forward", "Forward and split shared tasks"], ["forward_free", "Forward without the assigner's approval"], ["email", "Email tasks"]]],
   ["Team and data", [["share_tracker", "Let team members sign in to see their tasks"], ["categories", "Add and remove categories"], ["import_export", "Import, export, backup and restore"]]],
   ["App", [["notifications", "Notifications bell"], ["install", "Download the app"], ["dark_mode", "Switch light and dark mode"]]],
-  ["Production tracker (off unless ticked)", [["production", "Open the production tracker"], ["pd_view_plan", "See Month plan"], ["pd_view_day", "See Daily entry"], ["pd_view_report", "See Report"], ["pd_view_projects", "See Projects list"],
+  ["Production tracker (off unless ticked)", [["production", "Open the production tracker"], ["pd_view_today", "See Today (today's production and bottlenecks)"], ["pd_view_plan", "See Month plan"], ["pd_view_day", "See Daily entry"], ["pd_view_report", "See Report"], ["pd_view_projects", "See Projects list"],
     ["pd_plan", "Edit the monthly plan: quantities, status, priority, add or remove projects"], ["pd_days", "Plan production days, day quantities, leave days and bottlenecks"], ["pd_actual", "Enter produced and dispatched quantities and invoices"], ["pd_projects", "Add and edit projects"], ["pd_export", "Download Excel"]]],
   ["Own account", [["change_name", "Change own name"], ["change_picture", "Change profile picture"], ["change_username", "Change own username"], ["change_password", "Change own password"], ["change_email", "Request an email change"], ["delete_account", "Delete own account"]]],
 ];
 const ALLKEYS = PERMS.flatMap(g => g[1].map(x => x[0]));
 /* opt-in keys are off unless set to true; every other key is on unless set to false */
-const OPTIN = new Set(["production", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
+const OPTIN = new Set(["production", "pd_view_today", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
 const isOn = (P, k) => OPTIN.has(k) ? (P || {})[k] === true : (P || {})[k] !== false;
 
 function makeApi() {
@@ -302,4 +304,42 @@ start();
   addEventListener("resize", () => { snap = true; sync(); });
   if (document.fonts) document.fonts.ready.then(() => { snap = true; sync(); });
   sync();
+
+/* ---------- App updates ----------
+   Every release stamps the same version into version.json and into the files. If the site has a newer
+   version than the one running: on opening, a full screen "Update app"; while in use, a pop-up. */
+const UPD = { shown: "", later: 0 };
+async function checkUpdate(first) {
+  try {
+    const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
+    const v = String((await r.json()).v || ""); if (!v || v === TT_VERSION) return;
+    if (!first && (UPD.shown === v || Date.now() < UPD.later)) return;
+    UPD.shown = v; showUpdate(first);
+  } catch (e) {}
+}
+function showUpdate(first) {
+  const old = document.getElementById("upd"); if (old) old.remove();
+  const el = document.createElement("div"); el.id = "upd"; el.className = first ? "upd full" : "upd pop"; el.setAttribute("role", first ? "dialog" : "status");
+  el.innerHTML = first
+    ? `<div class="updc"><div class="updi" aria-hidden="true">&#8635;</div><h2>Update available</h2><p>A newer version of the tracker is ready. Update to keep working with everyone on the same version.</p><button class="btn pri" id="upd-go">Update app</button></div>`
+    : `<div class="updt"><b>New version available</b><span>Save what you are typing, then update.</span></div><button class="btn pri sm" id="upd-go">Update</button><button class="btn ghost sm" id="upd-later">Later</button>`;
+  document.body.appendChild(el);
+  el.querySelector("#upd-go").onclick = doUpdate;
+  const l = el.querySelector("#upd-later"); if (l) l.onclick = () => { UPD.later = Date.now() + 30 * 60000; UPD.shown = ""; el.remove(); };
+  if (!first && document.visibilityState !== "visible" && "Notification" in window && Notification.permission === "granted") {
+    try { new Notification("Dynolt Task Tracker", { body: "A new version is available. Open the tracker to update.", tag: "tt-update" }); } catch (e) {}
+  }
+}
+async function doUpdate() {
+  const b = document.getElementById("upd-go"); if (b) { b.disabled = true; b.textContent = "Updating..."; }
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.update().catch(() => {}))); }
+    if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); }
+  } catch (e) {}
+  const u = new URL(location.href); u.searchParams.set("u", Date.now()); location.replace(u.toString());
+}
+checkUpdate(true);
+setInterval(() => checkUpdate(false), 120000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(false); });
+addEventListener("online", () => checkUpdate(false));
 })();
