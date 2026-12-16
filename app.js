@@ -2518,7 +2518,7 @@ function refreshOpenTask() {
   const y = $("#pb") ? $("#pb").scrollTop : 0; openTask(editing.id).then(() => { if ($("#pb")) $("#pb").scrollTop = y; });
 }
 function setLive(on) { document.querySelectorAll("[data-live]").forEach(b => { b.classList.toggle("live", on); b.title = on ? "Live: changes from others appear on their own. Click to refresh now." : "Reconnecting. Click to refresh now."; }); }
-async function refreshNow(btn) { if (btn) btn.classList.add("spin"); await reload(); if (btn) setTimeout(() => btn.classList.remove("spin"), 300); toast("Up to date"); }
+async function refreshNow(btn) { if (btn) btn.classList.add("spin"); await reload(); if (window.PD && PD.reload) await PD.reload(); if (btn) setTimeout(() => btn.classList.remove("spin"), 300); toast("Up to date"); }
 async function start() {
   if (!api) { render(); return; }
   if (lmode === "recover") { me = null; render(); return; }
