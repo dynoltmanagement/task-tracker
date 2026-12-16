@@ -1212,6 +1212,8 @@ html,body{overscroll-behavior-x:none}
 #pd .pd-fmenu .btn{grid-column:1/-1;justify-self:start}
 #pd .pd-fv{grid-column:1/-1}
 body[data-page=production] #fab{display:none}
+@media(min-width:861px){#pd .pd-rsum.pd-rsum{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}#pd .pd-rsum>div{padding:12px 12px;min-width:0}#pd .pd-rsum span,#pd .pd-rsum small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#pd .pd-rsum b{white-space:nowrap}}
+@media(min-width:861px) and (max-width:1300px){#pd .pd-rsum b{font-size:17px}#pd .pd-rsum span,#pd .pd-rsum small{font-size:11px}}
 @media(min-width:1100px){#pd .pd-kpis{grid-template-columns:repeat(7,minmax(0,1fr))}}
 #pd .btn.on{background:var(--brand-soft);border-color:var(--brand);color:var(--brand-ink)}
 #pd .pd-menu button .i{width:15px;height:15px;vertical-align:-3px;margin-right:6px;color:var(--mute)}
@@ -1499,7 +1501,7 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=20261216114227"></script>
-<script src="prod.js?v=20261216114227"></script>
+<script src="app.js?v=20261216115000"></script>
+<script src="prod.js?v=20261216115000"></script>
 </body>
 </html>
