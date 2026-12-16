@@ -17,13 +17,13 @@ const PERMS = [
     ["recurring", "Repeating tasks"], ["blocked_by", "\"Blocked by\" links"], ["attachments", "Attachments"], ["assign_others", "Give tasks to other people"], ["forward", "Forward and split shared tasks"], ["forward_free", "Forward without the assigner's approval"], ["email", "Email tasks"]]],
   ["Team and data", [["share_tracker", "Let team members sign in to see their tasks"], ["categories", "Add and remove categories"], ["import_export", "Import, export, backup and restore"]]],
   ["App", [["notifications", "Notifications bell"], ["install", "Download the app"], ["dark_mode", "Switch light and dark mode"]]],
-  ["Production tracker (off unless ticked)", [["production", "Open the production tracker"], ["pd_view_today", "See Today (today's production and bottlenecks)"], ["pd_view_plan", "See Month plan"], ["pd_view_day", "See Daily entry"], ["pd_view_report", "See Report"], ["pd_view_projects", "See Projects list"],
-    ["pd_plan", "Edit the monthly plan: quantities, status, priority, add or remove projects"], ["pd_days", "Plan production days, day quantities, leave days and bottlenecks"], ["pd_actual", "Enter produced and dispatched quantities and invoices"], ["pd_projects", "Add and edit projects"], ["pd_export", "Download Excel"]]],
+  ["Production tracker (off unless ticked)", [["production", "Open the production tracker"], ["pd_view_today", "See Today (today's production and bottlenecks)"], ["pd_view_quick", "See Quick entry (supervisor screen to log the day)"], ["pd_view_plan", "See Month plan"], ["pd_view_day", "See Daily entry"], ["pd_view_report", "See Report"], ["pd_view_projects", "See Projects list"],
+    ["pd_plan", "Edit the monthly plan: quantities, status, priority, add or remove projects"], ["pd_days", "Plan production days, day quantities, leave days and bottlenecks"], ["pd_actual", "Enter produced and dispatched quantities, invoices and problems of the day"], ["pd_projects", "Add and edit projects"], ["pd_export", "Download Excel"]]],
   ["Own account", [["change_name", "Change own name"], ["change_picture", "Change profile picture"], ["change_username", "Change own username"], ["change_password", "Change own password"], ["change_email", "Request an email change"], ["delete_account", "Delete own account"]]],
 ];
 const ALLKEYS = PERMS.flatMap(g => g[1].map(x => x[0]));
 /* opt-in keys are off unless set to true; every other key is on unless set to false */
-const OPTIN = new Set(["production", "pd_view_today", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
+const OPTIN = new Set(["production", "pd_view_today", "pd_view_quick", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
 const isOn = (P, k) => OPTIN.has(k) ? (P || {})[k] === true : (P || {})[k] !== false;
 
 function makeApi() {

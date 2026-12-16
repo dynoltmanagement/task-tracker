@@ -30,15 +30,20 @@ const STATUS = ["Open", "On Hold", "Closed", "Cancelled"];
 const PRI = ["P0", "P1", "P2"];
 const MAT = ["Available", "Partial", "Not Available"];
 
-const S = { loaded: false, loading: false, failed: "", month: mOf(now()), tab: ls.get("pd-tab") || "today", mode: "plan", line: "", stat: "", sort: ls.get("pd-sort") || "rating",
-  day: "", fy: 0, projects: [], plans: [], months: new Map(), saving: 0, quiet: 0, sub: false, drag: null, x: null, xm: "", mouseAt: 0 };
+const FLT0 = { q: "", line: "", stat: "", pri: "", cust: "", inc: "" };
+const S = { loaded: false, loading: false, failed: "", month: mOf(now()), tab: ls.get("pd-tab") || "today", mode: "plan", sort: ls.get("pd-sort") || "rating",
+  day: "", fy: 0, projects: [], plans: [], months: new Map(), saving: 0, quiet: 0, sub: false, drag: null, x: null, xm: "", mouseAt: 0,
+  comments: [], views: [], hasCm: false, hasViews: false, loadedAt: 0, dense: ls.get("pd-dense") === "1", ...FLT0 };
+try { Object.assign(S, JSON.parse(ls.get("pd-flt") || "{}")); } catch (e) {}
+const saveFlt = () => ls.set("pd-flt", JSON.stringify(Object.fromEntries(Object.keys(FLT0).map(k => [k, S[k] || ""]))));
 
 /* ---------- data ---------- */
 async function load(silent) {
   if (S.loading) return; S.loading = true;
   try {
-    const d = await api().pdLoad();
+    const [d, cm, vw] = await Promise.all([api().pdLoad(), api().pdComments ? api().pdComments().catch(() => null) : null, api().pdViews ? api().pdViews().catch(() => null) : null]);
     S.projects = d.projects || []; S.plans = d.plans || []; S.months = new Map((d.months || []).map(r => [String(r.month).slice(0, 10), r.off || []]));
+    S.comments = cm || []; S.hasCm = cm !== null; S.views = vw || []; S.hasViews = vw !== null; S.loadedAt = Date.now(); FGC.clear();
     S.plans.forEach(p => { p.month = String(p.month).slice(0, 10); p.days = p.days || {}; snap(p); });
     S.loaded = true; S.failed = "";
   } catch (e) { S.failed = (e && e.message) || "Could not load the planner"; }
@@ -52,15 +57,33 @@ document.addEventListener("visibilitychange", () => { if (S.loaded && document.v
 document.addEventListener("focusout", () => setTimeout(() => { if (S.stale && !busy() && TT() && TT().view() === "production") { S.stale = false; rerender(); } }, 50));
 const can = k => !!(TT() && TT().allow(k));
 /* the grid is read-only until "Edit days" / "Enter quantities" is pressed, so a stray click changes nothing */
-const canEdit = () => S.mode === "plan" ? can("pd_days") : can("pd_actual");
-const edDays = () => S.edit && S.mode === "plan" && can("pd_days");
-const edQty = () => S.edit && S.mode !== "plan" && can("pd_actual");
-const VIEWK = { today: "pd_view_today", plan: "pd_view_plan", day: "pd_view_day", report: "pd_view_report", projects: "pd_view_projects" };
+/* day keys: s/l/q = dispatch plan (picked, fixed, qty); ps/pf/pq = production plan; ap/ad = produced/dispatched */
+const PK = { plan: { s: "s", l: "l", q: "q" }, pplan: { s: "ps", l: "pf", q: "pq" } };
+const isPlan = m => m === "plan" || m === "pplan";
+const canEdit = () => isPlan(S.mode) ? can("pd_days") : can("pd_actual");
+const edDays = () => S.edit && isPlan(S.mode) && can("pd_days");
+const edQty = () => S.edit && !isPlan(S.mode) && can("pd_actual");
+const canBn = () => can("pd_days") || can("pd_actual");
+const VIEWK = { today: "pd_view_today", quick: "pd_view_quick", plan: "pd_view_plan", day: "pd_view_day", report: "pd_view_report", projects: "pd_view_projects" };
 const proj = id => S.projects.find(p => p.id === id) || {};
 const plansOf = m => S.plans.filter(p => p.month === m);
 const planFor = (pid, m) => S.plans.find(p => p.project_id === pid && p.month === m);
 const watts = code => { const m = String(code).match(/(\d+(?:\.\d+)?)\s*(k?w)/i); return m ? +m[1] * (/k/i.test(m[2]) ? 1000 : 1) : 1e9; };
 const byRating = (a, b) => watts(a.code) - watts(b.code) || String(a.code).localeCompare(String(b.code), "en", { numeric: true });
+/* rating bands for the month plan sections */
+const RANGES = [["r480", "480W range", 0, 600], ["r750", "750W range", 600, 1000], ["r1k2", "1.2KW range", 1000, 2000], ["r3k", "3KW range", 2000, 1e8]];
+const rangeOf = j => { const w = watts(j.code); return RANGES.find(r => w >= r[2] && w < r[3]) || ["rx", "Other", 0, 0]; };
+const ratingTxt = code => { const m = String(code).match(/(\d+(?:\.\d+)?)\s*(k?w)/i); return m ? m[1] + m[2].toUpperCase() : ""; };
+const meName = () => { const m = TT() && TT().me(); return (m && (m.full_name || m.email)) || ""; };
+const isMine = p => { const f = meName().toLowerCase().split(/\s+/)[0]; return !!f && f.length > 1 && (p.in_charge || "").toLowerCase().split(/[\s,/&]+/).includes(f); };
+/* search and filters, shared by Today, Quick entry, Month plan and Daily entry */
+function filt(L) {
+  const q = (S.q || "").trim().toLowerCase();
+  return L.filter(({ p, j }) => (!S.line || (p.line || j.line || "") === S.line) && (!S.stat || p.status === S.stat) && (!S.pri || (S.pri === "none" ? !p.priority : p.priority === S.pri))
+    && (!S.cust || (j.customer || "") === S.cust) && (!S.inc || (S.inc === "@me" ? isMine(p) : (p.in_charge || "") === S.inc))
+    && (!q || [j.code, j.name, j.customer, p.in_charge, p.remark, p.critical, p.material].some(v => String(v || "").toLowerCase().includes(q))));
+}
+const nFlt = () => Object.keys(FLT0).filter(k => k !== "q" && S[k]).length;
 
 const EDIT_COLS = ["priority", "pending", "required", "original", "status", "plan_type", "material", "line", "remark", "in_charge", "start_date", "end_date", "critical", "postponed", "carry", "added_on"];
 /* the last saved copy of each plan, so a save sends only the fields and days that changed */
@@ -100,40 +123,47 @@ function workLeft(m) { const t = todayD(m), off = offOf(m); let n = 0; for (let 
 
 /* ---------- numbers for one plan row ---------- */
 const counts = p => p.status === "Open";
+/* split a quantity across picked days: fixed days keep their number, the rest share what is left equally */
+function split(days, target, K) {
+  const sel = Object.keys(days).filter(k => days[k] && days[k][K.s]).map(Number).sort((a, b) => a - b);
+  const locked = sel.filter(d => days[d][K.l]), free = sel.filter(d => !days[d][K.l]);
+  const rest = Math.max(0, target - sum(locked.map(d => num(days[d][K.q]))));
+  const base = free.length ? Math.floor(rest / free.length) : 0, extra = free.length ? rest - base * free.length : 0;
+  const plan = {}; locked.forEach(d => plan[d] = num(days[d][K.q])); free.forEach((d, i) => plan[d] = base + (i < extra ? 1 : 0));
+  return { sel, plan, planned: sum(Object.values(plan)) };
+}
 function calc(p) {
   const days = p.days || {}, target = num(p.pending) + num(p.required);
-  const sel = Object.keys(days).filter(k => days[k] && days[k].s).map(Number).sort((a, b) => a - b);
-  const locked = sel.filter(d => days[d].l), free = sel.filter(d => !days[d].l);
-  const rest = Math.max(0, target - sum(locked.map(d => num(days[d].q))));
-  const base = free.length ? Math.floor(rest / free.length) : 0, extra = free.length ? rest - base * free.length : 0;
-  const plan = {}; locked.forEach(d => plan[d] = num(days[d].q)); free.forEach((d, i) => plan[d] = base + (i < extra ? 1 : 0));
+  const D = split(days, target, PK.plan), P0 = split(days, target, PK.pplan), pauto = !P0.sel.length, P = pauto ? D : P0;
+  const { sel, plan, planned } = D;
   const prod = sum(Object.values(days).map(x => x && x.ap)), disp = sum(Object.values(days).map(x => x && x.ad));
   const bal = Math.max(0, target - disp), t = todayD(p.month);
   const left = t === 99 ? 0 : sel.filter(d => d >= Math.max(1, t)).length || workLeft(p.month);
-  const planned = sum(Object.values(plan)), dueSoFar = sum(sel.filter(d => d < t).map(d => plan[d]));
-  return { target, sel, plan, planned, prod, disp, bal, left, need: left ? Math.ceil(bal / left) : bal, perDay: sel.length ? Math.round(target / sel.length) : 0, behind: Math.max(0, dueSoFar - disp) };
+  const dueSoFar = sum(sel.filter(d => d < t).map(d => plan[d])), pdue = sum(P.sel.filter(d => d < t).map(d => P.plan[d]));
+  /* plan vs actual to date: output on days that had a plan, against that plan */
+  const prodDone = sum(Object.entries(days).filter(([d]) => +d < t && P.plan[d]).map(([, x]) => x && x.ap)), dispDone = sum(Object.entries(days).filter(([d]) => +d < t && plan[d]).map(([, x]) => x && x.ad));
+  return { target, sel, plan, planned, psel: P.sel, pplan: P.plan, pplanned: P.planned, pauto, prod, disp, bal, left, need: left ? Math.ceil(bal / left) : bal,
+    perDay: sel.length ? Math.round(target / sel.length) : 0, pperDay: P.sel.length ? Math.round(target / P.sel.length) : 0,
+    behind: Math.max(0, dueSoFar - disp), pbehind: Math.max(0, pdue - prod), due: dueSoFar, pdue, prodDone, dispDone };
 }
-function monthTotals(m) {
-  const L = plansOf(m), C = L.map(p => [p, calc(p)]), O = C.filter(([p]) => counts(p));
-  const req = sum(O.map(([, c]) => c.target)), prod = sum(C.map(([, c]) => c.prod)), disp = sum(C.map(([, c]) => c.disp));
-  const bal = sum(O.map(([, c]) => c.bal)), wl = workLeft(m);
-  return { n: L.length, open: O.length, hold: L.filter(p => p.status === "On Hold").length, cancel: L.filter(p => p.status === "Cancelled").length, req, prod, disp, bal, wl, need: wl ? Math.ceil(bal / wl) : bal, planned: sum(O.map(([, c]) => c.planned)) };
-}
+const pctTxt = (a, b) => b ? Math.round(a * 100 / b) + "%" : "-";
 
 /* ---------- page ---------- */
 function busy() {
+  if (S.force) return false;
   const a = document.activeElement;
   return !!(a && a.closest && a.closest("#pd") && a.matches("input, select, textarea")) || !!S.drag;
 }
 function view() {
+  FGC.clear();
   if (!S.loaded) { if (!S.loading && !S.failed) setTimeout(load, 0); return `<div id="pd" class="card pd-empty">${S.failed ? `<b>${esc(S.failed)}</b><p class="sub">If this keeps happening, ask your admin to switch Production on for your account.</p><button class="btn" data-pd="reload">Try again</button>` : `<span class="sub">Loading your planner...</span>`}</div>`; }
-  const tabs = [["today", "Today"], ["plan", "Month plan"], ["day", "Daily entry"], ["report", "Report"], ["projects", "Projects"]].filter(([k]) => can(VIEWK[k]));
+  const tabs = [["today", "Today"], ["quick", "Quick entry"], ["plan", "Month plan"], ["day", "Daily entry"], ["report", "Report"], ["projects", "Projects"]].filter(([k]) => can(VIEWK[k]));
   if (!tabs.length) return `<div id="pd" class="card pd-empty"><b>Nothing in the production tracker is open to you yet</b><p class="sub">Ask your admin to tick the parts you need in the admin console.</p></div>`;
   if (S.tab === "year") S.tab = "report";
   if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0];
   const head = `<div class="pd-top">${tabs.length > 1 ? "" : "<span></span>"}<div class="seg pd-tabs"${tabs.length > 1 ? "" : " hidden"}>${tabs.map(([k, l]) => `<button class="${S.tab === k ? "on" : ""}" data-pd="tab" data-v="${k}">${l}</button>`).join("")}</div>
     ${S.tab === "plan" || S.tab === "day" ? `<div class="pd-mon"><button class="btn sm icon" data-pd="mprev" title="Previous month" aria-label="Previous month">${TT().ic("chevl")}</button><b>${mName(S.month)}</b><button class="btn sm icon" data-pd="mnext" title="Next month" aria-label="Next month">${TT().ic("chevr")}</button>${S.month !== mOf(now()) ? `<button class="btn sm" data-pd="mnow">This month</button>` : ""}</div>` : ""}</div>`;
-  const body = { today: vToday, plan: vPlan, day: vDay, report: vReport, projects: vProjects }[S.tab] || vPlan;
+  const body = { today: vToday, quick: vQuick, plan: vPlan, day: vDay, report: vReport, projects: vProjects }[S.tab] || vPlan;
   return `<div id="pd">${head}${body()}</div>`;
 }
 /* Header that stays on screen: a copy of the dates row pinned under the top bar while the grid scrolls past */
@@ -171,37 +201,94 @@ document.addEventListener("scroll", e => { if (e.target.classList && e.target.cl
 
 /* Month plan */
 function rowsFor(m) {
-  let L = plansOf(m).map(p => ({ p, j: proj(p.project_id) }));
-  if (S.line) L = L.filter(x => (x.p.line || x.j.line || "") === S.line);
-  if (S.stat) L = L.filter(x => x.p.status === S.stat);
-  const so = { rating: (a, b) => byRating(a.j, b.j), priority: (a, b) => (a.p.priority || "P9").localeCompare(b.p.priority || "P9") || byRating(a.j, b.j), balance: (a, b) => calc(b.p).bal - calc(a.p).bal || byRating(a.j, b.j) }[S.sort];
+  const L = filt(plansOf(m).map(p => ({ p, j: proj(p.project_id) })));
+  const so = { rating: (a, b) => byRating(a.j, b.j), priority: (a, b) => (a.p.priority || "P9").localeCompare(b.p.priority || "P9") || byRating(a.j, b.j), balance: (a, b) => calc(b.p).bal - calc(a.p).bal || byRating(a.j, b.j) }[S.sort] || ((a, b) => byRating(a.j, b.j));
   return L.sort(so);
+}
+/* rows grouped into rating bands (480W, 750W, 1.2KW, 3KW); the chosen sort applies inside each band */
+function sections(R) {
+  const G = new Map(); R.forEach(x => { const r = rangeOf(x.j); if (!G.has(r[0])) G.set(r[0], { r, rows: [] }); G.get(r[0]).rows.push(x); });
+  return [...RANGES.map(r => r[0]), "rx"].filter(k => G.has(k)).map(k => G.get(k));
+}
+const secHidden = () => { try { return new Set(JSON.parse(ls.get("pd-secx") || "[]")); } catch (e) { return new Set(); } };
+function secSpan(rows) {
+  const W = rows.map(x => [watts(x.j.code), x.j.code]).filter(([w]) => w < 1e9).sort((a, b) => a[0] - b[0]);
+  if (!W.length) return "";
+  const wl = w => w >= 1000 ? +(w / 1000).toFixed(3) + "KW" : w + "W", lo = wl(W[0][0]), hi = wl(W[W.length - 1][0]);
+  return lo === hi ? lo : `${lo} to ${hi}`;
+}
+const dayVal = (C, d, mode) => sum(C.map(([p, c]) => mode === "plan" ? (counts(p) ? c.plan[d] || 0 : 0) : mode === "pplan" ? (counts(p) ? c.pplan[d] || 0 : 0) : num((p.days[d] || {})[mode])));
+function secInner(g, n, off, t, closed) {
+  const C = g.rows.map(x => [x.p, calc(x.p)]), span = secSpan(g.rows);
+  return `<th class="pd-pj"><button class="pd-secb" data-pd="sec" data-v="${g.r[0]}" aria-expanded="${!closed}" title="${closed ? "Show" : "Hide"} the ${g.rows.length} ${esc(g.r[1])} project${g.rows.length === 1 ? "" : "s"}${span ? ` (${esc(span)})` : ""}"><i class="pd-chev" aria-hidden="true"></i><b>${esc(g.r[1])}</b>${span ? `<small>${esc(span)}</small>` : ""}</button></th>
+    <td class="n">${fmt(sum(C.filter(([p]) => counts(p)).map(([, c]) => c.target)))}</td><td></td><td></td>
+    ${Array.from({ length: n }, (_, i) => { const d = i + 1, v = dayVal(C, d, S.mode); return `<td class="n pd-sv${off.includes(d) ? " off" : ""}${d === t ? " td" : ""}">${v ? fmt(v) : ""}</td>`; }).join("")}`;
+}
+function monthTotals(m) {
+  const L = plansOf(m), C = L.map(p => [p, calc(p)]), O = C.filter(([p]) => counts(p));
+  const req = sum(O.map(([, c]) => c.target)), prod = sum(C.map(([, c]) => c.prod)), disp = sum(C.map(([, c]) => c.disp));
+  const bal = sum(O.map(([, c]) => c.bal)), wl = workLeft(m), B = L.filter(p => p.base);
+  return { n: L.length, open: O.length, hold: L.filter(p => p.status === "On Hold").length, cancel: L.filter(p => p.status === "Cancelled").length, req, prod, disp, bal, wl, need: wl ? Math.ceil(bal / wl) : bal,
+    planned: sum(O.map(([, c]) => c.planned)), pplanned: sum(O.map(([, c]) => c.pplanned)), due: sum(O.map(([, c]) => c.due)), pdue: sum(O.map(([, c]) => c.pdue)),
+    prodDone: sum(C.map(([, c]) => c.prodDone)), dispDone: sum(C.map(([, c]) => c.dispDone)), baseAt: B.length ? B.map(p => p.base_at || "").sort().pop() : "", baseBy: B.length ? (B.find(p => p.base_by) || {}).base_by || "" : "" };
 }
 function kpis(m) {
   const k = monthTotals(m);
-  const box = (l, v, s, cls) => `<div class="kpi${cls ? " " + cls : ""}"><b>${v}</b><span>${l}</span>${s ? `<small class="pd-ks">${s}</small>` : ""}</div>`;
-  return `<div class="kpis pd-kpis">${box("Required", fmt(k.req), `${k.open} open projects`)}${box("Planned in days", fmt(k.planned), k.req - k.planned > 0 ? `${fmt(k.req - k.planned)} not given days yet` : "All given days", k.req - k.planned > 0 ? "warn" : "")}${box("Produced", fmt(k.prod), k.req ? Math.round(k.prod * 100 / k.req) + "% of required" : "")}${box("Dispatched", fmt(k.disp), k.req ? Math.round(k.disp * 100 / k.req) + "% of required" : "")}${box("Balance", fmt(k.bal), `${k.wl} working days left`)}${box("Dispatch per day needed", fmt(k.need), k.hold || k.cancel ? `${k.hold} on hold, ${k.cancel} cancelled (not counted)` : "")}</div>`;
+  const box = (l, v, s, cls, tip) => `<div class="kpi${cls ? " " + cls : ""}"${tip ? ` title="${esc(tip)}"` : ""}><b>${v}</b><span>${l}</span>${s ? `<small class="pd-ks">${s}</small>` : ""}</div>`;
+  const pa = k.pdue ? Math.round(k.prodDone * 100 / k.pdue) : null, da = k.due ? Math.round(k.dispDone * 100 / k.due) : null;
+  return `<div class="kpis pd-kpis">${box("Required", fmt(k.req), `${k.open} open projects`)}
+    ${box("Dispatch planned", fmt(k.planned), k.req - k.planned > 0 ? `${fmt(k.req - k.planned)} not given days yet` : "All given days", k.req - k.planned > 0 ? "warn" : "")}
+    ${box("Production planned", fmt(k.pplanned), k.req - k.pplanned > 0 ? `${fmt(k.req - k.pplanned)} not given days yet` : "All given days", k.req - k.pplanned > 0 ? "warn" : "", "Projects with no production days of their own follow their dispatch plan")}
+    ${box("Produced", fmt(k.prod), `${pctTxt(k.prod, k.req)} of required${pa !== null ? ` · ${pa}% of plan to date` : ""}`, pa !== null && pa < 90 ? "warn" : "", "Plan to date: output on days that had a production plan, up to yesterday, against that plan")}
+    ${box("Dispatched", fmt(k.disp), `${pctTxt(k.disp, k.req)} of required${da !== null ? ` · ${da}% of plan to date` : ""}`, da !== null && da < 90 ? "warn" : "", "Plan to date: dispatches on days that had a dispatch plan, up to yesterday, against that plan")}
+    ${box("Balance", fmt(k.bal), `${k.wl} working days left`)}${box("Dispatch per day needed", fmt(k.need), k.hold || k.cancel ? `${k.hold} on hold, ${k.cancel} cancelled (not counted)` : "")}</div>`;
 }
+/* search box, filters and saved views */
+function fltBar(sort) {
+  const n = nFlt(), m = S.month, inc = [...new Set(plansOf(m).map(p => (p.in_charge || "").trim()).filter(Boolean))].sort();
+  const cust = [...new Set(S.projects.map(j => (j.customer || "").trim()).filter(Boolean))].sort();
+  const o = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? " selected" : ""}>${esc(l)}</option>`;
+  const views = [["all", "All projects"], ["mine", "My projects (I am in charge)"], ["p0", "P0 only"], ...S.views.map(v => [v.id, v.name])];
+  return `<div class="pd-fbar"><label class="pd-search">${TT().ic("search")}<input type="search" data-pdsearch value="${esc(S.q || "")}" placeholder="Search project, customer, in charge" aria-label="Search projects" autocomplete="off"></label>
+    <details class="pd-more pd-flt"${S.fltOpen ? " open" : ""}><summary class="btn sm${n ? " on" : ""}">Filters &amp; views${n ? ` <span class="pd-fn">${n}</span>` : ""}</summary><div class="pd-menu pd-fmenu">
+      <label class="f">Line<select data-pdf="line"><option value="">All lines</option>${LINES.map(l => o(l, l, S.line)).join("")}</select></label>
+      <label class="f">Status<select data-pdf="stat"><option value="">Every status</option>${STATUS.map(l => o(l, l, S.stat)).join("")}</select></label>
+      <label class="f">Priority<select data-pdf="pri"><option value="">Any priority</option>${PRI.map(l => o(l, l, S.pri)).join("")}${o("none", "No priority", S.pri)}</select></label>
+      <label class="f">Customer<select data-pdf="cust"><option value="">Every customer</option>${cust.map(l => o(l, l, S.cust)).join("")}</select></label>
+      <label class="f">In charge<select data-pdf="inc"><option value="">Anyone</option>${o("@me", "Me", S.inc)}${inc.map(l => o(l, l, S.inc)).join("")}</select></label>
+      ${sort ? `<label class="f">Sort<select data-pdf="sort">${o("rating", "By rating", S.sort)}${o("priority", "By priority", S.sort)}${o("balance", "By balance", S.sort)}</select></label>` : ""}
+      <label class="f pd-fv">Saved views<select class="pd-views" data-pdf="view"><option value="">Pick a view</option>${views.map(([v, l]) => o(v, l, "")).join("")}${S.hasViews ? `<option value="__save">Save current view...</option>${S.views.length ? `<option value="__manage">Manage views...</option>` : ""}` : ""}</select></label>
+      ${n || S.q ? `<button class="btn sm ghost" data-pd="fclear">Clear filters</button>` : ""}</div></details></div>`;
+}
+function moreMenu() {
+  const it = [];
+  if (can("pd_plan")) it.push(`<button data-pd="add">Add project</button><button data-pd="copy">Copy last month</button><button data-pd="paste">Paste from Excel</button><button data-pd="freeze">Freeze plan as baseline</button>`);
+  it.push(`<button data-pd="dense" aria-pressed="${S.dense}">${S.dense ? "Comfortable rows" : "Compact rows"}</button><button data-pd="printfloor">${TT().ic("print")} Print floor plan</button><button data-pd="hist">${TT().ic("hist")} Change history</button>`);
+  if (can("pd_export")) it.push(`<button data-pd="xlsx">${TT().ic("xls")} Download Excel</button>`);
+  return `<details class="pd-more"><summary class="btn sm">More</summary><div class="pd-menu">${it.join("")}</div></details>`;
+}
+const MODES = [["plan", "Dispatch plan"], ["pplan", "Production plan"], ["ap", "Produced"], ["ad", "Dispatched"]];
 function vPlan() {
-  const m = S.month, n = dim(m), off = offOf(m), t = todayD(m), R = rowsFor(m);
-  const modes = [["plan", "Plan"], ["ap", "Produced"], ["ad", "Dispatched"]];
-  const tools = `<div class="pd-tools"><div class="seg">${modes.map(([k, l]) => `<button class="${S.mode === k ? "on" : ""}" data-pd="mode" data-v="${k}">${l}</button>`).join("")}</div>
-    <select data-pdf="line" aria-label="Line"><option value="">All lines</option>${LINES.map(l => `<option${S.line === l ? " selected" : ""}>${l}</option>`).join("")}</select>
-    <select data-pdf="stat" aria-label="Status"><option value="">Every status</option>${STATUS.map(l => `<option${S.stat === l ? " selected" : ""}>${l}</option>`).join("")}</select>
-    <select data-pdf="sort" aria-label="Sort"><option value="rating"${S.sort === "rating" ? " selected" : ""}>Sort by rating</option><option value="priority"${S.sort === "priority" ? " selected" : ""}>Sort by priority</option><option value="balance"${S.sort === "balance" ? " selected" : ""}>Sort by balance</option></select>
-    <span class="grow"></span>
-    ${canEdit() ? `<button class="btn sm${S.edit ? " pri" : ""} pd-editbtn" data-pd="editmode" aria-pressed="${S.edit}">${S.edit ? "Done" : S.mode === "plan" ? "Edit days" : "Enter quantities"}</button>` : ""}
-    ${can("pd_plan") || can("pd_export") ? `<details class="pd-more"><summary class="btn sm">More</summary><div class="pd-menu">${can("pd_plan") ? `<button data-pd="add">Add project</button><button data-pd="copy">Copy last month</button><button data-pd="paste">Paste from Excel</button>` : ""}${can("pd_export") ? `<button data-pd="xlsx">Download Excel</button>` : ""}</div></details>` : ""}</div>`;
-  const touch = matchMedia("(pointer: coarse)").matches, tp = touch ? "Tap" : "Click";
-  const hint = !S.edit ? "" : touch ? `Tap boxes one by one, or press and hold a box and slide to select a block. Then use the bar below: ${S.mode === "plan" ? "Pick days (quantity split equally), " : ""}Set a number, or Clear.${S.mode === "plan" ? " Tap a date to change leave." : ""}`
-    : `Click boxes one by one, or drag across a block; both add to the selection (click again to remove). Then type a number and press Enter, press Delete to clear${S.mode === "plan" ? ", or Space to pick the days (quantity split equally). Click a date to change leave" : ""}. Esc unselects.`;
-  if (!R.length) return kpis(m) + `<div class="card">${tools}<div class="pd-none"><b>${plansOf(m).length ? "Nothing matches these filters" : "No projects planned for " + mName(m)}</b><p class="sub">${plansOf(m).length ? "Change the line or status filter." : can("pd_plan") ? "Add projects one by one, paste the month's plan from Excel, or copy last month's projects." : "The planner has not added projects for this month yet."}</p></div></div>`;
-  const ed = S.edit && can("pd_days") && S.mode === "plan";
+  const m = S.month, n = dim(m), off = offOf(m), t = todayD(m), R = rowsFor(m), k = monthTotals(m);
+  const tools = `<div class="pd-tools"><div class="seg pd-modes">${MODES.map(([v, l]) => `<button class="${S.mode === v ? "on" : ""}" data-pd="mode" data-v="${v}">${l}</button>`).join("")}</div>
+    ${fltBar(true)}<span class="grow"></span>
+    ${UNDO.length ? `<button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}
+    ${canEdit() ? `<button class="btn sm${S.edit ? " pri" : ""} pd-editbtn" data-pd="editmode" aria-pressed="${!!S.edit}">${S.edit ? "Done" : isPlan(S.mode) ? "Edit days" : "Enter quantities"}</button>` : ""}
+    ${moreMenu()}</div>`;
+  const touch = matchMedia("(pointer: coarse)").matches, pm = isPlan(S.mode);
+  const hint = !S.edit ? (S.mode === "pplan" ? (touch ? "Striped boxes follow the dispatch plan." : "Production plan: when production runs ahead of dispatch. A project with no production days of its own follows its dispatch plan (striped).") : "")
+    : touch ? `Tap boxes to select. Hold and slide for a block. Then use the bar below.${pm ? " Tap a date for leave." : ""}`
+    : `Click boxes one by one, or drag across a block; both add to the selection (click again to remove). Then type a number and press Enter, press Delete to clear${pm ? ", or Space to pick the days (quantity split equally). Click a date to change leave" : ""}. Esc unselects.`;
+  const base = k.baseAt ? `<span class="pd-basechip" title="Reports compare actuals with this frozen plan">Baseline frozen ${fmtD(k.baseAt.slice(0, 10)).slice(0, -5)}${k.baseBy ? " by " + esc(k.baseBy) : ""}</span>` : "";
+  if (!R.length) return kpis(m) + `<div class="card">${tools}<div class="pd-none"><b>${plansOf(m).length ? "Nothing matches the search or filters" : "No projects planned for " + mName(m)}</b><p class="sub">${plansOf(m).length ? `<button class="linkb" data-pd="fclear">Clear the search and filters</button>` : can("pd_plan") ? "Add projects one by one, paste the month's plan from Excel, or copy last month's projects." : "The planner has not added projects for this month yet."}</p></div></div>`;
+  const ed = edDays();
   const dh = d => { const lv = off.includes(d); return `<th class="pd-d${lv ? " off" : ""}${d === t ? " td" : ""}${ed ? "" : " ro"}" data-pdday="${d}" title="${esc(dateOf(m, d))}${lv ? " · " + esc(leaveName(m, d)) : ""}${ed ? (lv ? ". Click to make it a working day" : ". Click to mark as leave") : ""}"><span>${d}</span><small>${DOW[dow(m, d)]}</small></th>`; };
-  const head = `<tr><th class="pd-pj">Project</th><th class="n">Total</th><th class="n" title="Production days picked">Days</th><th class="n" title="Dispatch per day: total split across the picked days">Per day</th>${Array.from({ length: n }, (_, i) => dh(i + 1)).join("")}</tr>`;
-  const foot = footRow(R, m, n, off, t);
-  return kpis(m) + `<div class="card pd-card${S.edit ? " editing" : ""}"><div class="pd-stick">${tools}${hint ? `<p class="pd-hint">${hint}</p>` : ""}</div><div class="pd-wrap" tabindex="-1" data-mode="${S.mode}"${S.edit ? ' data-edit="1"' : ""}><table class="pd-g"><thead>${head}</thead><tbody>${R.map(x => rowHtml(x.p, x.j, n, off, t)).join("")}</tbody><tfoot>${foot}</tfoot></table></div>
-    <div class="pd-legend"><span><i class="lg sel"></i>Production day</span><span><i class="lg lk"></i>Fixed number</span><span><i class="lg off"></i>Leave</span><span><i class="lg bn"></i>Bottleneck</span><span><i class="dotk short"></i>Days short of required</span></div></div>${bnList(m, R, t)}`;
+  const pr = S.mode === "pplan" || S.mode === "ap";
+  const head = `<tr><th class="pd-pj">Project</th><th class="n">Total</th><th class="n" title="${pr ? "Production" : "Dispatch"} days picked">Days</th><th class="n" title="${pr ? "Production" : "Dispatch"} per day: total split across the picked days">Per day</th>${Array.from({ length: n }, (_, i) => dh(i + 1)).join("")}</tr>`;
+  const hid = secHidden(), SG = sections(R);
+  const body = SG.map(g => { const cl = hid.has(g.r[0]); return `<tr class="pd-sec${cl ? " closed" : ""}" data-sec="${g.r[0]}">${secInner(g, n, off, t, cl)}</tr>` + (cl ? "" : g.rows.map(x => rowHtml(x.p, x.j, n, off, t)).join("")); }).join("");
+  return kpis(m) + `<div class="card pd-card${S.edit ? " editing" : ""}${S.dense ? " pd-dense" : ""}"><div class="pd-stick">${tools}${hint || base ? `<p class="pd-hint">${base}${hint}</p>` : ""}</div><div class="pd-wrap" tabindex="-1" data-mode="${S.mode}"${S.edit ? ' data-edit="1"' : ""}><table class="pd-g"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${footRow(R, m, n, off, t)}</tfoot></table></div>
+    <div class="pd-legend"><span><i class="lg sel"></i>${S.mode === "pplan" ? "Production" : "Dispatch"} day</span>${S.mode === "pplan" ? `<span><i class="lg sel auto"></i>Follows dispatch plan</span>` : ""}<span><i class="lg lk"></i>Fixed number</span><span><i class="lg off"></i>Leave</span><span><i class="lg bn"></i>Bottleneck</span><span><i class="dotk short"></i>Days short of required</span></div></div>${bnList(m, R, t)}`;
 }
 function bnList(m, R, t) {
   const B = []; R.forEach(({ p, j }) => Object.entries(p.days || {}).forEach(([d, x]) => { if (x && x.b) B.push({ d: +d, p, j, b: x.b }); }));
@@ -213,114 +300,200 @@ function bnList(m, R, t) {
     ${crit.length ? `<div class="tw" style="margin-top:14px"><table class="t"><thead><tr><th>Project</th><th>Critical points to track</th><th>Material status</th><th>In charge</th></tr></thead><tbody>${crit.map(({ p, j }) => `<tr class="click" data-pd="edit" data-id="${p.id}"><td><b>${esc(j.code)}</b></td><td>${esc(p.critical || "-")}</td><td>${esc(p.material || "-")}</td><td>${esc(p.in_charge || "-")}</td></tr>`).join("")}</tbody></table></div>` : ""}</div>`;
 }
 /* what is still left for the month: to plan (not yet given days), to produce, to dispatch */
-const remOf = (p, c) => counts(p) ? { pl: Math.max(0, c.target - c.planned), pr: Math.max(0, c.target - c.prod), di: c.bal } : null;
+const remOf = (p, c) => counts(p) ? { pl: Math.max(0, c.target - (S.mode === "pplan" ? c.pplanned : c.planned)), pr: Math.max(0, c.target - c.prod), di: c.bal } : null;
 function remInner(p, c, k) {
   const r = remOf(p, c); if (!r) return ""; k = k || "pl pr di";
   const v = (l, n, t) => `<span class="rv${n ? "" : " ok"}" title="${t}"><i>${l}</i> <b>${fmt(n)}</b></span>`;
-  return (k.includes("pl") ? v("To plan", r.pl, "Required not yet given production days") : "") + (k.includes("pr") ? v("To produce", r.pr, "Required minus produced") : "") + (k.includes("di") ? v("To dispatch", r.di, "Required minus dispatched") : "");
+  return (k.includes("pl") ? v("To plan", r.pl, `Required not yet given ${S.mode === "pplan" ? "production" : "dispatch"} days`) : "") + (k.includes("pr") ? v("To produce", r.pr, "Required minus produced") : "") + (k.includes("di") ? v("To dispatch", r.di, "Required minus dispatched") : "");
 }
 const remHtml = (p, c, k) => counts(p) ? `<span class="pd-rem" data-pds="rem" data-k="${k}">${remInner(p, c, k)}</span>` : "";
-/* refresh every remaining line in a row, keeping the figures that page shows */
-const remSet = (tr, p, c) => tr.querySelectorAll('[data-pds="rem"]').forEach(e => { e.innerHTML = remInner(p, c, e.dataset.k); });
 /* picked days that add up to less (or more) than the month's requirement */
-const gapOf = (p, c) => counts(p) && c.sel.length ? c.planned - c.target : 0;
-const gapMsg = (p, c) => { const g = gapOf(p, c); return g ? `Days add up to ${fmt(c.planned)} against ${fmt(c.target)} required: ${g < 0 ? fmt(-g) + " short" : fmt(g) + " over"}` : ""; };
+const plannedNow = c => S.mode === "pplan" ? c.pplanned : c.planned;
+const selNow = c => S.mode === "pplan" || S.mode === "ap" ? c.psel : c.sel;
+const gapOf = (p, c) => counts(p) && (S.mode === "pplan" ? c.psel : c.sel).length ? plannedNow(c) - c.target : 0;
+const gapMsg = (p, c) => { const g = gapOf(p, c); return g ? `${S.mode === "pplan" ? "Production" : "Dispatch"} days add up to ${fmt(plannedNow(c))} against ${fmt(c.target)} required: ${g < 0 ? fmt(-g) + " short" : fmt(g) + " over"}` : ""; };
 const shortCls = (p, c) => { const g = gapOf(p, c); return g < 0 ? " pd-short" : g > 0 ? " pd-over" : ""; };
 const shortTip = (p, c) => gapOf(p, c) ? ` title="${gapMsg(p, c)}"` : "";
 const shortTag = (p, c) => { const g = gapOf(p, c); return g ? `<small class="pd-gap">${g < 0 ? "" : "+"}${fmt(g)}</small>` : ""; };
+/* comments on a plan: count badge */
+let CMX = { list: null, map: new Map() };
+const cmOf = id => { if (CMX.list !== S.comments) { CMX = { list: S.comments, map: new Map() }; S.comments.forEach(c => { if (!CMX.map.has(c.plan_id)) CMX.map.set(c.plan_id, []); CMX.map.get(c.plan_id).push(c); }); } return CMX.map.get(id) || []; };
+const cmBadge = (p, d) => { const n = cmOf(p.id).filter(c => d === undefined || c.day === d).length; return n ? `<span class="pd-cmn" title="${n} comment${n > 1 ? "s" : ""}">${TT().ic("chat")}${n}</span>` : ""; };
 function rowHtml(p, j, n, off, t) {
-  const c = calc(p), on = counts(p), days = p.days || {};
+  const c = calc(p), on = counts(p), days = p.days || {}, mode = S.mode, K = PK[mode], PS = new Set(c.psel), auto = mode === "pplan" && c.pauto;
   const cell = d => {
     const x = days[d] || {}, lv = off.includes(d), cls = ["pd-c"];
     if (lv) cls.push("off"); if (d === t) cls.push("td");
     if (x.b) cls.push("bn");
     const tip = x.b ? ` title="Bottleneck: ${esc(x.b)}"` : "";
-    if (S.mode === "plan") {
-      if (x.s) { cls.push("sel"); if (x.l) cls.push("lk"); if (lv) cls.push("ot"); }
+    if (isPlan(mode)) {
+      const on1 = mode === "pplan" ? PS.has(d) : !!x.s, q = mode === "pplan" ? c.pplan[d] : c.plan[d];
+      if (on1) { cls.push("sel"); if (!auto && x[K.l]) cls.push("lk"); if (lv) cls.push("ot"); if (auto) cls.push("auto"); }
       if (!edDays()) cls.push("ro");
-      return `<td class="${cls.join(" ")}"${edDays() ? ` data-pdc="${p.id}:${d}"` : ""}${tip}>${x.s ? fmt(c.plan[d]) : ""}</td>`;
+      return `<td class="${cls.join(" ")}"${edDays() ? ` data-pdc="${p.id}:${d}"` : ""}${tip}>${on1 ? fmt(q) : ""}</td>`;
     }
-    const v = x[S.mode], ph = x.s ? c.plan[d] : "";
-    if (x.s) cls.push("sel");
-    const it = S.mode === "ad" && x.inv ? ` title="${esc(x.inv)}${x.b ? " · Bottleneck: " + esc(x.b) : ""}"` : tip;
-    if (edQty()) return `<td class="${cls.join(" ")}" data-pdc="${p.id}:${d}"${it}>${v === undefined || v === null || v === "" ? (ph === "" ? "" : `<small class="pd-ph">${fmt(ph)}</small>`) : fmt(v)}</td>`;
-    if (!edQty()) return `<td class="${cls.join(" ")} ro"${it}>${v === undefined || v === null || v === "" ? (ph === "" ? "" : `<small class="pd-ph">${fmt(ph)}</small>`) : fmt(v)}</td>`;
-    return `<td class="${cls.join(" ")}"${it}><input class="pd-in" inputmode="numeric" data-pdi="${p.id}:${d}" value="${v === undefined || v === null || v === "" ? "" : esc(v)}" placeholder="${ph === "" ? "" : esc(ph)}" aria-label="${esc(j.code)} ${d}"></td>`;
+    const v = x[mode], ph = mode === "ap" ? (PS.has(d) ? c.pplan[d] : "") : (x.s ? c.plan[d] : "");
+    if (ph !== "") cls.push("sel");
+    const it = mode === "ad" && x.inv ? ` title="${esc(x.inv)}${x.b ? " · Bottleneck: " + esc(x.b) : ""}"` : tip;
+    const inner = v === undefined || v === null || v === "" ? (ph === "" ? "" : `<small class="pd-ph">${fmt(ph)}</small>`) : fmt(v);
+    return edQty() ? `<td class="${cls.join(" ")}" data-pdc="${p.id}:${d}"${it}>${inner}</td>` : `<td class="${cls.join(" ")} ro"${it}>${inner}</td>`;
   };
   const st = p.status !== "Open" ? `<span class="tag pd-st ${p.status === "On Hold" ? "hold" : p.status === "Cancelled" ? "can" : "cls"}">${esc(p.status)}</span>` : "";
-  const ln = p.line || j.line || "";
-  return `<tr class="pd-r${on ? "" : " dim"}" data-pdrow="${p.id}"><th class="pd-pj"><button class="pd-name" data-pd="edit" data-id="${p.id}" title="Open ${esc(j.code)}"><span class="pd-nm1">${p.priority ? `<span class="pd-pri ${esc(p.priority)}">${esc(p.priority)}</span>` : ""}<b title="${esc(j.name || j.code || "")}">${esc(j.code || "?")}</b>${st}${ln ? `<span class="pd-ln">${esc(ln)}</span>` : ""}</span>${remHtml(p, c, "pl")}</button></th>
-    <td class="n${shortCls(p, c)}" data-pds="target"${shortTip(p, c)}>${fmt(c.target)}${shortTag(p, c)}${num(p.pending) ? `<small class="pd-pend" title="Includes ${fmt(p.pending)} pending from last month">+${fmt(p.pending)}</small>` : ""}</td><td class="n" data-pds="days">${c.sel.length || "-"}</td><td class="n" data-pds="per">${c.sel.length ? fmt(c.perDay) : "-"}</td>
+  const ln = p.line || j.line || "", sl = selNow(c), per = S.mode === "pplan" || S.mode === "ap" ? c.pperDay : c.perDay;
+  return `<tr class="pd-r${on ? "" : " dim"}" data-pdrow="${p.id}"><th class="pd-pj"><button class="pd-name" data-pd="edit" data-id="${p.id}" title="Open ${esc(j.code)}"><span class="pd-nm1">${p.priority ? `<span class="pd-pri ${esc(p.priority)}">${esc(p.priority)}</span>` : ""}<b title="${esc(j.name || j.code || "")}">${esc(j.code || "?")}</b>${st}${ln ? `<span class="pd-ln">${esc(ln)}</span>` : ""}${cmBadge(p)}</span>${remHtml(p, c, "pl")}</button></th>
+    <td class="n${shortCls(p, c)}" data-pds="target"${shortTip(p, c)}>${fmt(c.target)}${shortTag(p, c)}${num(p.pending) ? `<small class="pd-pend" title="Includes ${fmt(p.pending)} pending from last month">+${fmt(p.pending)}</small>` : ""}</td><td class="n${auto ? " pd-auto" : ""}" data-pds="days"${auto ? ' title="Follows the dispatch plan"' : ""}>${sl.length || "-"}</td><td class="n${auto ? " pd-auto" : ""}" data-pds="per">${sl.length ? fmt(per) : "-"}</td>
     ${Array.from({ length: n }, (_, i) => cell(i + 1)).join("")}</tr>`;
 }
 function footRow(R, m, n, off, t) {
   const C = R.map(x => [x.p, calc(x.p)]);
-  const dv = d => sum(C.map(([p, c]) => S.mode === "plan" ? (counts(p) ? c.plan[d] || 0 : 0) : num((p.days[d] || {})[S.mode])));
-  const pl = d => sum(C.map(([p, c]) => counts(p) ? c.plan[d] || 0 : 0));
-  return `<tr><th class="pd-pj">${S.mode === "plan" ? "Planned per day" : S.mode === "ap" ? "Produced per day" : "Dispatched per day"}</th><td class="n">${fmt(sum(C.filter(([p]) => counts(p)).map(([, c]) => c.target)))}</td><td></td><td></td>
-    ${Array.from({ length: n }, (_, i) => { const d = i + 1, v = dv(d), P = pl(d); return `<td class="n pd-ft${off.includes(d) ? " off" : ""}${d === t ? " td" : ""}${S.mode !== "plan" && v && P && v < P ? " short" : ""}" data-pdft="${d}" title="${S.mode === "plan" ? "" : "Plan " + fmt(P)}">${v ? fmt(v) : ""}</td>`; }).join("")}
+  const lab = { plan: "Dispatch planned per day", pplan: "Production planned per day", ap: "Produced per day", ad: "Dispatched per day" }[S.mode];
+  return `<tr><th class="pd-pj">${lab}</th><td class="n">${fmt(sum(C.filter(([p]) => counts(p)).map(([, c]) => c.target)))}</td><td></td><td></td>
+    ${Array.from({ length: n }, (_, i) => { const d = i + 1, v = dayVal(C, d, S.mode), P = isPlan(S.mode) ? 0 : dayVal(C, d, S.mode === "ap" ? "pplan" : "plan"); return `<td class="n pd-ft${off.includes(d) ? " off" : ""}${d === t ? " td" : ""}${!isPlan(S.mode) && v && P && v < P ? " short" : ""}" data-pdft="${d}" title="${isPlan(S.mode) ? "" : "Plan " + fmt(P)}">${v ? fmt(v) : ""}</td>`; }).join("")}
 </tr>`;
 }
-/* update one row's numbers and the totals without redrawing the grid (keeps the cursor where it is) */
+/* redraw one row, its band's totals, the footer and the boxes, without redrawing the page (keeps scroll and selection) */
 function patchRow(p) {
   const tr = $(`tr[data-pdrow="${p.id}"]`); if (!tr) return;
-  const c = calc(p), on = counts(p), set = (k, h) => { const e = tr.querySelector(`[data-pds="${k}"]`); if (e) e.innerHTML = h; };
-  set("prod", fmt(c.prod)); set("disp", fmt(c.disp)); set("bal", fmt(c.bal)); set("need", on && c.bal ? fmt(c.need) : "-"); remSet(tr, p, c);
-  const m = S.month, n = dim(m), off = offOf(m), t = todayD(m), tf = $(".pd-g tfoot"); if (tf) tf.innerHTML = footRow(rowsFor(m), m, n, off, t);
+  const m = S.month, n = dim(m), off = offOf(m), t = todayD(m), R = rowsFor(m);
+  const tmp = document.createElement("tbody"); tmp.innerHTML = rowHtml(p, proj(p.project_id), n, off, t); tr.replaceWith(tmp.firstElementChild);
+  const hid = secHidden(); sections(R).forEach(g => { const s = $(`tr.pd-sec[data-sec="${g.r[0]}"]`); if (s) s.innerHTML = secInner(g, n, off, t, hid.has(g.r[0])); });
+  const tf = $(".pd-g tfoot"); if (tf) tf.innerHTML = footRow(R, m, n, off, t);
   const k = $(".pd-kpis"); if (k) k.innerHTML = kpis(m).replace(/^<div class="kpis pd-kpis">/, "").replace(/<\/div>$/, "");
+  if (SEL.cells.size) selPaint();
 }
+const paintCells = patchRow;
 
 /* Daily entry */
+/* Finished goods in the plant: opening stock + produced - dispatched, oldest units first out (FIFO) */
+const FGC = new Map();
+function fgOf(pid, upto) {
+  const key = pid + "|" + upto; if (FGC.has(key)) return FGC.get(key);
+  const j = proj(pid), ev = []; let out = 0, first = "";
+  S.plans.forEach(p => { if (p.project_id !== pid) return; if (!first || p.month < first) first = p.month;
+    Object.entries(p.days || {}).forEach(([d, x]) => { if (!x) return; const iso = dateOf(p.month, +d); if (iso > upto) return; if (num(x.ap)) ev.push([iso, num(x.ap)]); out += num(x.ad); }); });
+  ev.sort((a, b) => a[0].localeCompare(b[0]));
+  const op = num(j.opening_fg); if (op) ev.unshift([first || upto, op]);
+  const made = sum(ev.map(e => e[1])); let rem = out, oldest = "";
+  for (const [iso, q] of ev) { if (rem >= q) { rem -= q; continue; } oldest = iso; break; }
+  const qty = made - out, r = { qty, oldest: qty > 0 ? oldest : "", age: qty > 0 && oldest ? Math.max(0, Math.round((dOf(upto) - dOf(oldest)) / 864e5)) : 0 };
+  FGC.set(key, r); return r;
+}
+function nextDisp(pid, from) {
+  for (let k = 0; k < 62; k++) { const iso = addD(from, k), p = planFor(pid, iso.slice(0, 8) + "01"); if (!p || !counts(p)) continue; const d = +iso.slice(8, 10), x = p.days[d]; if (x && x.s) { const q = calc(p).plan[d] || 0; if (q) return [iso, q]; } }
+  return null;
+}
+function fgRows(upto, L) {
+  const ids = L ? new Set(L.map(x => x.j.id)) : null;
+  return S.projects.filter(j => !ids || ids.has(j.id)).map(j => ({ j, ...fgOf(j.id, upto) })).filter(r => r.qty).sort((a, b) => b.age - a.age || b.qty - a.qty);
+}
+function fgCard(upto, isToday, L) {
+  const F = fgRows(upto, L); if (!F.length) return `<div class="card"><h2>Finished goods in the plant</h2><p class="sub">No finished goods waiting${isToday ? "" : " on that day"}. Opening stock can be entered on the Projects page.</p></div>`;
+  const tot = sum(F.filter(r => r.qty > 0).map(r => r.qty)), old = F.filter(r => r.age > 7).length;
+  return `<div class="card"><h2>Finished goods in the plant <span class="sub">${fmt(tot)} units${old ? ` · ${old} waiting over 7 days` : ""}</span></h2><div class="tw"><table class="t pd-fgt"><thead><tr><th>Project</th><th class="n">FG stock</th><th class="n">Oldest unit</th><th>Next dispatch planned</th></tr></thead><tbody>
+    ${F.map(r => { const nd = r.qty > 0 ? nextDisp(r.j.id, upto) : null; return `<tr><td><b>${esc(r.j.code)}</b>${r.j.customer ? `<div class="sub">${esc(r.j.customer)}</div>` : ""}</td><td class="n">${r.qty < 0 ? `<span class="pd-neg" title="Dispatched more than produced. Enter the opening stock on the Projects page.">${fmt(r.qty)}</span>` : `<b>${fmt(r.qty)}</b>`}</td>
+      <td class="n">${r.qty > 0 ? `<span class="${r.age > 7 ? "pd-neg" : ""}">${r.age ? r.age + " day" + (r.age > 1 ? "s" : "") : "Today"}</span>` : "-"}</td><td>${nd ? `${fmtD(nd[0]).slice(0, -5)} · ${fmt(nd[1])}` : r.qty > 0 ? `<span class="sub">None planned</span>` : "-"}</td></tr>`; }).join("")}</tbody></table></div></div>`;
+}
+/* plan vs actual over a run of days (elapsed days only: before today, or today once numbers are in) */
+function attOver(from, to, L) {
+  const ids = L ? new Set(L.map(x => x.p.id)) : null, t = isoOf(now()); let pp = 0, ap = 0, dp = 0, ad = 0;
+  for (let x = from; x <= to; x = addD(x, 1)) { const m = x.slice(0, 8) + "01", d = +x.slice(8, 10);
+    const P = plansOf(m).filter(p => !ids || ids.has(p.id)), has = P.some(p => p.days[d] && (p.days[d].ap !== undefined || p.days[d].ad !== undefined));
+    if (x > t || (x === t && !has)) continue;
+    P.forEach(p => { const c = calc(p), y = p.days[d] || {}; if (!counts(p)) return; const a = c.pplan[d] || 0, b = c.plan[d] || 0; pp += a; dp += b; if (a) ap += num(y.ap); if (b) ad += num(y.ad); }); }
+  return { pp, ap, dp, ad };
+}
+const cmBtn = (p, d) => { const n = cmOf(p.id).filter(c => c.day === d || d === undefined).length; return S.hasCm ? `<button class="btn sm ghost pd-cmb" data-pd="cm" data-id="${p.id}"${d !== undefined ? ` data-d="${d}"` : ""} title="Comments" aria-label="Comments on ${esc(proj(p.project_id).code)}">${TT().ic("chat")}${n ? `<span>${n}</span>` : ""}</button>` : ""; };
 /* Today: what is planned, produced and dispatched today, and what is blocking it */
 function vToday() {
   const iso = S.tday || isoOf(now()), m = iso.slice(0, 8) + "01", d = +iso.slice(8, 10), isToday = iso === isoOf(now());
-  const L = plansOf(m).map(p => ({ p, j: proj(p.project_id), c: calc(p), x: p.days[d] || {} }))
-    .filter(r => (counts(r.p) && r.x.s) || num(r.x.ap) || num(r.x.ad) || r.x.b).sort((a, b) => (a.p.priority || "P9").localeCompare(b.p.priority || "P9") || byRating(a.j, b.j));
-  const pl = sum(L.map(r => r.x.s && counts(r.p) ? r.c.plan[d] || 0 : 0)), ap = sum(L.map(r => num(r.x.ap))), ad = sum(L.map(r => num(r.x.ad)));
-  const lv = leaveName(m, d), pct = (a, b) => b ? Math.round(a * 100 / b) + "%" : "-";
-  /* bottlenecks from today for the next 7 days */
-  const ahead = []; for (let k = 0; k <= 7; k++) { const di = addD(iso, k), mm = di.slice(0, 8) + "01", dd = +di.slice(8, 10);
-    plansOf(mm).forEach(p => { const x = p.days[dd]; if (x && x.b) ahead.push({ di, k, p, j: proj(p.project_id), b: x.b, q: x.s && counts(p) ? calc(p).plan[dd] || 0 : 0 }); }); }
+  const A = filt(plansOf(m).map(p => ({ p, j: proj(p.project_id) }))).map(r => ({ ...r, c: calc(r.p), x: r.p.days[d] || {} }));
+  const L = A.filter(r => (counts(r.p) && (r.x.s || r.c.psel.includes(d))) || num(r.x.ap) || num(r.x.ad) || r.x.b).sort((a, b) => (a.p.priority || "P9").localeCompare(b.p.priority || "P9") || byRating(a.j, b.j));
+  const pq = r => counts(r.p) ? r.c.pplan[d] || 0 : 0, dq = r => counts(r.p) && r.x.s ? r.c.plan[d] || 0 : 0;
+  const pp = sum(L.map(pq)), pl = sum(L.map(dq)), ap = sum(L.map(r => num(r.x.ap))), ad = sum(L.map(r => num(r.x.ad)));
+  const lv = leaveName(m, d), dd = dOf(iso), wk = addD(iso, -((dd.getDay() + 6) % 7)), W = attOver(wk, iso, A);
+  const ahead = []; for (let k = 0; k <= 7; k++) { const di = addD(iso, k), mm = di.slice(0, 8) + "01", d2 = +di.slice(8, 10);
+    filt(plansOf(mm).map(p => ({ p, j: proj(p.project_id) }))).forEach(({ p, j }) => { const x = p.days[d2]; if (x && x.b) ahead.push({ di, k, p, j, b: x.b, q: counts(p) ? calc(p).pplan[d2] || 0 : 0 }); }); }
   ahead.sort((a, b) => a.di.localeCompare(b.di) || byRating(a.j, b.j));
-  const wd = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][dOf(iso).getDay()];
-  const rows = L.map(r => { const q = r.x.s && counts(r.p) ? r.c.plan[d] || 0 : 0, gp = num(r.x.ap) - q;
-    return `<tr class="click" data-pd="edit" data-id="${r.p.id}"><td><b>${esc(r.j.code)}</b><div class="sub">${[r.p.priority, r.p.line || r.j.line, r.p.in_charge].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</div>${remHtml(r.p, r.c, "pr di")}</td>
-      ${""}<td class="n">${q ? fmt(q) : "-"}</td><td class="n">${r.x.ap !== undefined ? fmt(r.x.ap) : "-"}</td><td class="n">${r.x.ad !== undefined ? fmt(r.x.ad) : "-"}</td>
-      <td class="n">${q && r.x.ap !== undefined ? `<span class="${gp < 0 ? "pd-neg" : "pd-pos"}">${gp > 0 ? "+" : ""}${fmt(gp)}</span>` : "-"}</td>
-      <td>${r.x.b ? `<span class="pd-bnx">${esc(r.x.b)}</span>` : ""}${r.p.critical ? `<div class="sub">${esc(r.p.critical)}</div>` : ""}${!r.x.b && !r.p.critical ? "-" : ""}</td></tr>`; }).join("");
+  const wd = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][dd.getDay()];
+  const gap = (a, b, has) => b && has ? `<span class="${a - b < 0 ? "pd-neg" : "pd-pos"}">${a - b > 0 ? "+" : ""}${fmt(a - b)}</span>` : "-";
+  const rows = L.map(r => { const p1 = pq(r), d1 = dq(r), last = cmOf(r.p.id).filter(c => c.day === d).slice(-1)[0];
+    return `<tr class="click" data-pd="edit" data-id="${r.p.id}"><td><b>${esc(r.j.code)}</b>${cmBtn(r.p, d)}<div class="sub">${[r.p.priority, r.p.line || r.j.line, r.p.in_charge].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</div>${remHtml(r.p, r.c, "pr di")}</td>
+      <td class="n">${p1 ? fmt(p1) : "-"}</td><td class="n">${r.x.ap !== undefined ? fmt(r.x.ap) : "-"}</td><td class="n">${gap(num(r.x.ap), p1, r.x.ap !== undefined)}</td>
+      <td class="n">${d1 ? fmt(d1) : "-"}</td><td class="n">${r.x.ad !== undefined ? fmt(r.x.ad) : "-"}</td><td class="n">${gap(num(r.x.ad), d1, r.x.ad !== undefined)}</td>
+      <td>${r.x.b ? `<span class="pd-bnx">${esc(r.x.b)}</span>` : ""}${r.p.critical ? `<div class="sub">${esc(r.p.critical)}</div>` : ""}${last ? `<div class="pd-lastcm">${esc(last.by_name || "")}: ${esc(last.body)}</div>` : ""}${!r.x.b && !r.p.critical && !last ? "-" : ""}</td></tr>`; }).join("");
+  const F = fgRows(isToday ? isoOf(now()) : iso, A), fgT = sum(F.filter(r => r.qty > 0).map(r => r.qty)), fgOld = Math.max(0, ...F.map(r => r.age));
   return `<div class="pd-tday">
     <div class="pd-tools"><div><h2 style="margin:0">${isToday ? "Today, " : ""}${wd} ${fmtD(iso)}</h2><p class="sub" style="margin:4px 0 0">${lv ? `${lv === "Leave" ? "Marked as leave" : esc(lv)}. ` : ""}${L.length} project${L.length === 1 ? "" : "s"} on the floor${isToday ? "" : " that day"}.</p></div><span class="grow"></span>
-      <div class="pd-mon"><button class="btn sm icon" data-pd="tprev" aria-label="Previous day">${TT().ic("chevl")}</button><input type="date" data-pdf="tday" value="${iso}" aria-label="Date"><button class="btn sm icon" data-pd="tnext" aria-label="Next day">${TT().ic("chevr")}</button>${isToday ? "" : `<button class="btn sm" data-pd="tnow">Today</button>`}</div></div>
-    <div class="pd-rsum pd-tsum"><div><span>Plan</span><b>${fmt(pl)}</b></div><div><span>Produced</span><b>${fmt(ap)}</b><small>${pct(ap, pl)} of plan</small></div><div><span>Dispatched</span><b>${fmt(ad)}</b><small>${pct(ad, pl)} of plan</small></div><div><span>Bottlenecks today</span><b class="${L.some(r => r.x.b) ? "pd-neg" : ""}">${L.filter(r => r.x.b).length}</b></div></div>
-    <div class="card"><h2>Production${isToday ? " today" : ""}</h2>${L.length ? `<div class="tw"><table class="t pd-tt"><thead><tr><th>Project</th><th class="n">Plan</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">Produced vs plan</th><th>Bottleneck / critical points</th></tr></thead><tbody>${rows}</tbody>
-      <tfoot><tr><td><b>Total</b></td><td class="n"><b>${fmt(pl)}</b></td><td class="n"><b>${fmt(ap)}</b></td><td class="n"><b>${fmt(ad)}</b></td><td class="n">${pl && L.some(r => r.x.ap !== undefined) ? `<span class="${ap - pl < 0 ? "pd-neg" : "pd-pos"}">${ap - pl > 0 ? "+" : ""}${fmt(ap - pl)}</span>` : "-"}</td><td></td></tr></tfoot></table></div>`
-      : `<div class="pd-none"><b>Nothing planned${isToday ? " for today" : ""}</b><p class="sub">${lv ? "It is a leave day." : "No production days are picked for this date in Month plan."}</p></div>`}
-      ${can("pd_view_day") && can("pd_actual") ? `<p class="sub" style="margin:10px 0 0">Enter today's numbers in <button class="linkb" data-pd="goday" data-v="${iso}">Daily entry</button>.</p>` : ""}</div>
+      <div class="pd-mon"><button class="btn sm icon" data-pd="tprev" aria-label="Previous day">${TT().ic("chevl")}</button><input type="date" data-pdf="tday" value="${iso}" aria-label="Date"><button class="btn sm icon" data-pd="tnext" aria-label="Next day">${TT().ic("chevr")}</button>${isToday ? "" : `<button class="btn sm" data-pd="tnow">Today</button>`}</div>
+      <button class="btn sm" data-pd="share" data-v="${iso}">${TT().ic("share")} Share day report</button><button class="btn sm" data-pd="printfloor" data-v="${iso}">${TT().ic("print")} Print</button></div>
+    <div class="pd-tools pd-tf">${fltBar(false)}</div>
+    <div class="pd-rsum pd-tsum"><div><span>Production plan</span><b>${fmt(pp)}</b></div><div><span>Produced</span><b>${fmt(ap)}</b><small>${pctTxt(ap, pp)} of plan</small></div>
+      <div><span>Dispatch plan</span><b>${fmt(pl)}</b></div><div><span>Dispatched</span><b>${fmt(ad)}</b><small>${pctTxt(ad, pl)} of plan</small></div>
+      <div title="Monday to ${wd}, days already done"><span>This week vs plan</span><b>${pctTxt(W.ap, W.pp)} <i class="pd-sl">/</i> ${pctTxt(W.ad, W.dp)}</b><small>produced / dispatched</small></div>
+      <div><span>Bottlenecks</span><b class="${L.some(r => r.x.b) ? "pd-neg" : ""}">${L.filter(r => r.x.b).length}</b></div>
+      <div><span>FG in plant</span><b>${fmt(fgT)}</b><small>${fgOld ? `oldest ${fgOld} day${fgOld > 1 ? "s" : ""}` : "nothing waiting"}</small></div></div>
+    <div class="card"><h2>Production${isToday ? " today" : ""}</h2>${L.length ? `<div class="tw"><table class="t pd-tt"><thead><tr><th>Project</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">vs plan</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th class="n">vs plan</th><th>Bottleneck / critical points / comments</th></tr></thead><tbody>${rows}</tbody>
+      <tfoot><tr><td><b>Total</b></td><td class="n"><b>${fmt(pp)}</b></td><td class="n"><b>${fmt(ap)}</b></td><td class="n">${gap(ap, pp, L.some(r => r.x.ap !== undefined))}</td><td class="n"><b>${fmt(pl)}</b></td><td class="n"><b>${fmt(ad)}</b></td><td class="n">${gap(ad, pl, L.some(r => r.x.ad !== undefined))}</td><td></td></tr></tfoot></table></div>`
+      : `<div class="pd-none"><b>Nothing planned${isToday ? " for today" : ""}</b><p class="sub">${lv ? "It is a leave day." : S.q || nFlt() ? "Nothing matches the search or filters." : "No production or dispatch days are picked for this date in Month plan."}</p></div>`}
+      ${can("pd_actual") && (can("pd_view_quick") || can("pd_view_day")) ? `<p class="sub" style="margin:10px 0 0">Enter the numbers in <button class="linkb" data-pd="${can("pd_view_quick") ? "goquick" : "goday"}" data-v="${iso}">${can("pd_view_quick") ? "Quick entry" : "Daily entry"}</button>.</p>` : ""}</div>
     <div class="card"><h2>Bottlenecks, today and the next 7 days</h2>${ahead.length ? `<div class="pd-bns">${ahead.map(x => `<button class="pd-bnrow${x.k === 0 ? " now" : ""}" data-pd="edit" data-id="${x.p.id}"><span class="pd-bnd">${x.k === 0 ? (isToday ? "Today" : fmtD(x.di).slice(0, -5)) : x.k === 1 && isToday ? "Tomorrow" : fmtD(x.di).slice(0, -5)}<small>${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dOf(x.di).getDay()]}${x.q ? ` · plan ${fmt(x.q)}` : ""}</small></span><b>${esc(x.j.code)}</b><span>${esc(x.b)}</span></button>`).join("")}</div>` : `<p class="sub">No bottlenecks logged for this week.</p>`}</div>
+    ${fgCard(isToday ? isoOf(now()) : iso, isToday, A)}
   </div>`;
+}
+/* Quick entry: one screen for the floor supervisor to log today's output, dispatch and problems */
+function vQuick() {
+  const iso = S.qday || isoOf(now()), m = iso.slice(0, 8) + "01", d = +iso.slice(8, 10), isToday = iso === isoOf(now()), ok = can("pd_actual");
+  const lines = [...new Set(plansOf(m).filter(counts).map(p => p.line || proj(p.project_id).line).filter(Boolean))].sort();
+  const A = filt(plansOf(m).map(p => ({ p, j: proj(p.project_id) }))).map(r => ({ ...r, c: calc(r.p), x: r.p.days[d] || {} }));
+  const ex = S.qx || (S.qx = new Set());
+  const L = A.filter(r => (counts(r.p) && (r.x.s || r.c.psel.includes(d))) || num(r.x.ap) || num(r.x.ad) || r.x.b || r.x.inv || ex.has(r.p.id))
+    .sort((a, b) => String(a.p.line || a.j.line || "L9").localeCompare(String(b.p.line || b.j.line || "L9")) || (a.p.priority || "P9").localeCompare(b.p.priority || "P9") || byRating(a.j, b.j));
+  const others = A.filter(r => counts(r.p) && !L.includes(r)).sort((a, b) => byRating(a.j, b.j));
+  const step = (r, lab, f, plan) => { const id = `${r.p.id}:${d}:${f}`, v = r.x[f];
+    return `<div class="pd-qs"><span class="pd-ql">${lab}${plan ? ` <small>plan ${fmt(plan)}</small>` : ""}</span><div class="pd-qsr"><button class="pd-qb" type="button" data-pd="qstep" data-i="${id}" data-v="-1" aria-label="One less"${ok ? "" : " disabled"}>${TT().ic("minus")}</button><input class="pd-in pd-qn" inputmode="numeric" data-pdi="${id}" value="${v ?? ""}" placeholder="0" aria-label="${lab}, ${esc(r.j.code)}"${ok ? "" : " disabled"}><button class="pd-qb" type="button" data-pd="qstep" data-i="${id}" data-v="1" aria-label="One more"${ok ? "" : " disabled"}>${TT().ic("plus")}</button></div>${plan && ok ? `<button class="linkb pd-qeq" type="button" data-pd="qset" data-i="${id}" data-v="${plan}">Same as plan</button>` : ""}</div>`; };
+  const card = r => { const pp = counts(r.p) ? r.c.pplan[d] || 0 : 0, dp = counts(r.p) && r.x.s ? r.c.plan[d] || 0 : 0, fg = fgOf(r.j.id, iso);
+    return `<div class="pd-qc" data-qrow="${r.p.id}"><div class="pd-qh"><div class="grow"><b>${esc(r.j.code)}</b><div class="sub">${[r.p.line || r.j.line, r.p.in_charge, r.j.customer].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</div></div>${cmBtn(r.p, d)}</div>
+      <div class="pd-qg">${step(r, "Produced", "ap", pp)}${step(r, "Dispatched", "ad", dp)}</div>
+      <div class="pd-qf"><input class="pd-in pd-qinv" data-pdt="${r.p.id}:${d}:inv" value="${esc(r.x.inv || "")}" placeholder="Invoice / DC no." aria-label="Invoice for ${esc(r.j.code)}"${ok ? "" : " disabled"}>${fg.qty > 0 ? `<span class="pd-qfg" title="Finished goods in the plant">FG ${fmt(fg.qty)}</span>` : ""}</div>
+      <label class="pd-qbn"><span>Problem today</span><input data-pdt="${r.p.id}:${d}:b" value="${esc(r.x.b || "")}" placeholder="What is stopping production? Leave empty if nothing" maxlength="200"${canBn() ? "" : " disabled"}></label><span class="pd-qok" aria-live="polite"></span></div>`; };
+  const tp = sum(L.map(r => counts(r.p) ? r.c.pplan[d] || 0 : 0)), td = sum(L.map(r => counts(r.p) && r.x.s ? r.c.plan[d] || 0 : 0));
+  return `<div class="pd-quick">
+    <div class="pd-tools"><div class="pd-mon"><button class="btn sm icon" data-pd="qprev" aria-label="Previous day">${TT().ic("chevl")}</button><b>${isToday ? "Today, " : ""}${fmtD(iso)}</b>${isToday ? "" : `<button class="btn sm icon" data-pd="qnext" aria-label="Next day">${TT().ic("chevr")}</button><button class="btn sm" data-pd="qnow">Today</button>`}</div><span class="grow"></span></div>
+    ${lines.length > 1 ? `<div class="pd-chips">${["", ...lines].map(l => `<button class="pd-chip${(S.line || "") === l ? " on" : ""}" data-pd="qline" data-v="${l}">${l || "All lines"}</button>`).join("")}</div>` : ""}
+    <div class="pd-tools pd-tf">${fltBar(false)}</div>
+    ${!ok ? `<p class="pd-leave">You can see the numbers but your admin has not given you permission to enter them.</p>` : ""}
+    ${L.length ? `<div class="pd-qlist">${L.map(card).join("")}</div>` : `<div class="card pd-none"><b>Nothing planned${isToday ? " for today" : ""}${S.line ? " on " + esc(S.line) : ""}</b><p class="sub">Add a project below if the line worked on something else.</p></div>`}
+    ${others.length && ok ? `<label class="f pd-qadd">Worked on something else?<select data-pdf="qadd"><option value="">Add a project to ${isToday ? "today" : "this day"}</option>${others.map(r => `<option value="${r.p.id}">${esc(r.j.code)}</option>`).join("")}</select></label>` : ""}
+    <div class="pd-qtot" data-qtot>${qTot(L, d, tp, td)}</div></div>`;
+}
+function qTot(L, d, tp, td) {
+  const ap = sum(L.map(r => num((r.p.days[d] || {}).ap))), ad = sum(L.map(r => num((r.p.days[d] || {}).ad)));
+  return `<span>Produced <b>${fmt(ap)}</b> of ${fmt(tp)}</span><span>Dispatched <b>${fmt(ad)}</b> of ${fmt(td)}</span>`;
 }
 function vDay() {
   const m = S.month, n = dim(m), t = todayD(m);
   let d = S.day && S.day.slice(0, 8) === m.slice(0, 8) ? +S.day.slice(8) : t > 0 && t < 99 ? t : 1; d = Math.min(d, n);
   const lv = leaveName(m, d);
   const L = rowsFor(m).filter(x => counts(x.p) || (x.p.days[d] && (x.p.days[d].ap || x.p.days[d].ad)));
-  const rows = L.map(({ p, j }) => { const c = calc(p), x = p.days[d] || {};
-    return `<tr data-pdrow="${p.id}"><td><b>${esc(j.code)}</b><div class="sub">${[p.priority, p.line || j.line, p.status !== "Open" ? p.status : ""].filter(Boolean).map(esc).join(" · ")}</div>${remHtml(p, c, "pr di")}${x.b ? `<div class="pd-bnx">${esc(x.b)}</div>` : ""}</td><td class="n">${x.s ? fmt(c.plan[d]) : "-"}</td>
-      ${can("pd_actual") ? `<td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ap" value="${x.ap ?? ""}" placeholder="${x.s ? c.plan[d] : ""}" aria-label="Produced ${esc(j.code)}"></td>
-      <td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ad" value="${x.ad ?? ""}" placeholder="${x.s ? c.plan[d] : ""}" aria-label="Dispatched ${esc(j.code)}"></td>
-      <td><input class="pd-in pd-inv" data-pdt="${p.id}:${d}:inv" value="${esc(x.inv || "")}" placeholder="Invoice / DC" aria-label="Invoice for ${esc(j.code)}"></td>` : `<td class="n">${x.ap ? fmt(x.ap) : "-"}</td><td class="n">${x.ad ? fmt(x.ad) : "-"}</td><td>${esc(x.inv || "-")}</td>`}
+  const rows = L.map(({ p, j }) => { const c = calc(p), x = p.days[d] || {}, pp = counts(p) ? c.pplan[d] || 0 : 0, dp = x.s ? c.plan[d] || 0 : 0;
+    return `<tr data-pdrow="${p.id}"><td><b>${esc(j.code)}</b>${cmBtn(p, d)}<div class="sub">${[p.priority, p.line || j.line, p.status !== "Open" ? p.status : ""].filter(Boolean).map(esc).join(" · ")}</div>${remHtml(p, c, "pr di")}${x.b ? `<div class="pd-bnx">${esc(x.b)}</div>` : ""}</td>
+      <td class="n">${pp ? fmt(pp) : "-"}</td>
+      ${can("pd_actual") ? `<td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ap" value="${x.ap ?? ""}" placeholder="${pp || ""}" aria-label="Produced ${esc(j.code)}"></td><td class="n">${dp ? fmt(dp) : "-"}</td>
+      <td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ad" value="${x.ad ?? ""}" placeholder="${dp || ""}" aria-label="Dispatched ${esc(j.code)}"></td>
+      <td><input class="pd-in pd-inv" data-pdt="${p.id}:${d}:inv" value="${esc(x.inv || "")}" placeholder="Invoice / DC" aria-label="Invoice for ${esc(j.code)}"></td>` : `<td class="n">${x.ap ? fmt(x.ap) : "-"}</td><td class="n">${dp ? fmt(dp) : "-"}</td><td class="n">${x.ad ? fmt(x.ad) : "-"}</td><td>${esc(x.inv || "-")}</td>`}
 </tr>`; }).join("");
   return `<div class="card"><div class="pd-tools pd-dtools"><label class="f pd-date">Date<input type="date" data-pdf="day" value="${dateOf(m, d)}" min="${dateOf(m, 1)}" max="${dateOf(m, n)}"></label>
       <button class="btn sm" data-pd="dprev">Previous day</button><button class="btn sm" data-pd="dnext">Next day</button><span class="grow"></span>
       <span class="pd-dsum" data-pdday-sum>${daySum(L, d)}</span></div>
+    <div class="pd-tools pd-tf">${fltBar(false)}${UNDO.length ? `<span class="grow"></span><button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}</div>
     ${lv ? `<p class="pd-leave">${lv === "Leave" ? "Marked as leave" : esc(lv)}. Entries still count if the plant worked.</p>` : ""}
-    ${L.length ? `<div class="tw"><table class="t pd-dt"><thead><tr><th>Project</th><th class="n">Plan today</th><th class="n">Produced</th><th class="n">Dispatched</th><th>Invoice / DC</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="pd-none"><b>No open projects in ${mName(m)}</b><p class="sub">Add them in Month plan first.</p></div>`}
+    ${L.length ? `<div class="tw"><table class="t pd-dt"><thead><tr><th>Project</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th>Invoice / DC</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="pd-none"><b>${plansOf(m).length ? "Nothing matches the search or filters" : `No open projects in ${mName(m)}`}</b><p class="sub">${plansOf(m).length ? `<button class="linkb" data-pd="fclear">Clear the search and filters</button>` : "Add them in Month plan first."}</p></div>`}
     <p class="sub" style="margin-top:10px">${can("pd_actual") ? "Each number saves as you leave the box. The month plan updates with it." : "Your admin has not given you permission to enter quantities."}</p></div>`;
 }
 
 function daySum(L, d) {
-  const pt = sum(L.map(x => calc(x.p).plan[d] || 0)), ap = sum(L.map(x => num((x.p.days[d] || {}).ap))), ad = sum(L.map(x => num((x.p.days[d] || {}).ad)));
-  return `<span>Plan <b>${fmt(pt)}</b></span><span>Produced <b>${fmt(ap)}</b></span><span>Dispatched <b>${fmt(ad)}</b></span>`;
+  const pp = sum(L.map(x => counts(x.p) ? calc(x.p).pplan[d] || 0 : 0)), pt = sum(L.map(x => counts(x.p) ? calc(x.p).plan[d] || 0 : 0)), ap = sum(L.map(x => num((x.p.days[d] || {}).ap))), ad = sum(L.map(x => num((x.p.days[d] || {}).ad)));
+  return `<span>Produced <b>${fmt(ap)}</b> of ${fmt(pp)}</span><span>Dispatched <b>${fmt(ad)}</b> of ${fmt(pt)}</span>`;
 }
 /* Monthly report: one row per project with the month's numbers, then day-wise totals */
 function reportRows(m) {
@@ -337,7 +510,7 @@ function dayTotals(m) {
   return Array.from({ length: n }, (_, i) => { const d = i + 1; return { d, off: off.includes(d), plan: sum(C.filter(([p]) => counts(p)).map(([, c]) => c.plan[d] || 0)), ap: sum(L.map(p => num((p.days[d] || {}).ap))), ad: sum(L.map(p => num((p.days[d] || {}).ad))) }; });
 }
 function vReportMonth() {
-  const m = S.month, R = reportRows(m), k = monthTotals(m), T = dayTotals(m), t = todayD(m);
+  const m = S.month, R = reportRows(m), k = monthTotals(m), T = dayTotals(m), t = todayD(m), D = rangeData(m, dateOf(m, dim(m))), FG = new Map(D.R.map(r => [r.j.id, r]));
   if (!R.length) return `<div class="card"><div class="pd-none"><b>Nothing planned in ${mName(m)}</b><p class="sub">Add projects in Month plan first.</p></div></div>`;
   const wd = T.filter(x => !x.off).length, wdDone = T.filter(x => !x.off && x.d < t).length;
   const st = STATUS.map(s => [s, R.filter(x => x.p.status === s).length]).filter(([, n]) => n);
@@ -348,15 +521,18 @@ function vReportMonth() {
     <div class="pd-rsum">
       <div><span>Required</span><b>${fmt(k.req)}</b></div><div><span>Produced</span><b>${fmt(k.prod)}</b><small>${pct(k.prod, k.req)} of required</small></div>
       <div><span>Dispatched</span><b>${fmt(k.disp)}</b><small>${pct(k.disp, k.req)} of required</small></div><div><span>Balance</span><b>${fmt(k.bal)}</b><small>${k.wl ? fmt(k.need) + " a day needed" : "month over"}</small></div>
+      <div><span>Production vs plan</span><b>${pctTxt(k.prodDone, k.pdue)}</b><small>to yesterday</small></div><div><span>Dispatch vs plan</span><b>${pctTxt(k.dispDone, k.due)}</b><small>${D.hasBase ? `${pctTxt(sum(D.R.map(r => r.adBDue || 0)), sum(D.R.map(r => r.bdDue)))} vs baseline` : "to yesterday"}</small></div>
+      <div><span>FG in plant</span><b>${fmt(sum(D.R.filter(r => r.fg > 0).map(r => r.fg)))}</b><small>on ${fmtD(D.upto).slice(0, -5)}</small></div>
       <div><span>Avg produced / working day</span><b>${fmt(wdDone ? Math.round(k.prod / wdDone) : 0)}</b></div><div><span>Avg dispatched / working day</span><b>${fmt(wdDone ? Math.round(k.disp / wdDone) : 0)}</b></div></div>
     <h3 class="pd-h3">Project-wise</h3>
-    <div class="tw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Pending</th><th class="n">This month</th><th class="n">Revision</th><th class="n">Total required</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">To plan</th><th class="n">To produce</th><th class="n">To dispatch</th><th class="n">Dispatched %</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
+    <div class="tw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Pending</th><th class="n">This month</th><th class="n">Revision</th><th class="n">Total required</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">To plan</th><th class="n">To produce</th><th class="n">To dispatch</th><th class="n">Dispatched %</th><th class="n" title="To yesterday">Production vs plan</th><th class="n" title="To yesterday">Dispatch vs plan</th><th class="n">FG stock</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
     ${R.map(x => `<tr class="click${counts(x.p) ? "" : " dim"}" data-pd="edit" data-id="${x.p.id}"><td><b>${esc(x.j.code)}</b>${x.j.customer ? `<div class="sub">${esc(x.j.customer)}</div>` : ""}</td><td>${x.p.priority ? `<span class="pd-pri ${esc(x.p.priority)}">${esc(x.p.priority)}</span> ` : ""}${esc(x.p.status)}</td>
       <td class="n">${num(x.p.pending) ? fmt(x.p.pending) : "-"}</td><td class="n">${fmt(x.p.required)}</td><td class="n${x.rev < 0 ? " neg" : ""}">${x.rev ? (x.rev > 0 ? "+" : "") + fmt(x.rev) : "-"}</td><td class="n"><b>${fmt(x.c.target)}</b></td>
-      <td class="n">${fmt(x.c.prod)}</td><td class="n">${fmt(x.c.disp)}</td>${(() => { const r = remOf(x.p, x.c); return r ? `<td class="n">${fmt(r.pl)}</td><td class="n">${fmt(r.pr)}</td><td class="n"><b>${fmt(r.di)}</b></td>` : `<td class="n">-</td><td class="n">-</td><td class="n">-</td>`; })()}
-      <td class="n"><span class="pd-pct" style="--p:${Math.min(100, x.pct || 0)}%">${x.pct === null ? "-" : x.pct + "%"}</span></td><td class="n">${x.lastD ? x.lastD + " " + MON[mParts(m)[1]] : "-"}</td>
+      <td class="n">${counts(x.p) ? fmt(x.c.pplanned) : "-"}</td><td class="n">${fmt(x.c.prod)}</td><td class="n">${fmt(x.c.disp)}</td>${(() => { const r = remOf(x.p, x.c); return r ? `<td class="n">${fmt(r.pl)}</td><td class="n">${fmt(r.pr)}</td><td class="n"><b>${fmt(r.di)}</b></td>` : `<td class="n">-</td><td class="n">-</td><td class="n">-</td>`; })()}
+      <td class="n"><span class="pd-pct" style="--p:${Math.min(100, x.pct || 0)}%">${x.pct === null ? "-" : x.pct + "%"}</span></td><td class="n">${counts(x.p) ? pctTxt(x.c.prodDone, x.c.pdue) : "-"}</td><td class="n">${counts(x.p) ? pctTxt(x.c.dispDone, x.c.due) : "-"}</td>${(() => { const f = FG.get(x.j.id); return `<td class="n${f && f.fg < 0 ? " neg" : ""}">${f && f.fg ? fmt(f.fg) : "-"}</td>`; })()}<td class="n">${x.lastD ? x.lastD + " " + MON[mParts(m)[1]] : "-"}</td>
       <td class="pd-rc">${esc([x.p.critical, x.p.remark].filter(Boolean).join(" · ") || "-")}</td></tr>`).join("")}</tbody>
-    <tfoot><tr><td><b>Total</b></td><td></td><td class="n">${fmt(sum(R.filter(x => counts(x.p)).map(x => num(x.p.pending))))}</td><td class="n">${fmt(sum(R.filter(x => counts(x.p)).map(x => num(x.p.required))))}</td><td></td><td class="n"><b>${fmt(k.req)}</b></td><td class="n"><b>${fmt(k.prod)}</b></td><td class="n"><b>${fmt(k.disp)}</b></td><td class="n"><b>${fmt(sum(R.map(x => (remOf(x.p, x.c) || {}).pl || 0)))}</b></td><td class="n"><b>${fmt(sum(R.map(x => (remOf(x.p, x.c) || {}).pr || 0)))}</b></td><td class="n"><b>${fmt(k.bal)}</b></td><td class="n">${pct(k.disp, k.req)}</td><td></td><td></td></tr></tfoot></table></div>
+    <tfoot><tr><td><b>Total</b></td><td></td><td class="n">${fmt(sum(R.filter(x => counts(x.p)).map(x => num(x.p.pending))))}</td><td class="n">${fmt(sum(R.filter(x => counts(x.p)).map(x => num(x.p.required))))}</td><td></td><td class="n"><b>${fmt(k.req)}</b></td><td class="n"><b>${fmt(k.pplanned)}</b></td><td class="n"><b>${fmt(k.prod)}</b></td><td class="n"><b>${fmt(k.disp)}</b></td><td class="n"><b>${fmt(sum(R.map(x => (remOf(x.p, x.c) || {}).pl || 0)))}</b></td><td class="n"><b>${fmt(sum(R.map(x => (remOf(x.p, x.c) || {}).pr || 0)))}</b></td><td class="n"><b>${fmt(k.bal)}</b></td><td class="n">${pct(k.disp, k.req)}</td><td class="n">${pctTxt(k.prodDone, k.pdue)}</td><td class="n">${pctTxt(k.dispDone, k.due)}</td><td class="n"><b>${fmt(sum(D.R.filter(r => r.fg > 0).map(r => r.fg)))}</b></td><td></td><td></td></tr></tfoot></table></div>
+    ${attSection(D)}
     <h3 class="pd-h3">Day-wise</h3>
     <div class="pd-days">${T.map(x => `<div class="pd-dcol${x.off ? " off" : ""}${x.d === t ? " td" : ""}" title="${x.d} ${MON[mParts(m)[1]]}: plan ${fmt(x.plan)}, produced ${fmt(x.ap)}, dispatched ${fmt(x.ad)}"><div class="pd-dbars"><i class="b1" style="height:${x.plan * 100 / mx}%"></i><i class="b2" style="height:${x.ap * 100 / mx}%"></i><i class="b3" style="height:${x.ad * 100 / mx}%"></i></div><span>${x.d}</span></div>`).join("")}</div>
     <div class="pd-legend"><span><i class="lg b1"></i>Plan</span><span><i class="lg b2"></i>Produced</span><span><i class="lg b3"></i>Dispatched</span><span><i class="lg off"></i>Leave</span></div></div>`;
@@ -377,12 +553,15 @@ function rangeNow() {
   return { from: S.month, to: dateOf(S.month, dim(S.month)), label: mName(S.month) };
 }
 function rangeData(from, to) {
-  const days = []; for (let x = from; x <= to; x = addD(x, 1)) { const m = x.slice(0, 8) + "01", d = +x.slice(8, 10); days.push({ iso: x, m, d, off: offOf(m).includes(d), plan: 0, ap: 0, ad: 0 }); }
+  const t = isoOf(now()), tm = t.slice(0, 8) + "01", td = +t.slice(8, 10);
+  const todayHas = plansOf(tm).some(p => p.days[td] && (p.days[td].ap !== undefined || p.days[td].ad !== undefined));
+  const days = []; for (let x = from; x <= to; x = addD(x, 1)) { const m = x.slice(0, 8) + "01", d = +x.slice(8, 10); days.push({ iso: x, m, d, off: offOf(m).includes(d), plan: 0, pplan: 0, ap: 0, ad: 0, apP: 0, adP: 0, adB: 0, bd: 0, bp: 0, done: x < t || (x === t && todayHas) }); }
+  let hasBase = false;
   const di = new Map(days.map(x => [x.iso, x])), months = [...new Set(days.map(x => x.m))];
   const rows = new Map(), invs = [], bns = [];
   S.plans.filter(p => months.includes(p.month)).sort((a, b) => a.month.localeCompare(b.month)).forEach(p => {
     const c = calc(p), j = proj(p.project_id), on = counts(p);
-    const r = rows.get(p.project_id) || { j, p, req: 0, bal: 0, plan: 0, ap: 0, ad: 0, prodDays: 0, last: "", st: {}, pend: 0, tm: 0, orig: 0, hasOrig: false, rev: 0, tgt: 0, open: false, need: 0, unpl: false };
+    const r = rows.get(p.project_id) || { j, p, req: 0, bal: 0, plan: 0, pplan: 0, ap: 0, ad: 0, dueP: 0, dueD: 0, apDue: 0, adDue: 0, bd: 0, bdDue: 0, prodDays: 0, last: "", st: {}, pend: 0, tm: 0, orig: 0, hasOrig: false, rev: 0, tgt: 0, open: false, need: 0, unpl: false };
     r.p = p; r.st[p.status] = 1; if (on) { r.req += c.target; r.bal += c.bal; r.open = true; r.rplan = (r.rplan || 0) + Math.max(0, c.target - c.planned); r.rprod = (r.rprod || 0) + Math.max(0, c.target - c.prod); if (todayD(p.month) > 0 && todayD(p.month) < 99) r.need += c.need; }
     if (p.plan_type === "Unplanned") r.unpl = true;
     /* quantities: open months count; a project with no open month keeps its own numbers (shown grey, not totalled) */
@@ -390,16 +569,37 @@ function rangeData(from, to) {
     [on ? q.o : null, q.a].filter(Boolean).forEach(z => { z.pend += num(p.pending); z.tm += num(p.required); z.tgt += c.target;
       if (p.original !== null && p.original !== undefined) { z.ho = true; z.orig += num(p.original); z.rev += num(p.required) - num(p.original); } else z.orig += num(p.required); });
     Object.entries(p.days || {}).forEach(([d, x]) => { const day = di.get(dateOf(p.month, +d)); if (!day || !x) return;
-      const pl = on ? c.plan[d] || 0 : 0, ap = num(x.ap), ad = num(x.ad);
-      r.plan += pl; r.ap += ap; r.ad += ad; if (ap) r.prodDays++; if (ad && day.iso > r.last) r.last = day.iso;
-      day.plan += pl; day.ap += ap; day.ad += ad;
+      const pl = on ? c.plan[d] || 0 : 0, pp = on ? c.pplan[d] || 0 : 0, ap = num(x.ap), ad = num(x.ad);
+      r.plan += pl; r.pplan += pp; r.ap += ap; r.ad += ad; if (ap) r.prodDays++; if (ad && day.iso > r.last) r.last = day.iso;
+      if (day.done) { r.dueP += pp; r.dueD += pl; if (pp) r.apDue += ap; if (pl) r.adDue += ad; }
+      day.plan += pl; day.pplan += pp; day.ap += ap; day.ad += ad; if (pp) day.apP += ap; if (pl) day.adP += ad;
       if (x.inv) invs.push([day.iso, j, ad, x.inv]); if (x.b) bns.push([day.iso, j, x.b, p.critical || ""]); });
+    if (p.base && typeof p.base === "object") { hasBase = true; Object.entries(p.base).forEach(([d, v]) => { const day = di.get(dateOf(p.month, +d)); if (!day || !Array.isArray(v)) return; day.bd += num(v[0]); day.bp += num(v[1]); r.bd += num(v[0]); if (num(v[0])) { const a2 = num((p.days[d] || {}).ad); day.adB += a2; if (day.done) { r.bdDue += num(v[0]); r.adBDue = (r.adBDue || 0) + a2; } } }); }
     rows.set(p.project_id, r);
   });
-  rows.forEach(r => { const z = r.open ? r.qs.o : r.qs.a; r.pend = z.pend; r.tm = z.tm; r.tgt = z.tgt; r.orig = z.orig; r.rev = z.rev; r.hasOrig = z.ho; });
+  const upto = to < t ? to : t;
+  rows.forEach(r => { const z = r.open ? r.qs.o : r.qs.a; r.pend = z.pend; r.tm = z.tm; r.tgt = z.tgt; r.orig = z.orig; r.rev = z.rev; r.hasOrig = z.ho; const f = fgOf(r.j.id, upto); r.fg = f.qty; r.fgAge = f.age; });
   const R = [...rows.values()].filter(r => r.tgt || r.plan || r.ap || r.ad).sort((a, b) => b.ad - a.ad || byRating(a.j, b.j));
   invs.sort((a, b) => a[0].localeCompare(b[0])); bns.sort((a, b) => a[0].localeCompare(b[0]));
-  return { days, months, R, invs, bns };
+  return { days, months, R, invs, bns, hasBase, upto };
+}
+/* plan vs actual: day by day (or month by month for long periods) and week by week, days already done only */
+function weeksOf(days) {
+  const W = new Map(); days.forEach(x => { const k = addD(x.iso, -((dOf(x.iso).getDay() + 6) % 7)); if (!W.has(k)) W.set(k, []); W.get(k).push(x); });
+  return [...W].map(([k, X]) => ({ k, lab: `${fmtD(k).slice(0, -5)} to ${fmtD(addD(k, 6)).slice(0, -5)}`, X }));
+}
+const aggD = X => { const Y = X.filter(x => x.done); return { pp: sum(Y.map(x => x.pplan)), ap: sum(Y.map(x => x.ap)), dp: sum(Y.map(x => x.plan)), ad: sum(Y.map(x => x.ad)), apP: sum(Y.map(x => x.apP)), adP: sum(Y.map(x => x.adP)), adB: sum(Y.map(x => x.adB)), bd: sum(Y.map(x => x.bd)), n: Y.length }; };
+function attSection(D) {
+  const done = D.days.filter(x => x.done && (x.pplan || x.plan || x.ap || x.ad || x.bd)); if (!done.length) return `<h3 class="pd-h3">Plan vs actual</h3><p class="sub">No days done yet in this period.</p>`;
+  const long = D.days.length > 62, B = D.hasBase, T = aggD(D.days);
+  const pc = (a, b) => { if (!b) return "-"; const v = Math.round(a * 100 / b); return `<span class="pd-att ${v >= 95 ? "ok" : v >= 80 ? "mid" : "low"}">${v}%</span>`; };
+  const row = (lab, a, cls) => `<tr${cls ? ` class="${cls}"` : ""}><td>${lab}</td><td class="n">${fmt(a.pp)}</td><td class="n">${fmt(a.ap)}</td><td class="n">${pc(a.apP, a.pp)}</td><td class="n">${fmt(a.dp)}</td><td class="n">${fmt(a.ad)}</td><td class="n">${pc(a.adP, a.dp)}</td>${B ? `<td class="n">${fmt(a.bd)}</td><td class="n">${pc(a.adB, a.bd)}</td>` : ""}</tr>`;
+  const hd = first => `<thead><tr><th>${first}</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Production vs plan</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th class="n">Dispatch vs plan</th>${B ? `<th class="n" title="The plan as frozen at the start">Baseline dispatch</th><th class="n">Dispatch vs baseline</th>` : ""}</tr></thead>`;
+  const by = long ? D.months.map(m => ({ lab: mName(m), a: aggD(D.days.filter(x => x.m === m)) })).filter(x => x.a.n) : done.map(x => ({ lab: `${fmtD(x.iso).slice(0, -5)} <span class="sub">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dOf(x.iso).getDay()]}</span>`, a: aggD([x]) }));
+  const W = weeksOf(D.days).map(w => ({ lab: w.lab, a: aggD(w.X) })).filter(w => w.a.n);
+  return `<h3 class="pd-h3">Plan vs actual <span class="sub">days already done${B ? ", against the current plan and the frozen baseline" : ""}. The % counts output on days that had a plan.</span></h3>
+    <div class="pd-attgrid"><div class="tw"><table class="t pd-att-t">${hd(long ? "Month" : "Day")}<tbody>${by.map(x => row(x.lab, x.a)).join("")}</tbody><tfoot>${row("<b>Total</b>", T)}</tfoot></table></div>
+    ${W.length > 1 ? `<div class="tw"><table class="t pd-att-t">${hd("Week")}<tbody>${W.map(w => row(w.lab, w.a)).join("")}</tbody></table></div>` : ""}</div>`;
 }
 function vReport() {
   rangeNow(); const mode = S.rp.mode;
@@ -430,13 +630,16 @@ function vReportRange(g) {
     <div class="pd-rsum">
       <div><span>Planned</span><b>${fmt(tot("plan"))}</b></div><div><span>Produced</span><b>${fmt(tot("ap"))}</b><small>${pct(tot("ap"), tot(basis))} of ${bLab}</small></div>
       <div><span>Dispatched</span><b>${fmt(tot("ad"))}</b><small>${pct(tot("ad"), tot(basis))} of ${bLab}</small></div><div><span>Required${multi ? " (months)" : " (month)"}</span><b>${fmt(tot("req"))}</b><small>${fmt(tot("bal"))} still to dispatch</small></div>
+      <div><span>Production vs plan</span><b>${pctTxt(tot("apDue"), tot("dueP"))}</b><small>days done</small></div><div><span>Dispatch vs plan</span><b>${pctTxt(tot("adDue"), tot("dueD"))}</b><small>${D.hasBase ? `${pctTxt(tot("adBDue"), tot("bdDue"))} vs baseline` : "days done"}</small></div>
+      <div><span>FG in plant</span><b>${fmt(sum(R.filter(r => r.fg > 0).map(r => r.fg)))}</b><small>on ${fmtD(D.upto).slice(0, -5)}</small></div>
       <div><span>Avg produced / working day</span><b>${fmt(wdDone ? Math.round(tot("ap") / wdDone) : 0)}</b></div><div><span>Avg dispatched / working day</span><b>${fmt(wdDone ? Math.round(tot("ad") / wdDone) : 0)}</b></div></div>
     <h3 class="pd-h3">Project-wise</h3>
-    <div class="tw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Planned</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">Dispatched of ${bLab}</th><th class="n">Required${multi ? " (months)" : ""}</th><th class="n">To plan</th><th class="n">To produce</th><th class="n">To dispatch</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
+    <div class="tw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Production plan</th><th class="n">Dispatch plan</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">Dispatched of ${bLab}</th><th class="n">Required${multi ? " (months)" : ""}</th><th class="n">To plan</th><th class="n">To produce</th><th class="n">To dispatch</th><th class="n" title="Days done">Production vs plan</th><th class="n" title="Days done">Dispatch vs plan</th><th class="n">FG stock</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
     ${R.map(r => { const sts = Object.keys(r.st), pc = r[basis] ? Math.round(r.ad * 100 / r[basis]) : null; return `<tr${counts(r.p) ? "" : ' class="dim"'}><td><b>${esc(r.j.code || "?")}</b>${r.j.customer ? `<div class="sub">${esc(r.j.customer)}</div>` : ""}</td><td>${esc(sts.length > 1 ? sts.join(", ") : sts[0])}</td>
-      <td class="n">${r.plan ? fmt(r.plan) : "-"}</td><td class="n">${fmt(r.ap)}</td><td class="n">${fmt(r.ad)}</td><td class="n"><span class="pd-pct" style="--p:${Math.min(100, pc || 0)}%">${pc === null ? "-" : pc + "%"}</span></td>
-      <td class="n">${r.req ? fmt(r.req) : "-"}</td><td class="n">${r.req ? fmt(r.rplan || 0) : "-"}</td><td class="n">${r.req ? fmt(r.rprod || 0) : "-"}</td><td class="n">${r.req ? `<b>${fmt(r.bal)}</b>` : "-"}</td><td class="n">${r.last ? fmtD(r.last).slice(0, -5) : "-"}</td><td class="pd-rc">${esc([r.p.critical, r.p.remark].filter(Boolean).join(" · ") || "-")}</td></tr>`; }).join("")}</tbody>
-    <tfoot><tr><td><b>Total</b></td><td></td><td class="n"><b>${fmt(tot("plan"))}</b></td><td class="n"><b>${fmt(tot("ap"))}</b></td><td class="n"><b>${fmt(tot("ad"))}</b></td><td class="n">${pct(tot("ad"), tot(basis))}</td><td class="n"><b>${fmt(tot("req"))}</b></td><td class="n"><b>${fmt(sum(R.map(r => r.rplan || 0)))}</b></td><td class="n"><b>${fmt(sum(R.map(r => r.rprod || 0)))}</b></td><td class="n"><b>${fmt(tot("bal"))}</b></td><td></td><td></td></tr></tfoot></table></div>
+      <td class="n">${r.pplan ? fmt(r.pplan) : "-"}</td><td class="n">${r.plan ? fmt(r.plan) : "-"}</td><td class="n">${fmt(r.ap)}</td><td class="n">${fmt(r.ad)}</td><td class="n"><span class="pd-pct" style="--p:${Math.min(100, pc || 0)}%">${pc === null ? "-" : pc + "%"}</span></td>
+      <td class="n">${r.req ? fmt(r.req) : "-"}</td><td class="n">${r.req ? fmt(r.rplan || 0) : "-"}</td><td class="n">${r.req ? fmt(r.rprod || 0) : "-"}</td><td class="n">${r.req ? `<b>${fmt(r.bal)}</b>` : "-"}</td><td class="n">${pctTxt(r.apDue, r.dueP)}</td><td class="n">${pctTxt(r.adDue, r.dueD)}</td><td class="n${r.fg < 0 ? " neg" : ""}">${r.fg ? fmt(r.fg) : "-"}</td><td class="n">${r.last ? fmtD(r.last).slice(0, -5) : "-"}</td><td class="pd-rc">${esc([r.p.critical, r.p.remark].filter(Boolean).join(" · ") || "-")}</td></tr>`; }).join("")}</tbody>
+    <tfoot><tr><td><b>Total</b></td><td></td><td class="n"><b>${fmt(tot("pplan"))}</b></td><td class="n"><b>${fmt(tot("plan"))}</b></td><td class="n"><b>${fmt(tot("ap"))}</b></td><td class="n"><b>${fmt(tot("ad"))}</b></td><td class="n">${pct(tot("ad"), tot(basis))}</td><td class="n"><b>${fmt(tot("req"))}</b></td><td class="n"><b>${fmt(sum(R.map(r => r.rplan || 0)))}</b></td><td class="n"><b>${fmt(sum(R.map(r => r.rprod || 0)))}</b></td><td class="n"><b>${fmt(tot("bal"))}</b></td><td class="n">${pctTxt(tot("apDue"), tot("dueP"))}</td><td class="n">${pctTxt(tot("adDue"), tot("dueD"))}</td><td class="n"><b>${fmt(sum(R.filter(r => r.fg > 0).map(r => r.fg)))}</b></td><td></td><td></td></tr></tfoot></table></div>
+    ${attSection(D)}
     ${bucket.length > 1 ? `<h3 class="pd-h3">${long ? "Month-wise" : "Day-wise"}</h3>
     <div class="pd-days" style="grid-template-columns:repeat(${bucket.length},minmax(0,1fr))">${bucket.map(x => `<div class="pd-dcol${x.off ? " off" : ""}${x.td ? " td" : ""}" title="${esc(x.title)}: plan ${fmt(x.plan)}, produced ${fmt(x.ap)}, dispatched ${fmt(x.ad)}"><div class="pd-dbars"><i class="b1" style="height:${x.plan * 100 / mx}%"></i><i class="b2" style="height:${x.ap * 100 / mx}%"></i><i class="b3" style="height:${x.ad * 100 / mx}%"></i></div><span>${x.lab}</span></div>`).join("")}</div>
     <div class="pd-legend"><span><i class="lg b1"></i>Plan</span><span><i class="lg b2"></i>Produced</span><span><i class="lg b3"></i>Dispatched</span>${long ? "" : `<span><i class="lg off"></i>Leave</span>`}</div>` : ""}
@@ -467,14 +670,21 @@ function vProjects() {
   const P = [...S.projects].sort(byRating), used = id => S.plans.filter(p => p.project_id === id).length;
   const ep = can("pd_projects"), dis = ep ? "" : " disabled";
   return `${ep ? "" : "<!--"}<div class="card"><h2>Add a project</h2><div class="pd-form"><label class="f">Project code<input id="pd-ncode" placeholder="e.g. 750W IP67 G3 RR" maxlength="80"></label><label class="f">Customer<input id="pd-ncust" placeholder="e.g. River Mobility"></label><label class="f">Line<select id="pd-nline"><option value="">None</option>${LINES.map(l => `<option>${l}</option>`).join("")}</select></label><button class="btn pri" data-pd="newproj">Add project</button></div></div>${ep ? "" : "-->"}
-    <div class="card"><h2>Your projects <span class="sub">${P.length}</span></h2>${P.length ? `<div class="tw"><table class="t"><thead><tr><th>Project code</th><th>Full name</th><th>Customer</th><th>Line</th><th class="n">Months planned</th><th>In use</th><th></th></tr></thead><tbody>${P.map(j => `<tr data-pj="${j.id}"><td><input data-pjf="code" value="${esc(j.code)}" maxlength="80" aria-label="Code"${dis}></td><td><input data-pjf="name" value="${esc(j.name || "")}" aria-label="Full name"${dis}></td><td><input data-pjf="customer" value="${esc(j.customer || "")}" aria-label="Customer"${dis}></td><td><select data-pjf="line" aria-label="Line"${dis}><option value="">None</option>${LINES.map(l => `<option${j.line === l ? " selected" : ""}>${l}</option>`).join("")}</select></td><td class="n">${used(j.id)}</td><td><label class="chk"><input type="checkbox" data-pjf="active"${j.active !== false ? " checked" : ""}${dis}> Active</label></td><td>${ep ? "" : "<!--"}<button class="btn sm ghost" data-pd="delproj" data-id="${j.id}"${used(j.id) ? ` title="Used in ${used(j.id)} month plans. Deleting removes those plans too."` : ""}>Delete</button>${ep ? "" : "-->"}</td></tr>`).join("")}</tbody></table></div><p class="sub" style="margin-top:8px">${ep ? "Changes save as you leave a box. Inactive projects stay in old months but are not offered when adding." : "Your admin has not given you permission to change projects."}</p>` : `<p class="sub">No projects yet.</p>`}</div>`;
+    <div class="card"><h2>Your projects <span class="sub">${P.length}</span></h2>${P.length ? `<div class="tw"><table class="t"><thead><tr><th>Project code</th><th>Full name</th><th>Customer</th><th>Line</th><th class="n" title="Finished goods on hand before the first tracked month">Opening FG</th><th class="n">FG now</th><th class="n">Months planned</th><th>In use</th><th></th></tr></thead><tbody>${P.map(j => `<tr data-pj="${j.id}"><td><input data-pjf="code" value="${esc(j.code)}" maxlength="80" aria-label="Code"${dis}></td><td><input data-pjf="name" value="${esc(j.name || "")}" aria-label="Full name"${dis}></td><td><input data-pjf="customer" value="${esc(j.customer || "")}" aria-label="Customer"${dis}></td><td><select data-pjf="line" aria-label="Line"${dis}><option value="">None</option>${LINES.map(l => `<option${j.line === l ? " selected" : ""}>${l}</option>`).join("")}</select></td><td class="n"><input class="pd-fgin" data-pjf="opening_fg" inputmode="numeric" value="${j.opening_fg ?? ""}" placeholder="0" aria-label="Opening FG for ${esc(j.code)}"${dis}></td><td class="n">${(() => { const f = fgOf(j.id, isoOf(now())); return f.qty ? `<span class="${f.qty < 0 ? "pd-neg" : ""}">${fmt(f.qty)}</span>` : "-"; })()}</td><td class="n">${used(j.id)}</td><td><label class="chk"><input type="checkbox" data-pjf="active"${j.active !== false ? " checked" : ""}${dis}> Active</label></td><td>${ep ? "" : "<!--"}<button class="btn sm ghost" data-pd="delproj" data-id="${j.id}"${used(j.id) ? ` title="Used in ${used(j.id)} month plans. Deleting removes those plans too."` : ""}>Delete</button>${ep ? "" : "-->"}</td></tr>`).join("")}</tbody></table></div><p class="sub" style="margin-top:8px">${ep ? `Changes save as you leave a box. Inactive projects stay in old months but are not offered when adding. Opening FG is the finished goods on hand before the first tracked month (${(() => { const f = S.plans.map(p => p.month).sort()[0]; return f ? mName(f) : "the first month"; })()}); FG now adds what was produced and takes off what was dispatched since.` : "Your admin has not given you permission to change projects."}</p>` : `<p class="sub">No projects yet.</p>`}</div>`;
 }
 
 /* ---------- modals ---------- */
 const sel = (id, list, v, blank) => `<select id="${id}">${blank !== undefined ? `<option value="">${blank}</option>` : ""}${list.map(x => `<option${x === v ? " selected" : ""}>${x}</option>`).join("")}</select>`;
+function daysSec(p, c, k) {
+  const K = PK[k], pl = k === "pplan" ? c.pplan : c.plan, sl = k === "pplan" ? (c.pauto ? [] : c.psel) : c.sel, M = MON[mParts(p.month)[1]], ed = can("pd_days");
+  const fixed = sl.map(d => `<label class="pd-fx${p.days[d][K.l] ? " lk" : ""}${offOf(p.month).includes(d) ? " ot" : ""}" title="${p.days[d][K.l] ? "Fixed number" : "Split automatically"}"><span>${d}<small>${DOW[dow(p.month, d)]}</small></span><input inputmode="numeric" data-pdq="${k}:${d}" value="${pl[d]}" data-was="${pl[d]}" aria-label="${d} ${M}"${ed ? "" : " disabled"}></label>`).join("");
+  const btn = (a2, l) => ed ? `<button class="btn sm" type="button" data-pd="${a2}" data-k="${k}" data-id="${p.id}">${l}</button>` : "";
+  return `<div class="pd-msec"><div class="row" style="gap:6px;flex-wrap:wrap"><b class="grow">${k === "pplan" ? "Production plan days" : "Dispatch plan days"}</b>${btn("pickall", "All working days")}${btn("pickrest", "Working days from today")}${btn("pickclear", k === "pplan" ? "Follow dispatch plan" : "Clear days")}</div>
+    ${sl.length ? `<p class="sub">Change a day's number to fix it. The rest is split again across the other days.${sl.some(d => p.days[d][K.l]) && ed ? ` <button class="linkb" type="button" data-pd="unfix" data-k="${k}" data-id="${p.id}">Clear fixed numbers</button>` : ""}</p><div class="pd-fxs">${fixed}</div>`
+      : k === "pplan" ? `<p class="sub">No production days of its own: production follows the dispatch plan${c.sel.length ? ` (${c.sel.length} days)` : ""}. Pick days here or in the Production plan view when production must run ahead.</p>` : `<p class="sub">No days picked yet. Use the buttons above, or click the boxes in the month grid.</p>`}</div>`;
+}
 function openEdit(id) {
-  const p = S.plans.find(x => x.id === id); if (!p) return; const j = proj(p.project_id), c = calc(p), prev = planFor(p.project_id, mShift(p.month, -1)), pb = prev ? calc(prev).bal : 0;
-  const fixed = c.sel.map(d => `<label class="pd-fx${p.days[d].l ? " lk" : ""}${offOf(p.month).includes(d) ? " ot" : ""}" title="${p.days[d].l ? "Fixed number" : "Split automatically"}"><span>${d}<small>${DOW[dow(p.month, d)]}</small></span><input inputmode="numeric" data-pdq="${d}" value="${c.plan[d]}" data-was="${c.plan[d]}" aria-label="${d} ${MON[mParts(p.month)[1]]}"></label>`).join("");
+  const p = S.plans.find(x => x.id === id); if (!p) return; const j = proj(p.project_id), c = calc(p), prev = planFor(p.project_id, mShift(p.month, -1)), pb = prev ? calc(prev).bal : 0, M = MON[mParts(p.month)[1]];
   TT().openModal(`${j.code} · ${mName(p.month)}`, `<div class="pd-form2">
     <label class="f">Priority${sel("pe-pri", PRI, p.priority || "", "None")}</label><label class="f">Status${sel("pe-st", STATUS, p.status)}</label><label class="f">Line${sel("pe-line", LINES, p.line || j.line || "", "None")}</label>
     <label class="f">This month required<input id="pe-req" inputmode="numeric" value="${num(p.required)}"></label>
@@ -484,28 +694,28 @@ function openEdit(id) {
     <label class="f">Expected start<input type="date" id="pe-sd" value="${esc(p.start_date || "")}"></label><label class="f">Expected completion<input type="date" id="pe-ed" value="${esc(p.end_date || "")}"></label><span></span>
     <label class="f w">Critical points to track<input id="pe-crit" value="${esc(p.critical || "")}" maxlength="300"></label>
     <label class="f w">Remark<textarea id="pe-rem" rows="2" maxlength="500">${esc(p.remark || "")}</textarea></label></div>
-    <div class="pd-msec"><b>Bottlenecks by day</b>${Object.keys(p.days).filter(d => p.days[d].b).sort((a, b) => a - b).map(d => `<label class="pd-bnr"><span>${d} ${MON[mParts(p.month)[1]]}<small>${DOW[dow(p.month, +d)]}</small></span><input data-pdb="${d}" value="${esc(p.days[d].b)}" maxlength="200" aria-label="Bottleneck on ${d}"></label>`).join("") || `<p class="sub">None yet. Clear a box to remove one.</p>`}
-      <div class="pd-bnr pd-bnadd"><select id="pe-bnd" aria-label="Day">${Array.from({ length: dim(p.month) }, (_, i) => `<option value="${i + 1}"${i + 1 === Math.max(1, Math.min(dim(p.month), todayD(p.month))) ? " selected" : ""}>${i + 1} ${MON[mParts(p.month)[1]]} ${DOW[dow(p.month, i + 1)]}</option>`).join("")}</select><input id="pe-bnt" maxlength="200" placeholder="e.g. Super Seal connectors short"><button class="btn sm" type="button" data-pd="addbn" data-id="${p.id}">Add</button></div></div>
-    <div class="pd-msec"><div class="row" style="gap:6px;flex-wrap:wrap"><b class="grow">Production days</b><button class="btn sm" type="button" data-pd="pickall" data-id="${p.id}">All working days</button><button class="btn sm" type="button" data-pd="pickrest" data-id="${p.id}">Working days from today</button><button class="btn sm" type="button" data-pd="pickclear" data-id="${p.id}">Clear days</button></div>
-    ${c.sel.length ? `<p class="sub">Change a day's number to fix it. The rest is split again across the other days.${c.sel.some(d => p.days[d].l) ? ` <button class="linkb" type="button" data-pd="unfix" data-id="${p.id}">Clear fixed numbers</button>` : ""}</p><div class="pd-fxs">${fixed}</div>` : `<p class="sub">No days picked yet. Use the buttons above, or click the boxes in the month grid.</p>`}</div>`,
-    `${can("pd_plan") || can("pd_days") ? `<button class="btn pri" data-pd="saveedit" data-id="${p.id}">Save</button><button class="btn ghost" data-pd="close">Cancel</button>` : `<button class="btn ghost" data-pd="close">Close</button>`}<span class="grow"></span>${can("pd_plan") ? `<button class="btn ghost danger" data-pd="delplan" data-id="${p.id}">Remove from ${MON[mParts(p.month)[1]]}</button>` : ""}`);
+    <div class="pd-msec"><b>Bottlenecks by day</b>${Object.keys(p.days).filter(d => p.days[d].b).sort((a, b) => a - b).map(d => `<label class="pd-bnr"><span>${d} ${M}<small>${DOW[dow(p.month, +d)]}</small></span><input data-pdb="${d}" value="${esc(p.days[d].b)}" maxlength="200" aria-label="Bottleneck on ${d}"></label>`).join("") || `<p class="sub">None yet. Clear a box to remove one.</p>`}
+      <div class="pd-bnr pd-bnadd"><select id="pe-bnd" aria-label="Day">${Array.from({ length: dim(p.month) }, (_, i) => `<option value="${i + 1}"${i + 1 === Math.max(1, Math.min(dim(p.month), todayD(p.month))) ? " selected" : ""}>${i + 1} ${M} ${DOW[dow(p.month, i + 1)]}</option>`).join("")}</select><input id="pe-bnt" maxlength="200" placeholder="e.g. Super Seal connectors short"><button class="btn sm" type="button" data-pd="addbn" data-id="${p.id}">Add</button></div></div>
+    ${daysSec(p, c, "plan")}${daysSec(p, c, "pplan")}
+    ${S.hasCm ? `<div class="pd-msec" id="pd-cmsec">${cmThread(p, undefined)}</div>` : ""}`,
+    `${can("pd_plan") || can("pd_days") || canBn() ? `<button class="btn pri" data-pd="saveedit" data-id="${p.id}">Save</button><button class="btn ghost" data-pd="close">Cancel</button>` : `<button class="btn ghost" data-pd="close">Close</button>`}<button class="btn ghost" data-pd="hist" data-id="${p.id}" title="Every change to this project's month">${TT().ic("hist")} History</button><span class="grow"></span>${can("pd_plan") ? `<button class="btn ghost danger" data-pd="delplan" data-id="${p.id}">Remove from ${M}</button>` : ""}`);
   if (!can("pd_plan")) $$("#mb .pd-form2 input, #mb .pd-form2 select, #mb .pd-form2 textarea, #mb [data-pd='usepb']").forEach(x => x.disabled = true);
-  if (!can("pd_days")) { $$("#mb [data-pdq], #mb [data-pdb]").forEach(x => x.disabled = true); $$("#mb [data-pd='pickall'], #mb [data-pd='pickrest'], #mb [data-pd='pickclear'], #mb [data-pd='unfix'], #mb .pd-bnadd").forEach(x => x.remove()); }
+  if (!canBn()) { $$("#mb [data-pdb]").forEach(x => x.disabled = true); $$("#mb .pd-bnadd").forEach(x => x.remove()); }
 }
 function readEdit(p) {
   const g = id => ($("#" + id) || {}).value;
   const was = { ...p, days: JSON.parse(JSON.stringify(p.days || {})) };
-  if (!can("pd_plan")) { if (can("pd_days")) readDays(p); return was; }
+  readDays(p);
+  if (!can("pd_plan")) return was;
   p.priority = g("pe-pri") || null; p.status = g("pe-st"); p.line = g("pe-line") || null; p.required = num(g("pe-req")); p.pending = num(g("pe-pend"));
   const o = g("pe-orig"); p.original = o === "" ? (p.original ?? p.required) : num(o);
   const tx = id => (g(id) || "").trim() || null;
-  if (can("pd_days")) readDays(p);
   p.plan_type = g("pe-type"); p.material = tx("pe-mat"); p.remark = tx("pe-rem"); p.in_charge = tx("pe-inc"); p.critical = tx("pe-crit"); p.start_date = g("pe-sd") || null; p.end_date = g("pe-ed") || null;
   return was;
 }
 function readDays(p) {
-  $$("[data-pdb]").forEach(i => { const d = i.dataset.pdb, v = i.value.trim(), x = { ...(p.days[d] || {}) }; if (v) x.b = v; else delete x.b; if (Object.keys(x).length) p.days[d] = x; else delete p.days[d]; });
-  $$("[data-pdq]").forEach(i => { if (i.value.trim() !== i.dataset.was) { const d = i.dataset.pdq; p.days[d] = { ...(p.days[d] || {}), s: 1, l: 1, q: num(i.value) }; } });
+  if (canBn()) $$("[data-pdb]").forEach(i => { const d = i.dataset.pdb, v = i.value.trim(), x = { ...(p.days[d] || {}) }; if (v) x.b = v; else delete x.b; if (Object.keys(x).length) p.days[d] = x; else delete p.days[d]; });
+  if (can("pd_days")) $$("[data-pdq]").forEach(i => { if (i.value.trim() !== i.dataset.was) { const [k, d] = i.dataset.pdq.split(":"), K = PK[k]; if (k === "pplan") ensurePP(p); p.days[d] = { ...(p.days[d] || {}), [K.s]: 1, [K.l]: 1, [K.q]: num(i.value) }; } });
 }
 function openAdd() {
   const m = S.month, inM = new Set(plansOf(m).map(p => p.project_id)), A = S.projects.filter(j => j.active !== false && !inM.has(j.id)).sort(byRating);
@@ -526,29 +736,35 @@ function openCopy() {
 }
 
 /* ---------- actions ---------- */
-function pickDays(p, how) {
+function pickDays(p, how, K = PK.plan) {
   const m = p.month, off = offOf(m), t = todayD(m), n = dim(m), keep = {};
-  Object.entries(p.days || {}).forEach(([d, x]) => { const y = { ...x }; delete y.s; delete y.l; delete y.q; if (Object.keys(y).length) keep[d] = y; });
-  if (how !== "clear") for (let d = 1; d <= n; d++) if (!off.includes(d) && (how === "all" || d >= Math.max(1, t)) && t !== 99) keep[d] = { ...(keep[d] || {}), s: 1 };
-  if (how !== "clear" && t === 99 && how === "all") for (let d = 1; d <= n; d++) if (!off.includes(d)) keep[d] = { ...(keep[d] || {}), s: 1 };
+  Object.entries(p.days || {}).forEach(([d, x]) => { const y = { ...x }; delete y[K.s]; delete y[K.l]; delete y[K.q]; if (Object.keys(y).length) keep[d] = y; });
+  if (how !== "clear") for (let d = 1; d <= n; d++) if (!off.includes(d) && (how === "all" || d >= Math.max(1, t)) && t !== 99) keep[d] = { ...(keep[d] || {}), [K.s]: 1 };
+  if (how !== "clear" && t === 99 && how === "all") for (let d = 1; d <= n; d++) if (!off.includes(d)) keep[d] = { ...(keep[d] || {}), [K.s]: 1 };
   p.days = keep;
 }
-function toggleCell(p, d, on) {
+function toggleCell(p, d, on, K = PK.plan) {
   const x = { ...(p.days[d] || {}) };
-  if (on) x.s = 1; else { delete x.s; delete x.l; delete x.q; }
+  if (on) x[K.s] = 1; else { delete x[K.s]; delete x[K.l]; delete x[K.q]; }
   if (Object.keys(x).length) p.days[d] = x; else delete p.days[d];
 }
+/* the first change to a production plan that follows the dispatch plan starts from a copy of the dispatch days */
+function ensurePP(p) {
+  const D = p.days || {}; if (Object.values(D).some(x => x && x.ps)) return;
+  Object.keys(D).forEach(d => { const x = D[d]; if (x && x.s) { D[d] = { ...x, ps: 1 }; if (x.l) { D[d].pf = 1; D[d].pq = x.q; } } });
+}
 function askLeave(d) {
-  const m = S.month, lv = offOf(m).includes(d), n = plansOf(m).filter(p => p.days[d] && p.days[d].s && !p.days[d].l).length;
+  const m = S.month, lv = offOf(m).includes(d), n = plansOf(m).filter(p => p.days[d] && ((p.days[d].s && !p.days[d].l) || (p.days[d].ps && !p.days[d].pf))).length;
   TT().openModal(`${d} ${MON[mParts(m)[1]]} ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dow(m, d)]}`, `<p style="margin:0">${lv ? `Make this a working day for every project?` : `Mark this as leave for every project?${n ? ` It is picked as a production day for ${n} project${n > 1 ? "s" : ""}; their quantity will be split across their other days.` : ""}`}</p>`,
     `<button class="btn pri" data-pd="leaveok" data-v="${d}">${lv ? "Make it a working day" : "Mark as leave"}</button><button class="btn ghost" data-pd="close">Cancel</button>`);
 }
 async function toggleLeave(d) {
   const m = S.month, off = [...offOf(m)], was = [...off], i = off.indexOf(d);
   let moved = 0;
+  remember(`${i >= 0 ? "Working day" : "Leave"} on ${d} ${MON[mParts(m)[1]]}`, plansOf(m), { m, off: was });
   if (i >= 0) off.splice(i, 1); else {
     off.push(d); off.sort((a, b) => a - b);
-    plansOf(m).forEach(p => { const x = p.days[d]; if (x && x.s && !x.l) { toggleCell(p, d, false); moved++; queueSave(p, 50); } });
+    plansOf(m).forEach(p => { const x = p.days[d]; let ch = false; if (x && x.s && !x.l) { toggleCell(p, d, false); ch = true; } const y = p.days[d]; if (y && y.ps && !y.pf) { toggleCell(p, d, false, PK.pplan); ch = true; } if (ch) { moved++; queueSave(p, 50); } });
   }
   S.months.set(m, off); rerender();
   try { S.quiet = Date.now() + 4000; await api().pdSaveMonth(m, off); toast(`${d} ${MON[mParts(m)[1]]} is now ${i >= 0 ? "a working day" : "leave"}${moved ? `. Removed from ${moved} plan${moved > 1 ? "s" : ""} and split again` : ""}`); }
@@ -558,15 +774,18 @@ async function guard(fn, okMsg) { try { await fn(); if (okMsg) toast(okMsg); ret
 
 document.addEventListener("click", async e => {
   if (TT() && TT().view() !== "production") return;
-  $$("details.pd-more[open]").forEach(d => { if (!d.contains(e.target) || e.target.closest(".pd-menu button")) d.open = false; });
+  $$("details.pd-more[open]").forEach(d => { if (!d.contains(e.target) || e.target.closest(".pd-menu button")) { d.open = false; if (d.classList.contains("pd-flt")) S.fltOpen = false; } });
+  const pk = e.target.closest("[data-pd='cmpick']");
+  if (pk) { const t = $("#pd-cmtxt"), u = people().find(x => x.id === pk.dataset.v); if (t && u) { const pos = t.selectionStart, pre = t.value.slice(0, pos).replace(/@([^\s@]{0,30})$/, "@" + (u.full_name || u.email) + " "); t.value = pre + t.value.slice(pos); t.dataset.ment = [...new Set([...(t.dataset.ment || "").split(",").filter(Boolean), u.id])].join(","); t.focus(); t.setSelectionRange(pre.length, pre.length); pk.parentNode.hidden = true; } return; }
   const a = e.target.closest("[data-pd]"); const h = e.target.closest("[data-pdday]");
-  if (h && h.closest("#pd") && S.mode === "plan" && S.tab === "plan") { if (edDays()) askLeave(+h.dataset.pdday); return; }
+  if (h && h.closest("#pd") && isPlan(S.mode) && S.tab === "plan") { if (edDays()) askLeave(+h.dataset.pdday); return; }
   const cc = e.target.closest("[data-pdc]");
   if (cc) { if (!e.target.closest(".pd-cin") && S.ptr !== "mouse" && Date.now() - (S.skipTap || 0) > 500) tapCell(cc); return; }
   if (!a) return;
   const k = a.dataset.pd, id = a.dataset.id, p = id && S.plans.find(x => x.id === id);
-  const NEED = { add: "pd_plan", paste: "pd_plan", copy: "pd_plan", saveadd: "pd_plan", savepaste: "pd_plan", savecopy: "pd_plan", delplan: "pd_plan", usepb: "pd_plan", xlsx: "pd_export", xlrep: "pd_export", pickall: "pd_days", pickrest: "pd_days", pickclear: "pd_days", unfix: "pd_days", addbn: "pd_days", newproj: "pd_projects", delproj: "pd_projects" };
+  const NEED = { add: "pd_plan", paste: "pd_plan", copy: "pd_plan", saveadd: "pd_plan", savepaste: "pd_plan", savecopy: "pd_plan", delplan: "pd_plan", usepb: "pd_plan", freeze: "pd_plan", freezeok: "pd_plan", xlsx: "pd_export", xlrep: "pd_export", pickall: "pd_days", pickrest: "pd_days", pickclear: "pd_days", unfix: "pd_days", newproj: "pd_projects", delproj: "pd_projects", qstep: "pd_actual", qset: "pd_actual" };
   if (NEED[k] && !can(NEED[k])) { toast("Your admin has not given you permission for this"); return; }
+  if (k === "addbn" && !canBn()) { toast("Your admin has not given you permission for this"); return; }
   if (k === "tab") { S.tab = a.dataset.v; S.edit = false; ls.set("pd-tab", S.tab); rerender(); }
   else if (k === "mode") { S.mode = a.dataset.v; S.edit = false; selClear(); rerender(); }
   else if (k === "editmode") { S.edit = !S.edit; selClear(); rerender(); }
@@ -579,6 +798,40 @@ document.addEventListener("click", async e => {
   else if (k === "mnow") { S.month = mOf(now()); S.day = ""; rerender(); }
   else if (k === "tprev" || k === "tnext") { S.tday = addD(S.tday || isoOf(now()), k === "tprev" ? -1 : 1); rerender(); }
   else if (k === "tnow") { S.tday = ""; rerender(); }
+  else if (k === "sec") { const x = secHidden(), v = a.dataset.v; if (x.has(v)) x.delete(v); else x.add(v); ls.set("pd-secx", JSON.stringify([...x])); selClear(); rerender(); }
+  else if (k === "dense") { S.dense = !S.dense; ls.set("pd-dense", S.dense ? "1" : "0"); rerender(); }
+  else if (k === "undo") undoLast();
+  else if (k === "fclear") { Object.assign(S, FLT0); saveFlt(); S.fltOpen = false; rerender(); }
+  else if (k === "hist") openHistory(id || "");
+  else if (k === "hundo") { const en = HIST[+a.dataset.v]; if (en) { if (!a.dataset.sure) { a.dataset.sure = 1; a.textContent = "Click again to confirm"; a.classList.add("danger"); return; } revertEntry(en); } }
+  else if (k === "freeze") askFreeze();
+  else if (k === "freezeok") { TT().closeModal(); freezeMonth(); }
+  else if (k === "printfloor") openPrint(a.dataset.v || (S.tab === "plan" ? (todayD(S.month) > 0 && todayD(S.month) < 99 ? isoOf(now()) : dateOf(S.month, 1)) : isoOf(now())));
+  else if (k === "printgo") { const d = ($("#pp-day") || {}).value || isoOf(now()), sp = +(($("#pp-span") || {}).value || 1), bl = !!($("#pp-blank") || {}).checked, bl2 = !!($("#pp-line") || {}).checked; TT().closeModal(); printFloor(d, sp, bl, bl2); }
+  else if (k === "share") openShare(a.dataset.v || isoOf(now()));
+  else if (k === "sharepdf" || k === "dlpdf") { a.disabled = true; a.textContent = "Making the PDF..."; await sharePdf(a.dataset.v, k === "dlpdf"); a.disabled = false; a.innerHTML = k === "dlpdf" ? `${TT().ic("dl")} Download PDF` : `${TT().ic("share")} Share PDF`; }
+  else if (k === "copysum") { try { await navigator.clipboard.writeText(dayText(a.dataset.v).replace(/\*/g, "")); toast("Summary copied"); } catch (err) { toast("Could not copy. Select the text and copy it."); } }
+  else if (k === "cm") openComments(id, a.dataset.d !== undefined ? +a.dataset.d : undefined);
+  else if (k === "cmall") { const p2 = S.plans.find(x => x.id === id); const box = $("#pd-cmsec"); if (p2 && box) box.innerHTML = cmThread(p2, undefined); }
+  else if (k === "cmpost") {
+    if (!p) return; const t = $("#pd-cmtxt"), body = ((t || {}).value || "").trim(); if (!body) { toast("Write the comment first"); return; }
+    const dv = ($("#pd-cmday") || {}).value, ids = ((t.dataset.ment || "").split(",")).filter(Boolean).filter(uid => { const u = people().find(x => x.id === uid); return u && body.includes("@" + (u.full_name || u.email)); });
+    a.disabled = true;
+    try { const r = await api().pdAddComment({ plan_id: p.id, day: dv ? +dv : null, body, mentions: ids }); S.comments = [...S.comments, r]; S.quiet = Date.now() + 3000; cmRefresh(p); toast(ids.length ? `Posted. ${ids.length} ${ids.length > 1 ? "people" : "person"} will be told.` : "Comment posted"); if (TT().view() === "production") rerender(); }
+    catch (err) { toast("Not posted: " + pdErr(err)); a.disabled = false; }
+  }
+  else if (k === "cmdel") { const c = S.comments.find(x => x.id === id); if (!c) return; if (!a.dataset.sure) { a.dataset.sure = 1; a.textContent = "Click again to delete"; return; }
+    try { await api().pdDelComment(id); S.comments = S.comments.filter(x => x.id !== id); const p2 = S.plans.find(x => x.id === c.plan_id); if (p2) cmRefresh(p2); toast("Comment deleted"); } catch (err) { toast("Not deleted: " + pdErr(err)); } }
+  else if (k === "viewsave") { const nm = (($("#pd-vname") || {}).value || "").trim(); if (!nm) { toast("Give the view a name"); return; }
+    const cfg = { ...Object.fromEntries(Object.keys(FLT0).map(x => [x, S[x] || ""])), sort: S.sort };
+    try { const r = await api().pdSaveView({ name: nm.slice(0, 60), cfg }); S.views = [...S.views, r]; TT().closeModal(); rerender(); toast(`View "${nm}" saved`); } catch (err) { toast("Not saved: " + pdErr(err)); } }
+  else if (k === "viewdel") { try { await api().pdDelView(id); S.views = S.views.filter(v => v.id !== id); openViews(); rerender(); toast("View deleted"); } catch (err) { toast("Not deleted: " + pdErr(err)); } }
+  else if (k === "viewgo") { TT().closeModal(); applyView(id); }
+  else if (k === "qprev" || k === "qnext") { const n = addD(S.qday || isoOf(now()), k === "qprev" ? -1 : 1); S.qday = n >= isoOf(now()) ? "" : n; S.qx = null; rerender(); }
+  else if (k === "qnow") { S.qday = ""; S.qx = null; rerender(); }
+  else if (k === "qline") { S.line = a.dataset.v; saveFlt(); rerender(); }
+  else if (k === "qstep" || k === "qset") { const inp = $(`[data-pdi="${a.dataset.i}"]`); if (!inp) return; inp.value = k === "qset" ? a.dataset.v : Math.max(0, num(inp.value || 0) + (+a.dataset.v)); inp.dispatchEvent(new Event("change", { bubbles: true })); }
+  else if (k === "goquick") { S.qday = a.dataset.v === isoOf(now()) ? "" : a.dataset.v; S.tab = "quick"; ls.set("pd-tab", "quick"); rerender(); }
   else if (k === "goday") { S.month = a.dataset.v.slice(0, 8) + "01"; S.day = a.dataset.v; S.tab = "day"; ls.set("pd-tab", "day"); rerender(); }
   else if (k === "dprev" || k === "dnext") { const m = S.month, t = todayD(m); let d = S.day && S.day.slice(0, 8) === m.slice(0, 8) ? +S.day.slice(8) : t > 0 && t < 99 ? t : 1; d += k === "dprev" ? -1 : 1; if (d < 1) { S.month = mShift(m, -1); d = dim(S.month); } else if (d > dim(m)) { S.month = mShift(m, 1); d = 1; } S.day = dateOf(S.month, d); rerender(); }
   else if (k === "gomonth") { S.month = a.dataset.v; S.tab = "plan"; ls.set("pd-tab", "plan"); rerender(); }
@@ -597,14 +850,15 @@ document.addEventListener("click", async e => {
   else if (k === "usepb") { $("#pe-pend").value = a.dataset.v; }
   else if (k === "addbn") {
     if (!p) return; const v = ($("#pe-bnt").value || "").trim(); if (!v) { toast("Type the bottleneck"); return; }
-    readEdit(p); const d = $("#pe-bnd").value; p.days[d] = { ...(p.days[d] || {}), b: v }; queueSave(p, 50); openEdit(p.id); rerender();
+    remember("Bottleneck", [p]); readEdit(p); const d = $("#pe-bnd").value; p.days[d] = { ...(p.days[d] || {}), b: v }; queueSave(p, 50); openEdit(p.id); rerender();
   }
   else if (k === "pickall" || k === "pickrest" || k === "pickclear" || k === "unfix") {
-    if (!p) return; readEdit(p);
-    if (k === "unfix") Object.values(p.days).forEach(x => { delete x.l; delete x.q; }); else pickDays(p, { pickall: "all", pickrest: "rest", pickclear: "clear" }[k]);
+    if (!p) return; remember("Days changed", [p]); readEdit(p); const K = PK[a.dataset.k || "plan"];
+    if (a.dataset.k === "pplan" && k !== "pickclear") ensurePP(p);
+    if (k === "unfix") Object.values(p.days).forEach(x => { delete x[K.l]; delete x[K.q]; }); else pickDays(p, { pickall: "all", pickrest: "rest", pickclear: "clear" }[k], K);
     queueSave(p, 50); openEdit(p.id); rerender();
   }
-  else if (k === "saveedit") { if (!p) return; readEdit(p); TT().closeModal(); rerender(); clearTimeout(saveQ.get(p.id)); await savePlan(p); toast("Saved"); }
+  else if (k === "saveedit") { if (!p) return; remember(`${proj(p.project_id).code} edited`, [p]); readEdit(p); TT().closeModal(); rerender(); clearTimeout(saveQ.get(p.id)); await savePlan(p); toast("Saved"); }
   else if (k === "delplan") {
     if (!p) return; const j = proj(p.project_id), copy = { ...p };
     if (await guard(() => api().pdDeletePlan(p.id))) { S.plans = S.plans.filter(x => x.id !== p.id); TT().closeModal(); rerender();
@@ -728,7 +982,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Escape") { e.preventDefault(); selClear(); }
   else if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); cellType(""); }
   else if (/^[0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey) { e.preventDefault(); cellType(e.key); }
-  else if (e.key === " " && S.mode === "plan") { e.preventDefault(); applySel("pick"); }
+  else if (e.key === " " && isPlan(S.mode)) { e.preventDefault(); applySel("pick"); }
   else if (e.key.startsWith("Arrow") && SEL.active) { e.preventDefault(); moveActive(e.key, e.shiftKey); }
 });
 function moveActive(key, extend) {
@@ -741,7 +995,7 @@ function moveActive(key, extend) {
 function cellType(first) {
   const td = SEL.active && $(`#pd .pd-wrap td[data-pdc="${SEL.active}"]`); if (!td) return;
   const [id, d] = SEL.active.split(":"), p = S.plans.find(x => x.id === id); if (!p) return;
-  const x = p.days[d] || {}, cur = S.mode === "plan" ? (x.s ? calc(p).plan[d] || "" : "") : (x[S.mode] ?? "");
+  const x = p.days[d] || {}, cc = calc(p), cur = S.mode === "plan" ? (x.s ? cc.plan[d] || "" : "") : S.mode === "pplan" ? (cc.psel.includes(+d) ? cc.pplan[d] || "" : "") : (x[S.mode] ?? "");
   td.innerHTML = `<input class="pd-cin" inputmode="numeric" value="${first !== "" ? first : cur}" aria-label="Quantity">`;
   const i = td.querySelector("input"); i.focus(); if (first === "") i.select(); else i.setSelectionRange(i.value.length, i.value.length);
   let done = false;
@@ -750,44 +1004,35 @@ function cellType(first) {
   i.addEventListener("blur", () => finish(true));
 }
 function applySel(op, val) {
-  const f = S.mode, by = new Map();
+  const f = S.mode, by = new Map(), K = PK[f];
   SEL.cells.forEach(k => { const [id, d] = k.split(":"); if (!by.has(id)) by.set(id, []); by.get(id).push(+d); });
+  const n = SEL.cells.size;
+  remember(`${op === "pick" ? "Picked days" : op === "clear" ? "Cleared" : "Set " + val} (${n} box${n > 1 ? "es" : ""})`, [...by.keys()].map(id => S.plans.find(x => x.id === id)));
   let changed = 0;
   by.forEach((ds, id) => { const p = S.plans.find(x => x.id === id); if (!p) return; const off = offOf(p.month);
-    if (f === "plan") {
-      if (op === "pick") { const work = ds.length > 1 ? ds.filter(d => !off.includes(d)) : ds, all = work.every(d => p.days[d] && p.days[d].s);
-        work.forEach(d => { if (all) toggleCell(p, d, false); else { const x = { ...(p.days[d] || {}), s: 1 }; delete x.l; delete x.q; p.days[d] = x; } }); }
-      else if (op === "clear" || (op === "set" && (val === "" || num(val) <= 0))) { if (op === "set" && val === "" && ds.every(d => !(p.days[d] && p.days[d].s))) return; ds.forEach(d => toggleCell(p, d, false)); }
-      else if (op === "set") ds.forEach(d => { p.days[d] = { ...(p.days[d] || {}), s: 1, l: 1, q: num(val) }; });
+    if (isPlan(f)) {
+      if (f === "pplan") ensurePP(p);
+      if (op === "pick") { const work = ds.length > 1 ? ds.filter(d => !off.includes(d)) : ds, all = work.every(d => p.days[d] && p.days[d][K.s]);
+        work.forEach(d => { if (all) toggleCell(p, d, false, K); else { const x = { ...(p.days[d] || {}), [K.s]: 1 }; delete x[K.l]; delete x[K.q]; p.days[d] = x; } }); }
+      else if (op === "clear" || (op === "set" && (val === "" || num(val) <= 0))) { if (op === "set" && val === "" && ds.every(d => !(p.days[d] && p.days[d][K.s]))) return; ds.forEach(d => toggleCell(p, d, false, K)); }
+      else if (op === "set") ds.forEach(d => { p.days[d] = { ...(p.days[d] || {}), [K.s]: 1, [K.l]: 1, [K.q]: num(val) }; });
     } else {
       ds.forEach(d => { const x = { ...(p.days[d] || {}) };
         if (op === "clear" || (op === "set" && val === "")) delete x[f]; else if (op === "set") x[f] = Math.max(0, num(val)); else return;
         if (Object.keys(x).length) p.days[d] = x; else delete p.days[d]; });
     }
     changed++; queueSave(p, 300); });
-  rerender(); if (changed && op === "clear") toast(`Cleared ${SEL.cells.size} box${SEL.cells.size > 1 ? "es" : ""}`);
+  rerender(); if (changed && op === "clear") toast(`Cleared ${n} box${n > 1 ? "es" : ""}`, undoLast); else if (!changed) UNDO.pop();
 }
 function selBar() {
   let bar = $("#pd-bar"); const n = SEL.cells.size;
   if (!n || !S.edit || S.tab !== "plan") { if (bar) bar.remove(); return; }
   if (!bar) { bar = document.createElement("div"); bar.id = "pd-bar"; const host = $("#pd"); if (!host) return; host.appendChild(bar); }
-  const plan = S.mode === "plan";
+  const plan = isPlan(S.mode);
   bar.innerHTML = `<b>${n} box${n > 1 ? "es" : ""} selected</b>
     ${plan ? `<button class="btn sm" data-pd="selpick">Pick / unpick days</button>` : ""}
     <span class="pd-barset"><input id="pd-barnum" inputmode="numeric" placeholder="${plan ? "Fixed qty" : "Qty"}" aria-label="Quantity for the selected boxes"><button class="btn sm" data-pd="selset">Set</button></span>
     <button class="btn sm danger" data-pd="selclear">Clear</button><button class="btn sm ghost icon" data-pd="selnone" aria-label="Unselect" title="Unselect (Esc)">×</button>`;
-}
-function paintCells(p) {
-  const tr = $(`tr[data-pdrow="${p.id}"]`); if (!tr) return;
-  const c = calc(p), off = offOf(p.month);
-  tr.querySelectorAll("[data-pdc]").forEach(td => { const d = +td.dataset.pdc.split(":")[1], x = p.days[d] || {}, lv = off.includes(d);
-    td.classList.toggle("sel", !!x.s); td.classList.toggle("lk", !!(x.s && x.l)); td.classList.toggle("ot", !!(x.s && lv)); td.classList.toggle("bn", !!x.b);
-    td.innerHTML = x.s ? fmt(c.plan[d]) : ""; });
-  const set = (k, h) => { const e = tr.querySelector(`[data-pds="${k}"]`); if (e) e.innerHTML = h; };
-  set("days", c.sel.length || "-"); set("per", c.sel.length ? fmt(c.perDay) : "-"); remSet(tr, p, c);
-  const tg = tr.querySelector('[data-pds="target"]');
-  if (tg) { tg.classList.remove("pd-short", "pd-over"); const k = shortCls(p, c).trim(); if (k) tg.classList.add(k); if (gapOf(p, c)) tg.title = gapMsg(p, c); else tg.removeAttribute("title");
-    tg.innerHTML = fmt(c.target) + shortTag(p, c) + (num(p.pending) ? `<small class="pd-pend" title="Includes ${fmt(p.pending)} pending from last month">+${fmt(p.pending)}</small>` : ""); }
 }
 
 /* typing numbers in the grid or the daily entry */
@@ -796,18 +1041,21 @@ document.addEventListener("change", e => {
   if (i.matches && i.matches("[data-pdi]")) {
     const [id, d, f0] = i.dataset.pdi.split(":"), f = f0 || S.mode, p = S.plans.find(x => x.id === id); if (!p) return;
     const raw = i.value.trim(), x = { ...(p.days[d] || {}) };
+    remember(`${proj(p.project_id).code} ${f === "ap" ? "produced" : "dispatched"} on ${d}`, [p]);
     if (raw === "") delete x[f]; else { x[f] = Math.max(0, num(raw)); i.value = x[f]; }
     if (Object.keys(x).length) p.days[d] = x; else delete p.days[d];
     queueSave(p, 300);
     if (S.tab === "day") {
       const ds = $("[data-pdday-sum]"); if (ds) { const ids = new Set($$("#pd tbody tr[data-pdrow]").map(r => r.dataset.pdrow)); ds.innerHTML = daySum(rowsFor(S.month).filter(x => ids.has(x.p.id)), +d); } }
+    else if (S.tab === "quick") qPatch(i, +d);
     else patchRow(p);
     return;
   }
   if (i.matches && i.matches("[data-pdt]")) {
     const [id, d, f] = i.dataset.pdt.split(":"), p = S.plans.find(x => x.id === id); if (!p) return;
+    remember(`${proj(p.project_id).code} ${f === "b" ? "problem" : "invoice"} on ${d}`, [p]);
     const v = i.value.trim(), x = { ...(p.days[d] || {}) }; if (v) x[f] = v.slice(0, 200); else delete x[f];
-    if (Object.keys(x).length) p.days[d] = x; else delete p.days[d]; queueSave(p, 300); return;
+    if (Object.keys(x).length) p.days[d] = x; else delete p.days[d]; queueSave(p, 300); if (S.tab === "quick") qPatch(i, +d); return;
   }
   if (i.matches && i.matches("[data-pdf]")) {
     const k = i.dataset.pdf;
@@ -817,18 +1065,32 @@ document.addEventListener("change", e => {
     else if (k === "rday") { if (i.value) S.rp.day = i.value; }
     else if (k === "rfy") S.rp.fy = +i.value;
     else if (k === "rfrom" || k === "rto") { if (i.value) S.rp[k === "rfrom" ? "from" : "to"] = i.value; }
-    else { S[k] = i.value; if (k === "sort") ls.set("pd-sort", i.value); }
+    else if (k === "view") { const v = i.value; i.value = ""; if (!v) return; if (v === "__save") openSaveView(); else if (v === "__manage") openViews(); else applyView(v); return; }
+    else if (k === "qadd") { if (i.value) { (S.qx || (S.qx = new Set())).add(i.value); } }
+    else { S[k] = i.value; if (k === "sort") ls.set("pd-sort", i.value); else { saveFlt(); S.fltOpen = true; } }
     i.blur(); rerender(); return;
   }
   if (i.matches && i.matches("[data-pjf]")) {
     const tr = i.closest("[data-pj]"), j = S.projects.find(x => x.id === tr.dataset.pj); if (!j) return;
-    const f = i.dataset.pjf, v = f === "active" ? i.checked : i.value.trim() || null;
+    const f = i.dataset.pjf, v = f === "active" ? i.checked : f === "opening_fg" ? (i.value.trim() === "" ? null : Math.max(0, num(i.value))) : i.value.trim() || null;
     if (f === "code" && !v) { i.value = j.code; toast("A project needs a code"); return; }
     if (f === "code" && S.projects.some(x => x.id !== j.id && x.code.toLowerCase() === v.toLowerCase())) { i.value = j.code; toast("That code already exists"); return; }
     const old = j[f]; j[f] = v; S.quiet = Date.now() + 4000;
-    api().pdSaveProject({ id: j.id, [f]: v }).then(() => toast("Saved")).catch(err => { j[f] = old; i.value = old ?? ""; toast("Not saved: " + ((err && err.message) || "")); });
+    api().pdSaveProject({ id: j.id, [f]: v }).then(() => { toast("Saved"); if (f === "opening_fg") rerender(); }).catch(err => { j[f] = old; i.value = old ?? ""; toast("Not saved: " + ((err && err.message) || "")); });
   }
 });
+function qPatch(i, d) {
+  const card = i.closest("[data-qrow]"), ok = card && card.querySelector(".pd-qok");
+  if (ok) { ok.textContent = "Saving..."; clearTimeout(ok._t); ok._t = setTimeout(() => { ok.innerHTML = `${TT().ic("check")} Saved`; }, 900); }
+  const ids = new Set($$("[data-qrow]").map(c => c.dataset.qrow)), L = S.plans.filter(p => ids.has(p.id)).map(p => ({ p, c: calc(p) }));
+  const tt = $("[data-qtot]"); if (tt) tt.innerHTML = qTot(L, d, sum(L.map(r => counts(r.p) ? r.c.pplan[d] || 0 : 0)), sum(L.map(r => counts(r.p) && (r.p.days[d] || {}).s ? r.c.plan[d] || 0 : 0)));
+}
+/* search: filters as you type, keeps the cursor in the box */
+document.addEventListener("input", e => {
+  const i = e.target; if (!i.matches || !i.matches("[data-pdsearch]")) return;
+  clearTimeout(S.qt); S.qt = setTimeout(() => { S.q = i.value; saveFlt(); const pos = i.selectionStart; S.force = true; try { rerender(); } finally { S.force = false; } const n = $("[data-pdsearch]"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (err) {} } }, 250);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && e.target.matches && e.target.matches("[data-pdsearch]") && e.target.value) { e.target.value = ""; S.q = ""; saveFlt(); rerender(); } });
 /* Enter in the grid moves down to the same day of the next project, like Excel */
 document.addEventListener("keydown", e => {
   const i = e.target; if (!i.matches || !i.matches(".pd-in")) return;
@@ -843,17 +1105,19 @@ addEventListener("beforeunload", e => { if (saveQ.size || S.saving) { saveQ.forE
 let XL = null, XG = null;
 function loadXL() { if (window.ExcelJS) return Promise.resolve(window.ExcelJS); if (XL) return XL; XL = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "vendor/exceljs.min.js"; s.onload = () => res(window.ExcelJS); s.onerror = () => { XL = null; rej(new Error("Could not load the Excel tool")); }; document.head.appendChild(s); }); return XL; }
 const XSECT = [["summary", "Summary boxes", "Required, produced, dispatched, remaining and % completed for the period"], ["projects", "Project-wise table", "One row per project, with the columns ticked below"], ["daywise", "Day-wise totals", "Plan, produced and dispatched for each day (each month for long periods)"],
-  ["gplan", "Plan by day", "Project x day grid of the day plan (by month for long periods)"], ["gprod", "Produced by day", "Project x day grid of produced quantities (by month for long periods)"], ["gdisp", "Dispatched by day", "Project x day grid of dispatched quantities (by month for long periods)"], ["invoices", "Dispatch log", "Every dispatch with its invoice or DC number"], ["bottlenecks", "Bottlenecks", "Day-wise bottlenecks and critical points"]];
+  ["gplan", "Plan by day", "Project x day grid of the day plan (by month for long periods)"], ["gprod", "Produced by day", "Project x day grid of produced quantities (by month for long periods)"], ["gdisp", "Dispatched by day", "Project x day grid of dispatched quantities (by month for long periods)"], ["attain", "Plan vs actual", "Production and dispatch against plan (and the frozen baseline), day by day and week by week"], ["fg", "Finished goods", "Finished goods in the plant at the end of the period, with the oldest unit's age"], ["invoices", "Dispatch log", "Every dispatch with its invoice or DC number"], ["bottlenecks", "Bottlenecks", "Day-wise bottlenecks and critical points"]];
 const XCOLS = [
   ["priority", "Priority", 9, "t", r => r.p.priority || ""], ["pend", "PM Pending Qty.", 11, "n", r => r.pend, "open"], ["tm", "TM Required Qty.", 11, "n", r => r.tm, "open"],
   ["orig", "Original TM Qty.", 11, "n", r => r.hasOrig ? r.orig : null, "open"], ["rev", "Revision", 10, "r", r => r.rev, "open"], ["tgt", "Total Required Qty.", 12, "n", r => r.tgt, "open"],
-  ["plan", "Planned Qty. (period)", 12, "n", r => r.plan, "sum"], ["ap", "Produced Qty.", 11, "n", r => r.ap, "sum"], ["ad", "Dispatched Qty.", 11, "n", r => r.ad, "sum"],
+  ["pplanq", "Production Plan Qty. (period)", 12, "n", r => r.pplan, "sum"], ["plan", "Dispatch Plan Qty. (period)", 12, "n", r => r.plan, "sum"], ["ap", "Produced Qty.", 11, "n", r => r.ap, "sum"], ["ad", "Dispatched Qty.", 11, "n", r => r.ad, "sum"],
   ["rplan", "Remaining to Plan Qty.", 12, "n", r => r.open ? r.rplan || 0 : null, "open"], ["rprod", "Remaining to Produce Qty.", 12, "n", r => r.open ? r.rprod || 0 : null, "open"], ["bal", "Remaining to Dispatch Qty.", 12, "n", r => r.open ? r.bal : null, "open"], ["pct", "% Completed", 11, "p", null, "pct"], ["need", "PDD Qty. (per day needed)", 12, "n", r => r.open && r.need ? r.need : null, "open"],
+  ["patt", "Production vs Plan % (days done)", 12, "p", r => r.dueP ? r.apDue / r.dueP : null, "none"], ["datt", "Dispatch vs Plan % (days done)", 12, "p", r => r.dueD ? r.adDue / r.dueD : null, "none"],
+  ["fg", "FG Stock (end of period)", 11, "n", r => r.fg || null, "sum"], ["fgage", "Oldest FG (days)", 10, "n", r => r.fg > 0 ? r.fgAge : null, "none"],
   ["status", "Status", 11, "t", r => Object.keys(r.st).join(", ")], ["line", "Line", 7, "t", r => r.p.line || r.j.line || ""], ["incharge", "In Charge", 18, "t", r => r.p.in_charge || ""],
   ["prodDays", "Days with Production", 11, "n", r => r.prodDays], ["last", "Last Dispatch", 12, "d", r => r.last || null], ["start", "Expected Start", 12, "d", r => r.p.start_date || null], ["end", "Expected Completion", 12, "d", r => r.p.end_date || null],
   ["material", "Material Status", 24, "w", r => r.p.material || ""], ["remark", "Remark", 34, "w", r => r.p.remark || ""], ["critical", "Critical Points to Track", 34, "w", r => r.p.critical || ""],
   ["name", "Project Name", 34, "w", r => r.j.name || ""], ["customer", "Customer", 26, "w", r => r.j.customer || ""], ["ptype", "Plan Type", 11, "t", r => r.unpl ? "Unplanned" : "Planned"]];
-const XDEF = { s: ["summary", "projects", "daywise", "gprod", "gdisp", "invoices", "bottlenecks"], c: ["priority", "pend", "tm", "tgt", "ap", "ad", "rplan", "rprod", "bal", "pct", "need", "status", "line", "incharge", "material", "remark", "critical"], closed: true };
+const XDEF = { s: ["summary", "projects", "daywise", "gprod", "gdisp", "attain", "fg", "invoices", "bottlenecks"], c: ["priority", "pend", "tm", "tgt", "pplanq", "ap", "ad", "rplan", "rprod", "bal", "patt", "datt", "fg", "pct", "need", "status", "line", "incharge", "material", "remark", "critical"], closed: true };
 function openExport(g) {
   XG = g; let o = XDEF; try { o = { ...XDEF, ...JSON.parse(ls.get("pd-xl") || "{}") }; } catch (e) {}
   TT().openModal(`Download Excel: ${g.label}`, `<p class="sub" style="margin-top:0">Pick what goes into the file. Your choice is remembered for next time.</p>
@@ -965,6 +1229,28 @@ async function buildExcel(g, o) {
       if (!rows.length) ws.getCell(6, 1).value = "Nothing in this period";
       ws.views = [{ state: "frozen", ySplit: 5, showGridLines: false }];
     };
+    if (o.s.includes("attain")) {
+      const B = D.hasBase, ws = sheet("PLAN VS ACTUAL", `PLAN VS ACTUAL - ${g.label}`, [24, 9, 13, 12, 13, 13, 12, 13, ...(B ? [13, 13] : [])]);
+      const labs = [long ? "Month" : "Date", long ? "Days Done" : "Day", "Production Plan", "Produced", "Production vs Plan % (planned days)", "Dispatch Plan", "Dispatched", "Dispatch vs Plan % (planned days)", ...(B ? ["Baseline Dispatch Plan", "Dispatch vs Baseline %"] : [])];
+      const q = (a, b) => b ? a / b : null;
+      const put = (rr, first, second, a, band, bold) => { const v = [first, second, a.pp, a.ap, q(a.apP, a.pp), a.dp, a.ad, q(a.adP, a.dp), ...(B ? [a.bd, q(a.adB, a.bd)] : [])];
+        v.forEach((val, ci) => { const c = ws.getCell(rr, ci + 1); c.value = val; dataCell(c, ci === 0 ? (long || typeof first === "string" ? "t" : "d") : ci === 1 ? "t" : [4, 7, 9].includes(ci) ? "p" : "n", false, band); if (bold) c.font = { name: AR, size: 10, bold: true }; }); };
+      header(ws, 5, labs);
+      const rowsA = long ? D.months.map(m => [mName(m), aggD(D.days.filter(x => x.m === m))]).filter(x => x[1].n) : D.days.filter(x => x.done && (x.pplan || x.plan || x.ap || x.ad || x.bd)).map(x => [U(x.iso), aggD([x]), ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dOf(x.iso).getDay()]]);
+      let rr = 6; rowsA.forEach((x, i) => put(rr++, x[0], long ? x[1].n : x[2], x[1], i % 2 === 1));
+      if (!rowsA.length) ws.getCell(6, 1).value = "No days done yet in this period";
+      else { totalRow(ws, rr, labs.length); [3, 4, 6, 7, ...(B ? [9] : [])].forEach(ci => { const L0 = ws.getColumn(ci).letter, c = ws.getCell(rr, ci); c.value = { formula: `SUM(${L0}6:${L0}${rr - 1})` }; c.numFmt = NUM; });
+        const T0 = aggD(D.days); [[5, q(T0.apP, T0.pp)], [8, q(T0.adP, T0.dp)], ...(B ? [[10, q(T0.adB, T0.bd)]] : [])].forEach(([pc, v]) => { const c = ws.getCell(rr, pc); c.value = v; c.numFmt = PCT; }); rr++;
+        const nt = ws.getCell(rr, 1); nt.value = "The % columns count output on days that had a plan, against that plan."; nt.font = { name: AR, size: 9, color: { argb: "FF6B7280" } }; rr++; }
+      const W = weeksOf(D.days).map(w => [w.lab, aggD(w.X), w.X.filter(x => x.done).length]).filter(w => w[1].n);
+      if (W.length > 1) { rr += 1; const t = ws.getCell(rr, 1); t.value = "WEEK BY WEEK"; t.font = { name: AR, size: 12, bold: true, color: { argb: NAVY } }; rr++;
+        header(ws, rr, ["Week", "Days Done", ...labs.slice(2)]); rr++; W.forEach((w, i) => put(rr++, w[0], w[2], w[1], i % 2 === 1)); }
+      ws.views = [{ state: "frozen", ySplit: 5, showGridLines: false }];
+    }
+    if (o.s.includes("fg")) {
+      const F = R.filter(r => r.fg).sort((a, b) => b.fgAge - a.fgAge || b.fg - a.fg);
+      list("fg", "FINISHED GOODS", `FINISHED GOODS IN THE PLANT ON ${fmtD(D.upto).toUpperCase()}`, ["Sl. No.", "Project Code", "Customer", "FG Stock Qty.", "Oldest Unit (days)"], [7, 24, 30, 13, 13], F.map((r, i) => [i + 1, r.j.code, r.j.customer || "", r.fg, r.fg > 0 ? r.fgAge : null]), ["c", "code", "w", "n", "n"]);
+    }
     list("invoices", "DISPATCH LOG", "DISPATCH LOG", ["Sl. No.", "Date", "Project Code", "Customer", "Dispatched Qty.", "Invoice / DC No."], [7, 12, 24, 30, 12, 34], D.invs.map(([d, j, q, inv], i) => [i + 1, U(d), j.code, j.customer || "", q, inv]), ["c", "d", "code", "w", "n", "w"]);
     list("bottlenecks", "BOTTLENECKS", "BOTTLENECKS", ["Sl. No.", "Date", "Project Code", "Bottleneck", "Critical Points to Track"], [7, 12, 24, 50, 44], D.bns.map(([d, j, b, c], i) => [i + 1, U(d), j.code, b, c]), ["c", "d", "code", "w", "w"]);
     const buf = await wb.xlsx.writeBuffer(), a = document.createElement("a");
@@ -973,6 +1259,289 @@ async function buildExcel(g, o) {
   } catch (e) { toast((e && e.message) || "Download failed"); }
 }
 
-window.PD = { view, after, busy, reload: () => S.loaded ? load(true) : null };
+/* ---------- undo: your own recent changes in this session (Ctrl+Z or the Undo button) ---------- */
+const UNDO = [];
+function remember(label, plans, month) {
+  UNDO.push({ label, items: plans.filter(Boolean).map(p => ({ id: p.id, st: JSON.parse(JSON.stringify({ ...Object.fromEntries(EDIT_COLS.map(k => [k, p[k] ?? null])), days: p.days || {} })) })), month: month || null });
+  if (UNDO.length > 30) UNDO.shift();
+}
+async function undoLast() {
+  const u = UNDO.pop(); if (!u) { toast("Nothing to undo"); return; }
+  u.items.forEach(({ id, st }) => { const p = S.plans.find(x => x.id === id); if (!p) return; EDIT_COLS.forEach(k => p[k] = st[k]); p.days = JSON.parse(JSON.stringify(st.days)); queueSave(p, 50); });
+  if (u.month) { S.months.set(u.month.m, u.month.off); try { S.quiet = Date.now() + 4000; await api().pdSaveMonth(u.month.m, u.month.off); } catch (e) { toast("Not saved: " + pdErr(e)); } }
+  rerender(); toast("Undone: " + u.label);
+}
+document.addEventListener("keydown", e => {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== "z" || !TT() || TT().view() !== "production") return;
+  const t = e.target; if (t && t.matches && t.matches("input, textarea, select")) return; if ($("#modal.open")) return;
+  e.preventDefault(); undoLast();
+});
+
+/* ---------- change history: every change by everyone, from the database log ---------- */
+const FL = { s: "dispatch day", l: "dispatch number fixed", q: "dispatch qty", ps: "production day", pf: "production number fixed", pq: "production qty", ap: "produced", ad: "dispatched", inv: "invoice / DC", b: "bottleneck" };
+const CL = { required: "This month required", pending: "Pending from last month", original: "First agreed", status: "Status", priority: "Priority", line: "Line", plan_type: "Plan type", material: "Material status", remark: "Remark", in_charge: "In charge", start_date: "Expected start", end_date: "Expected completion", critical: "Critical points", postponed: "Postponed", carry: "Carry", code: "Code", name: "Full name", customer: "Customer", active: "Active", opening_fg: "Opening FG", base: "Baseline" };
+const hv = v => v === null || v === undefined || v === "" ? "empty" : v === true || v === 1 ? "yes" : v === false ? "no" : typeof v === "number" ? fmt(v) : String(v);
+let HIST = [];
+function histLines(e) {
+  const L = [], ch = e.changes || {}, M = e.month ? MON[+String(e.month).slice(5, 7) - 1] : "";
+  if (e.tbl === "pd_months") { const [o, n] = ch.off || [[], []], O = new Set(o || []), N = new Set(n || []); [...N].filter(d => !O.has(d)).forEach(d => L.push(`${d} ${M} marked as leave`)); [...O].filter(d => !N.has(d)).forEach(d => L.push(`${d} ${M} made a working day`)); return L; }
+  if (e.action === "insert") return [e.tbl === "pd_plans" ? `Added to ${mName(String(e.month).slice(0, 10))}` : "Project created"];
+  if (e.action === "delete") return [e.tbl === "pd_plans" ? `Removed from ${mName(String(e.month).slice(0, 10))}` : "Project deleted"];
+  Object.entries(ch).forEach(([k, [o, n]]) => { if (k === "base_at" || k === "base_by" || k === "id" || k === "owner") return; const m = k.match(/^d(\d+)\.(\w+)$/);
+    if (m) { const f = m[2], lab = FL[f] || f; if (f === "s" || f === "ps") L.push(`${m[1]} ${M}: ${n ? "picked as " : "no longer a "}${lab}`); else if (f === "l" || f === "pf") { if (!n) L.push(`${m[1]} ${M}: ${lab.replace("fixed", "split again")}`); } else L.push(`${m[1]} ${M} ${lab}: ${hv(o)} → ${hv(n)}`); }
+    else if (k === "base") L.push(n ? "Baseline frozen" : "Baseline removed");
+    else L.push(`${CL[k] || k}: ${hv(o)} → ${hv(n)}`); });
+  return L;
+}
+const canRevert = e => (e.tbl === "pd_plans" && (e.action === "update" || (e.action === "delete" && can("pd_plan")))) || (e.tbl === "pd_months" && e.action === "update" && can("pd_days")) || (e.tbl === "pd_projects" && e.action === "update" && can("pd_projects"));
+async function openHistory(rowId) {
+  const p = rowId && S.plans.find(x => x.id === rowId);
+  TT().openModal(p ? `History: ${proj(p.project_id).code} · ${mName(p.month)}` : `Change history: ${mName(S.month)}`, `<div id="pd-hist"><p class="sub">Loading...</p></div>`, `<button class="btn ghost" data-pd="close">Close</button>`);
+  try { HIST = await api().pdLog(rowId ? { row: rowId } : { month: S.month }); } catch (e) { const h = $("#pd-hist"); if (h) h.innerHTML = `<p class="sub">Change history is not available yet. It starts recording once the latest database update is in.</p>`; return; }
+  const h = $("#pd-hist"); if (!h) return;
+  if (!HIST.length) { h.innerHTML = `<p class="sub">No changes recorded yet.</p>`; return; }
+  let day = "";
+  h.innerHTML = HIST.map((e, i) => { const at = new Date(e.at), d = isoOf(at), lines = histLines(e); if (!lines.length) return "";
+    const who = e.by_name || "Someone", what = e.tbl === "pd_months" ? "Leave days" : (proj(e.project_id).code || "Deleted project") + (e.tbl === "pd_plans" && !p ? ` · ${MON[+String(e.month).slice(5, 7) - 1]}` : "");
+    const head = d !== day ? `<h4 class="pd-hday">${fmtD(d)}</h4>` : ""; day = d;
+    return `${head}<div class="pd-hrow"><span class="pd-htime">${pad(at.getHours())}:${pad(at.getMinutes())}</span><div class="grow"><div><b>${esc(who)}</b> <span class="sub">${esc(what)}</span></div><ul>${lines.slice(0, 12).map(l => `<li>${esc(l)}</li>`).join("")}${lines.length > 12 ? `<li class="sub">and ${lines.length - 12} more</li>` : ""}</ul></div>${canRevert(e) ? `<button class="btn sm ghost" data-pd="hundo" data-v="${i}">${e.action === "delete" ? "Restore" : "Undo"}</button>` : ""}</div>`; }).join("") + (HIST.length >= 200 ? `<p class="sub">Showing the latest 200 changes.</p>` : "");
+}
+async function revertEntry(e) {
+  const ch = e.changes || {};
+  try {
+    if (e.tbl === "pd_plans" && e.action === "update") {
+      const p = S.plans.find(x => x.id === e.row_id); if (!p) { toast("That plan no longer exists"); return; }
+      remember("Undo from history", [p]);
+      Object.entries(ch).forEach(([k, [o]]) => { const m = k.match(/^d(\d+)\.(\w+)$/);
+        if (m) { const x = { ...(p.days[m[1]] || {}) }; if (o === null || o === undefined) delete x[m[2]]; else x[m[2]] = o; if (Object.keys(x).length) p.days[m[1]] = x; else delete p.days[m[1]]; }
+        else if (EDIT_COLS.includes(k)) p[k] = o; });
+      clearTimeout(saveQ.get(p.id)); await savePlan(p);
+    } else if (e.tbl === "pd_plans" && e.action === "delete") {
+      const { id: _, updated_at: __, ...row } = ch.row || {}; if (planFor(row.project_id, String(row.month).slice(0, 10))) { toast("That project is already back in the month"); return; }
+      await insertPlan(row);
+    } else if (e.tbl === "pd_months") { const o = (ch.off || [])[0] || [], m = String(e.month).slice(0, 10); S.months.set(m, o); await api().pdSaveMonth(m, o); }
+    else if (e.tbl === "pd_projects") { const j = S.projects.find(x => x.id === e.row_id); if (!j) { toast("That project no longer exists"); return; } const patch = {}; Object.entries(ch).forEach(([k, [o]]) => { if (k in CL || k === "line") patch[k] = o; }); await api().pdSaveProject({ id: j.id, ...patch }); Object.assign(j, patch); }
+    TT().closeModal(); rerender(); toast("Change undone");
+  } catch (err) { toast("Not undone: " + pdErr(err)); }
+}
+
+/* ---------- comments on a project's month or a single day, with @mentions ---------- */
+const ago = s => { const m = Math.round((Date.now() - new Date(s)) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : fmtD(isoOf(new Date(s))).slice(0, -5); };
+const initials = n => String(n || "?").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
+const people = () => ((TT() && TT().people && TT().people()) || []).filter(x => x.full_name || x.email);
+function cmBody(c) {
+  let h = esc(c.body); (c.mentions || []).forEach(id => { const u = people().find(x => x.id === id); if (u) { const n = esc(u.full_name || u.email); h = h.split("@" + n).join(`<b class="pd-at">@${n}</b>`); } });
+  return h.replace(/\n/g, "<br>");
+}
+function cmThread(p, day) {
+  const me = TT().me(), M = MON[mParts(p.month)[1]], L = cmOf(p.id).filter(c => day === undefined || c.day === day).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const all = cmOf(p.id).length;
+  return `<div data-cmp="${p.id}" data-cmd="${day === undefined ? "" : day}"><b>Comments${day !== undefined ? ` on ${day} ${M}` : ""}</b>${day !== undefined && all > L.length ? ` <button class="linkb" data-pd="cmall" data-id="${p.id}">See all ${all} for the month</button>` : ""}
+    <div class="pd-cms">${L.map(c => `<div class="pd-cm"><span class="pd-cav" aria-hidden="true">${esc(initials(c.by_name))}</span><div class="grow"><div class="pd-cmh"><b>${esc(c.by_name || "Someone")}</b><span class="sub">${c.day && day === undefined ? `${c.day} ${M} · ` : ""}${ago(c.at)}</span>${c.by === me.id || can("pd_plan") ? `<button class="linkb" data-pd="cmdel" data-id="${c.id}">Delete</button>` : ""}</div><div class="pd-cmt">${cmBody(c)}</div></div></div>`).join("") || `<p class="sub">No comments yet.</p>`}</div>
+    <div class="pd-cmnew"><select id="pd-cmday" aria-label="About">${day === undefined ? `<option value="">Whole month</option>${Array.from({ length: dim(p.month) }, (_, i) => `<option value="${i + 1}">${i + 1} ${M}</option>`).join("")}` : `<option value="${day}">${day} ${M}</option><option value="">Whole month</option>`}</select>
+      <div class="pd-cmta"><textarea id="pd-cmtxt" rows="2" maxlength="2000" placeholder="Write a comment. Type @ to mention someone."></textarea><div class="pd-mention" hidden></div></div><button class="btn sm pri" data-pd="cmpost" data-id="${p.id}">Post</button></div></div>`;
+}
+function openComments(id, day) {
+  const p = S.plans.find(x => x.id === id); if (!p) return;
+  TT().openModal(`${proj(p.project_id).code} · ${day !== undefined ? `${day} ${MON[mParts(p.month)[1]]}` : mName(p.month)}`, `<div class="pd-msec" id="pd-cmsec" style="border:0;padding-top:0;margin-top:0">${cmThread(p, day)}</div>`, `<button class="btn ghost" data-pd="close">Close</button><span class="grow"></span><button class="btn ghost" data-pd="edit" data-id="${p.id}">Open project</button>`);
+  setTimeout(() => { const t = $("#pd-cmtxt"); if (t) t.focus(); }, 50);
+}
+function cmRefresh(p) { const box = $("#pd-cmsec"), w = box && box.querySelector("[data-cmp]"); if (!w) return; const d = w.dataset.cmd; box.innerHTML = cmThread(p, d === "" ? undefined : +d); }
+document.addEventListener("input", e => {
+  const t = e.target; if (!t || t.id !== "pd-cmtxt") return;
+  const box = t.parentNode.querySelector(".pd-mention"), m = t.value.slice(0, t.selectionStart).match(/@([^\s@]{0,30})$/);
+  if (!m) { box.hidden = true; return; }
+  const q = m[1].toLowerCase(), L = people().filter(u => (u.full_name || u.email).toLowerCase().includes(q)).slice(0, 6);
+  box.hidden = !L.length; box.innerHTML = L.map(u => `<button type="button" data-pd="cmpick" data-v="${u.id}">${esc(u.full_name || u.email)}</button>`).join("");
+});
+
+/* ---------- baseline: a frozen copy of the month's plan to measure against ---------- */
+function askFreeze() {
+  const k = monthTotals(S.month);
+  TT().openModal(`Freeze the ${mName(S.month)} plan`, `<p style="margin-top:0">This keeps a copy of today's dispatch and production plans for every project in ${mName(S.month)}. Reports then show actuals against the plan as it is now, and against this frozen copy, so later changes to the plan cannot hide a slip.</p>${k.baseAt ? `<p class="sub">A baseline was frozen on ${fmtD(k.baseAt.slice(0, 10))}${k.baseBy ? " by " + esc(k.baseBy) : ""}. Freezing again replaces it.</p>` : ""}`,
+    `<button class="btn pri" data-pd="freezeok">Freeze plan</button><button class="btn ghost" data-pd="close">Cancel</button>`);
+}
+async function freezeMonth() {
+  const L = plansOf(S.month), at = new Date().toISOString(), by = meName(); let n = 0;
+  S.quiet = Date.now() + 8000;
+  for (const p of L) { const c = calc(p), b = {}; if (counts(p)) new Set([...c.sel, ...c.psel]).forEach(d => { b[d] = [c.plan[d] || 0, c.pplan[d] || 0]; });
+    try { await api().pdSavePlan({ id: p.id, base: b, base_at: at, base_by: by }); p.base = b; p.base_at = at; p.base_by = by; n++; } catch (e) { toast("Not frozen: " + pdErr(e)); break; } }
+  rerender(); if (n) toast(`Baseline frozen for ${n} project${n === 1 ? "" : "s"}`);
+}
+
+/* ---------- saved views ---------- */
+function applyView(v) {
+  const keep = { sort: S.sort };
+  if (v === "all") Object.assign(S, FLT0);
+  else if (v === "mine") Object.assign(S, FLT0, { inc: "@me" });
+  else if (v === "p0") Object.assign(S, FLT0, { pri: "P0" });
+  else { const w = S.views.find(x => x.id === v); if (!w) return; Object.assign(S, FLT0, w.cfg || {}); if (w.cfg && w.cfg.sort) { S.sort = w.cfg.sort; ls.set("pd-sort", S.sort); } else S.sort = keep.sort; }
+  saveFlt(); rerender();
+}
+function openSaveView() {
+  TT().openModal("Save this view", `<label class="f">Name<input id="pd-vname" maxlength="60" placeholder="e.g. River projects on L3"></label><p class="sub">Keeps the search, filters and sort. Only you see your views, on every device.</p>`, `<button class="btn pri" data-pd="viewsave">Save view</button><button class="btn ghost" data-pd="close">Cancel</button>`);
+  setTimeout(() => { const i = $("#pd-vname"); if (i) i.focus(); }, 50);
+}
+function openViews() {
+  TT().openModal("Your saved views", S.views.length ? `<div class="pd-vlist">${S.views.map(v => `<div class="pd-vrow"><b class="grow">${esc(v.name)}</b><button class="btn sm ghost" data-pd="viewgo" data-id="${v.id}">Use</button><button class="btn sm ghost danger" data-pd="viewdel" data-id="${v.id}">Delete</button></div>`).join("")}</div>` : `<p class="sub">No saved views yet.</p>`, `<button class="btn ghost" data-pd="close">Close</button>`);
+}
+
+/* ---------- print the floor plan ---------- */
+function openPrint(iso) {
+  TT().openModal("Print the floor plan", `<div class="pd-form2"><label class="f">From<input type="date" id="pp-day" value="${iso || isoOf(now())}"></label><label class="f">Days<select id="pp-span"><option value="1">That day</option><option value="3">That day and the next two working days</option><option value="6">Six working days</option></select></label><span></span>
+    <label class="chk w"><input type="checkbox" id="pp-blank" checked> Add empty boxes to write what was produced and dispatched</label><label class="chk w"><input type="checkbox" id="pp-line" checked> Start each line on its own section</label></div>
+    <p class="sub">Uses the search and filters you have on. Opens your printer; choose "Save as PDF" to keep a file.</p>`, `<button class="btn pri" data-pd="printgo">${TT().ic("print")} Print</button><button class="btn ghost" data-pd="close">Cancel</button>`);
+}
+function printFloor(iso, span, blank, byLine) {
+  const D = []; for (let x = iso, k = 0; D.length < span && k < 40; x = addD(x, 1), k++) { const m = x.slice(0, 8) + "01", d = +x.slice(8, 10); if (D.length && offOf(m).includes(d)) continue; D.push(x); }
+  const by = new Map();
+  D.forEach(x => { const m = x.slice(0, 8) + "01", d = +x.slice(8, 10); filt(plansOf(m).map(p => ({ p, j: proj(p.project_id) }))).forEach(({ p, j }) => { if (!counts(p)) return; const c = calc(p), y = p.days[d] || {}; const pp = c.pplan[d] || 0, dp = y.s ? c.plan[d] || 0 : 0; if (!pp && !dp && !y.b) return;
+    const r = by.get(j.id) || { j, p, line: p.line || j.line || "No line", v: {}, b: [] }; r.v[x] = [pp, dp]; if (y.b) r.b.push(`${+x.slice(8, 10)}: ${y.b}`); by.set(j.id, r); }); });
+  const R = [...by.values()].sort((a, b) => (byLine ? a.line.localeCompare(b.line) : 0) || (a.p.priority || "P9").localeCompare(b.p.priority || "P9") || byRating(a.j, b.j));
+  const e = esc, dl = x => `${+x.slice(8, 10)} ${MON[+x.slice(5, 7) - 1]} ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dOf(x).getDay()]}`;
+  const one = D.length === 1, cols = 3 + D.length * 2 + 1 + (blank ? (one ? 3 : 1) : 0);
+  let body = "", cur = null;
+  const tot = R2 => D.map(x => [sum(R2.map(r => (r.v[x] || [0])[0])), sum(R2.map(r => (r.v[x] || [0, 0])[1]))]);
+  const totRow = (lab, R2) => `<tr class="tot"><td colspan="3">${lab}</td>${tot(R2).map(([a, b]) => `<td class="n">${a ? fmt(a) : ""}</td><td class="n">${b ? fmt(b) : ""}</td>`).join("")}<td></td>${blank ? (one ? "<td></td><td></td><td></td>" : "<td></td>") : ""}</tr>`;
+  R.forEach(r => { if (byLine && r.line !== cur) { if (cur !== null) body += totRow(`${e(cur)} total`, R.filter(x => x.line === cur)); cur = r.line; body += `<tr class="ln"><td colspan="${cols}">${e(cur)}</td></tr>`; }
+    body += `<tr><td><b>${e(r.j.code)}</b>${r.p.priority ? ` <span class="pri">${e(r.p.priority)}</span>` : ""}</td><td>${e(r.j.customer || "")}</td><td>${e(r.p.in_charge || "")}</td>${D.map(x => { const [a, b] = r.v[x] || [0, 0]; return `<td class="n"><b>${a ? fmt(a) : ""}</b></td><td class="n">${b ? fmt(b) : ""}</td>`; }).join("")}<td>${e([...r.b, r.p.critical].filter(Boolean).join("; "))}</td>${blank ? (one ? "<td></td><td></td><td></td>" : "<td></td>") : ""}</tr>`; });
+  if (byLine && cur !== null) body += totRow(`${e(cur)} total`, R.filter(x => x.line === cur));
+  body += totRow("Total", R);
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Floor plan ${e(D[0])}</title><style>
+    @page{size:A4 landscape;margin:9mm}body{font:10.5px Arial,Helvetica,sans-serif;color:#111;margin:0}h1{font-size:16px;color:#1F3864;margin:0 0 2px}p{margin:0 0 8px;color:#555}
+    table{border-collapse:collapse;width:100%}th,td{border:1px solid #9AA6BA;padding:4px 5px;vertical-align:top}th{background:#1F3864;color:#fff;font-weight:bold;text-align:center}
+    td.n{text-align:right;white-space:nowrap}tr.ln td{background:#D9E1F2;font-weight:bold;font-size:11.5px}tr.tot td{background:#EEF3FA;font-weight:bold}.pri{border:1px solid #9C0006;color:#9C0006;border-radius:3px;padding:0 3px;font-size:9px}
+    td:empty{height:20px}thead{display:table-header-group}tr{page-break-inside:avoid}</style></head><body>
+    <h1>Dynolt production floor plan</h1><p>${one ? dl(D[0]) : `${dl(D[0])} to ${dl(D[D.length - 1])}`} · ${R.length} projects · printed ${fmtD(isoOf(now()))} ${pad(now().getHours())}:${pad(now().getMinutes())}${S.q || nFlt() ? " · filtered" : ""}</p>
+    <table><thead><tr><th rowspan="2">Project</th><th rowspan="2">Customer</th><th rowspan="2">In charge</th>${D.map(x => `<th colspan="2">${dl(x)}</th>`).join("")}<th rowspan="2">Bottlenecks / critical points</th>${blank ? (one ? `<th rowspan="2">Produced</th><th rowspan="2">Dispatched</th><th rowspan="2">Remarks</th>` : `<th rowspan="2">Remarks</th>`) : ""}</tr>
+    <tr>${D.map(() => `<th>Make</th><th>Ship</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></body></html>`;
+  const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; f.setAttribute("aria-hidden", "true"); document.body.appendChild(f);
+  f.onload = () => { setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (err) { toast("Could not open the printer"); } setTimeout(() => f.remove(), 60000); }, 150); };
+  f.srcdoc = html;
+}
+
+/* ---------- share the day report: PDF to WhatsApp or email, or a short text summary ---------- */
+function dayData(iso) {
+  const m = iso.slice(0, 8) + "01", d = +iso.slice(8, 10);
+  const A = plansOf(m).map(p => ({ p, j: proj(p.project_id), c: calc(p), x: p.days[d] || {} }));
+  const L = A.filter(r => (counts(r.p) && (r.x.s || r.c.psel.includes(d))) || num(r.x.ap) || num(r.x.ad) || r.x.b).sort((a, b) => (a.p.priority || "P9").localeCompare(b.p.priority || "P9") || byRating(a.j, b.j));
+  const R = L.map(r => ({ code: r.j.code, line: r.p.line || r.j.line || "", pp: counts(r.p) ? r.c.pplan[d] || 0 : 0, ap: num(r.x.ap), dp: counts(r.p) && r.x.s ? r.c.plan[d] || 0 : 0, ad: num(r.x.ad), inv: r.x.inv || "", b: r.x.b || "" }));
+  const T = { pp: sum(R.map(r => r.pp)), ap: sum(R.map(r => r.ap)), dp: sum(R.map(r => r.dp)), ad: sum(R.map(r => r.ad)) };
+  const F = fgRows(iso < isoOf(now()) ? iso : isoOf(now())).filter(r => r.qty > 0);
+  return { iso, R, T, F, B: R.filter(r => r.b) };
+}
+function dayText(iso) {
+  const D = dayData(iso), T = D.T;
+  const L = [`*Dynolt production, ${fmtD(iso)}*`, `Produced: ${fmt(T.ap)} of ${fmt(T.pp)} planned (${pctTxt(T.ap, T.pp)})`, `Dispatched: ${fmt(T.ad)} of ${fmt(T.dp)} planned (${pctTxt(T.ad, T.dp)})`];
+  const short = D.R.filter(r => r.dp && r.ad < r.dp); if (short.length) L.push("", `Dispatch short (${short.length}):`, ...short.slice(0, 10).map(r => `- ${r.code}: ${fmt(r.ad)} of ${fmt(r.dp)}`));
+  if (D.B.length) L.push("", "Bottlenecks:", ...D.B.map(r => `- ${r.code}: ${r.b}`));
+  if (D.F.length) L.push("", `FG in plant: ${fmt(sum(D.F.map(r => r.qty)))} units${D.F.some(r => r.age > 7) ? ` (${D.F.filter(r => r.age > 7).length} projects waiting over 7 days)` : ""}`);
+  return L.join("\n");
+}
+function openShare(iso) {
+  const txt = dayText(iso);
+  TT().openModal(`Share the day report, ${fmtD(iso)}`, `<p class="sub" style="margin-top:0">The PDF has every project's plan and actuals, bottlenecks and finished goods. The summary below is for a quick WhatsApp or email message.</p>
+    <div class="pd-share"><button class="btn pri" data-pd="sharepdf" data-v="${iso}">${TT().ic("share")} Share PDF</button><button class="btn" data-pd="dlpdf" data-v="${iso}">${TT().ic("dl")} Download PDF</button></div>
+    <pre class="pd-sumtxt">${esc(txt)}</pre>
+    <div class="pd-share"><a class="btn" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Send summary on WhatsApp</a><a class="btn" href="mailto:?subject=${encodeURIComponent("Dynolt production " + fmtD(iso))}&body=${encodeURIComponent(txt.replace(/\*/g, ""))}">Email summary</a><button class="btn" data-pd="copysum" data-v="${iso}">Copy summary</button></div>`,
+    `<button class="btn ghost" data-pd="close">Close</button>`);
+}
+let PDFL = null;
+function loadPdf() {
+  if (window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API.autoTable) return Promise.resolve(window.jspdf.jsPDF);
+  if (PDFL) return PDFL;
+  const add = src => new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("Could not load the PDF tool")); document.head.appendChild(s); });
+  PDFL = add("vendor/jspdf.umd.min.js").then(() => add("vendor/jspdf.plugin.autotable.min.js")).then(() => window.jspdf.jsPDF).catch(e => { PDFL = null; throw e; });
+  return PDFL;
+}
+async function dayPdf(iso) {
+  const J = await loadPdf(), D = dayData(iso), T = D.T, doc = new J({ orientation: "landscape", unit: "mm", format: "a4" }), NAVY = [31, 56, 100];
+  doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.setTextColor(...NAVY); doc.text("Dynolt production & dispatch, day report", 12, 15);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(80); doc.text(`${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][dOf(iso).getDay()]} ${fmtD(iso)} · made ${fmtD(isoOf(now()))} ${pad(now().getHours())}:${pad(now().getMinutes())} by ${meName()}`, 12, 21);
+  const tiles = [["Production plan", fmt(T.pp)], ["Produced", `${fmt(T.ap)} (${pctTxt(T.ap, T.pp)})`], ["Dispatch plan", fmt(T.dp)], ["Dispatched", `${fmt(T.ad)} (${pctTxt(T.ad, T.dp)})`], ["Bottlenecks", String(D.B.length)], ["FG in plant", fmt(sum(D.F.map(r => r.qty)))]];
+  tiles.forEach(([l, v], i) => { const x = 12 + i * 46; doc.setFillColor(238, 243, 250); doc.rect(x, 25, 44, 16, "F"); doc.setFontSize(8); doc.setTextColor(90); doc.text(l, x + 3, 30); doc.setFontSize(12); doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.text(v, x + 3, 37.5); doc.setFont("helvetica", "normal"); });
+  const st = { styles: { font: "helvetica", fontSize: 8.5, cellPadding: 1.6, lineColor: [201, 211, 227], lineWidth: 0.1 }, headStyles: { fillColor: NAVY, textColor: 255, fontStyle: "bold" }, alternateRowStyles: { fillColor: [245, 248, 252] }, margin: { left: 12, right: 12 } };
+  const n = v => v ? fmt(v) : "-";
+  doc.autoTable({ ...st, startY: 46, head: [["Project", "Line", "Prod. plan", "Produced", "vs plan", "Disp. plan", "Dispatched", "vs plan", "Invoice / DC", "Bottleneck"]],
+    body: D.R.map(r => [r.code, r.line, n(r.pp), n(r.ap), r.pp ? pctTxt(r.ap, r.pp) : "-", n(r.dp), n(r.ad), r.dp ? pctTxt(r.ad, r.dp) : "-", r.inv, r.b]),
+    foot: [["Total", "", fmt(T.pp), fmt(T.ap), pctTxt(T.ap, T.pp), fmt(T.dp), fmt(T.ad), pctTxt(T.ad, T.dp), "", ""]], footStyles: { fillColor: [221, 235, 247], textColor: 20, fontStyle: "bold" },
+    columnStyles: { 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" }, 6: { halign: "right" }, 7: { halign: "right" }, 9: { cellWidth: 70 } } });
+  if (D.F.length) doc.autoTable({ ...st, startY: doc.lastAutoTable.finalY + 6, head: [["Finished goods in the plant", "Units", "Oldest unit (days)"]], body: D.F.map(r => [r.j.code, fmt(r.qty), r.age ? String(r.age) : "0"]), columnStyles: { 1: { halign: "right" }, 2: { halign: "right" } }, tableWidth: 140 });
+  return new File([doc.output("blob")], `Dynolt_Day_Report_${iso}.pdf`, { type: "application/pdf" });
+}
+async function sharePdf(iso, dl) {
+  try {
+    const f = await dayPdf(iso);
+    if (!dl && navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: `Dynolt production ${fmtD(iso)}`, text: dayText(iso).split("\n").slice(0, 3).join("\n").replace(/\*/g, "") }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(dl ? "PDF downloaded" : "PDF downloaded. Attach it in WhatsApp or your email.");
+  } catch (e) { toast((e && e.message) || "Could not make the PDF"); }
+}
+
+/* ---------- alerts: missed plan, behind plan, new bottlenecks, ageing finished goods, mentions, end-of-day summary ---------- */
+const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) >>> 0; return h.toString(36); };
+function alertItems() {
+  const me = TT() && TT().me(); if (!S.loaded || !me || !can("production")) return [];
+  FGC.clear();
+  const out = [], tIso = isoOf(now()), m = mOf(now()), t = now().getDate(), all = can("pd_plan"), watch = p => all || isMine(p);
+  let y = addD(tIso, -1); for (let k = 0; k < 7 && offOf(y.slice(0, 8) + "01").includes(+y.slice(8, 10)); k++) y = addD(y, -1);
+  const yd = +y.slice(8, 10);
+  plansOf(y.slice(0, 8) + "01").filter(counts).forEach(p => { if (!watch(p)) return; const c = calc(p), x = p.days[yd] || {}, j = proj(p.project_id), dq = x.s ? c.plan[yd] || 0 : 0, pq = c.pplan[yd] || 0;
+    if (dq && num(x.ad) < dq) out.push({ k: `md:${p.id}:${y}`, g: "missed", kind: "od", t: `Dispatch missed: ${j.code}`, b: `${fmtD(y).slice(0, -5)}: ${fmt(num(x.ad))} of ${fmt(dq)} dispatched`, go: `edit:${p.id}`, code: j.code });
+    if (pq && num(x.ap) < pq) out.push({ k: `mp:${p.id}:${y}`, g: "missed", kind: "od", t: `Production short: ${j.code}`, b: `${fmtD(y).slice(0, -5)}: ${fmt(num(x.ap))} of ${fmt(pq)} produced`, go: `edit:${p.id}`, code: j.code }); });
+  const wk = addD(tIso, -((now().getDay() + 6) % 7));
+  plansOf(m).filter(counts).forEach(p => { if (!watch(p)) return; const c = calc(p), j = proj(p.project_id);
+    if (c.behind > 0) out.push({ k: `bh:${p.id}:${wk}`, g: "behind", kind: "od", t: `${j.code} is behind the dispatch plan`, b: `${fmt(c.behind)} short of the plan to date · ${fmt(c.need)} a day needed now`, go: `edit:${p.id}`, code: j.code }); });
+  if (can("pd_view_today")) [addD(tIso, -1), tIso, addD(tIso, 1)].forEach(iso => { const d = +iso.slice(8, 10); plansOf(iso.slice(0, 8) + "01").forEach(p => { const x = p.days[d]; if (x && x.b) out.push({ k: `bn:${p.id}:${iso}:${hash(x.b)}`, g: "bn", kind: "new", t: `Bottleneck: ${proj(p.project_id).code}`, b: `${fmtD(iso).slice(0, -5)}: ${x.b}`, go: "today", code: proj(p.project_id).code, iso }); }); });
+  if (all) fgRows(tIso).filter(r => r.qty > 0 && r.age > 7).forEach(r => out.push({ k: `fg:${r.j.id}:${r.oldest}`, g: "fg", kind: "od", t: `Finished goods waiting: ${r.j.code}`, b: `${fmt(r.qty)} units, oldest ${r.age} days`, go: "today", code: r.j.code }));
+  S.comments.filter(c => (c.mentions || []).includes(me.id) && c.by !== me.id).forEach(c => { const p = S.plans.find(x => x.id === c.plan_id); out.push({ k: `cm:${c.id}`, g: "cm", kind: "new", t: `${c.by_name || "Someone"} mentioned you`, b: `${p ? proj(p.project_id).code + ": " : ""}${c.body}`, go: `cm:${c.plan_id}${c.day ? ":" + c.day : ""}`, at: c.at }); });
+  if (can("pd_view_today") && now().getHours() >= 18 && !offOf(m).includes(t)) { const D = dayData(tIso), T = D.T; if (T.pp || T.dp || T.ap || T.ad) out.push({ k: `eod:${tIso}`, g: "eod", kind: "new", t: "Today's production summary", b: `Produced ${fmt(T.ap)} of ${fmt(T.pp)} · dispatched ${fmt(T.ad)} of ${fmt(T.dp)}${D.B.length ? ` · ${D.B.length} bottleneck${D.B.length > 1 ? "s" : ""}` : ""}`, go: "today" }); }
+  return out;
+}
+function pops(show) {
+  if (!can("production") || !TT().me()) return;
+  if (!S.loaded) { if (!S.loading && !S.failed) load(true); return; }
+  if (TT().view() !== "production" && Date.now() - S.loadedAt > 300000 && !S.loading) load(true);
+  const key = "pd-al-" + TT().me().id; let st = null; try { st = JSON.parse(ls.get(key) || "null"); } catch (e) {}
+  const first = !st, seen = new Set(st ? st.seen : []), A = alertItems(), fresh = A.filter(a => !seen.has(a.k));
+  A.forEach(a => seen.add(a.k)); ls.set(key, JSON.stringify({ seen: [...seen].slice(-1500) }));
+  if (first || !show || !fresh.length) return;
+  const G = new Map(); fresh.forEach(a => { if (!G.has(a.g)) G.set(a.g, []); G.get(a.g).push(a); });
+  const many = { missed: n => `${n} projects missed yesterday's plan`, behind: n => `${n} projects are behind the dispatch plan`, bn: n => `${n} new bottlenecks`, fg: n => `${n} projects have finished goods waiting over 7 days`, cm: n => `${n} new mentions` };
+  G.forEach((L, g) => { if (L.length > 2 && many[g]) show(L[0].kind, many[g](L.length), [...new Set(L.map(a => a.code).filter(Boolean))].slice(0, 4).join(", ") + (L.length > 4 ? "..." : ""), { pd: g === "cm" ? L[0].go : "today" });
+    else L.forEach(a => show(a.kind, a.t, a.b, { pd: a.go })); });
+}
+const bellKey = () => "pd-bell-" + ((TT().me() || {}).id || "");
+function bellItems() {
+  const A = alertItems(), seenAt = ls.get(bellKey()) || "", d0 = isoOf(now());
+  return { A, unread: A.filter(a => a.g === "cm" && String(a.at) > seenAt), missed: A.filter(a => a.g === "missed"), behind: A.filter(a => a.g === "behind"), bn: A.filter(a => a.g === "bn" && a.iso === d0), fg: A.filter(a => a.g === "fg"), eod: A.find(a => a.g === "eod") };
+}
+function bell() {
+  if (!S.loaded || !can("production")) return "";
+  const B = bellItems(); if (!B.A.length) return "";
+  const row = (txt, sub, go) => `<a href="#production" data-pdgo="${go}">${TT().ic("factory")}<span><b>${esc(txt)}</b><br><span class="sub">${esc(sub)}</span></span></a>`;
+  const codes = L => [...new Set(L.map(a => a.code))].slice(0, 3).join(", ") + (L.length > 3 ? "..." : "");
+  let h = "";
+  B.unread.slice(-3).reverse().forEach(a => h += row(a.t, a.b.slice(0, 90), a.go));
+  if (B.missed.length) h += row(`${B.missed.length} missed yesterday's plan`, codes(B.missed), "today");
+  if (B.behind.length) h += row(`${B.behind.length} project${B.behind.length > 1 ? "s" : ""} behind the dispatch plan`, codes(B.behind), "plan");
+  if (B.bn.length) h += row(`${B.bn.length} bottleneck${B.bn.length > 1 ? "s" : ""} today`, codes(B.bn), "today");
+  if (B.fg.length) h += row(`Finished goods waiting over 7 days`, codes(B.fg), "today");
+  if (B.eod) h += row(B.eod.t, B.eod.b, "today");
+  return h ? `<h4>Production</h4>${h}` : "";
+}
+const bellCount = () => { if (!S.loaded || !can("production")) return 0; const B = bellItems(); return B.unread.length + (B.missed.length ? 1 : 0) + (B.bn.length ? 1 : 0); };
+const bellSeen = () => ls.set(bellKey(), new Date().toISOString());
+function go(spec) {
+  const [k, id, d] = String(spec || "today").split(":");
+  if ((k === "edit" || k === "cm") && id) { const p = S.plans.find(x => x.id === id); if (p) S.month = p.month; if (can("pd_view_plan")) S.tab = "plan"; }
+  else if (VIEWK[k] && can(VIEWK[k])) S.tab = k;
+  ls.set("pd-tab", S.tab); S.edit = false;
+  if (location.hash !== "#production") location.hash = "production"; else TT().render();
+  setTimeout(() => { if (k === "edit" && id) openEdit(id); if (k === "cm" && id) openComments(id, d ? +d : undefined); }, 120);
+}
+document.addEventListener("click", e => { const a = e.target.closest && e.target.closest("[data-pdgo]"); if (!a) return; e.preventDefault(); const pop = $("#pop"); if (pop) pop.innerHTML = ""; go(a.dataset.pdgo); }, true);
+
+window.PD = { view, after, busy, reload: () => S.loaded ? load(true) : null, pops, bell, bellCount, bellSeen, go };
 if (window.TT && TT().me() && TT().view() === "production") TT().render();
 }

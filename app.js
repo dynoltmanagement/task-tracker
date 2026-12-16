@@ -94,7 +94,13 @@ const IC = {
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   eyeoff: '<path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.9M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M3 3l18 18M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   chevl: '<path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/>',
-  chevr: '<path d="m13 17 5-5-5-5M6 17l5-5-5-5"/>'
+  chevr: '<path d="m13 17 5-5-5-5M6 17l5-5-5-5"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/>',
+  print: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  hist: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  minus: '<path d="M5 12h14"/>'
 };
 const ic = (n, cls) => `<svg class="i${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
 
@@ -179,7 +185,14 @@ function makeApi() {
     async pdDeletePlan(id) { ok(await sb.from("pd_plans").delete().eq("id", id)); },
     async pdSaveMonth(month, off) { ok(await sb.from("pd_months").upsert({ month, off }, { onConflict: "month" })); },
     async pdPutDays(p_id, p_days) { return ok(await sb.rpc("pd_put_days", { p_id, p_days })); },
-    pdSubscribe(cb) { sb.channel("pd-live").on("postgres_changes", { event: "*", schema: "public", table: "pd_plans" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_projects" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_months" }, cb).subscribe(); },
+    pdSubscribe(cb) { sb.channel("pd-live").on("postgres_changes", { event: "*", schema: "public", table: "pd_plans" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_projects" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_months" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_comments" }, cb).subscribe(); },
+    async pdLog(q) { let r = sb.from("pd_log").select("*").order("at", { ascending: false }).limit(200); if (q.row) r = r.eq("row_id", q.row); else if (q.month) r = r.eq("month", q.month); return ok(await r); },
+    async pdComments() { return ok(await sb.from("pd_comments").select("*").gte("at", new Date(Date.now() - 200 * 864e5).toISOString()).order("at").limit(5000)); },
+    async pdAddComment(row) { return ok(await sb.from("pd_comments").insert(row).select().single()); },
+    async pdDelComment(id) { ok(await sb.from("pd_comments").delete().eq("id", id)); },
+    async pdViews() { return ok(await sb.from("pd_views").select("*").order("created_at")); },
+    async pdSaveView(row) { return ok(await sb.from("pd_views").insert(row).select().single()); },
+    async pdDelView(id) { ok(await sb.from("pd_views").delete().eq("id", id)); },
     subscribe(cb, onState) {
       sb.channel("tt-live").on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, cb)
         .on("postgres_changes", { event: "*", schema: "public", table: "task_updates" }, cb)
@@ -267,6 +280,8 @@ const PERM_KEYS = ["calendar", "reports", "team", "templates", "create_tasks", "
   "share_tracker", "categories", "import_export", "notifications", "install", "dark_mode", "change_name", "change_picture", "change_username", "change_password", "change_email", "delete_account"];
 function paintPerms() { PERM_KEYS.forEach(k => document.body.classList.toggle("np-" + k, !allow(k))); if (!allow("board") && LAY.tasks === "board") LAY.tasks = "list"; }
 let fwdTree = new Map(); // your task id -> copies of it in other people's trackers (update 14)
+/* back guard for Production (see popstate) */
+let pdBackAt = 0, lastV = "", lastHref = ""; const skipHash = new Set();
 let sugg = [], teamSel = "", newTeamOpen = false, me = null, tasks = [], people = [], cats = [], profiles = [], templates = [], activity = [], notesBy = new Map(), fwd = new Map();
 const openUpd = new Set(), openCl = new Set();
 let scope = "mine", editing = null, loading = false, signup = false, lmode = LINK_RECOVERY ? "recover" : LINK_ERROR ? "forgot" : "", calMonth = null, repDays = 90;
@@ -473,7 +488,8 @@ function renderShell() {
   $("#menm").textContent = nm; $("#meem").textContent = jt; $("#meem").title = jt; $("#meem").hidden = !jt;
   const mini = $(".shell").classList.contains("mini"), sb = $(".sbtn");
   sb.innerHTML = ic(mini ? "chevr" : "chevl"); sb.title = sb.ariaLabel = mini ? "Expand sidebar" : "Collapse sidebar";
-  const n = attention() + newOthers().length + noteSugg().length + frToDecide().length;
+  let pdn = 0; try { pdn = window.PD && PD.bellCount ? PD.bellCount() : 0; } catch (e) {}
+  const n = attention() + newOthers().length + noteSugg().length + frToDecide().length + pdn;
   $$("[data-badge]").forEach(b => { b.hidden = !n; b.textContent = n > 99 ? "99+" : n; });
   $$('[data-act="bell"]').forEach(b => b.innerHTML = ic("bell"));
   $("#add").innerHTML = `${ic("plus")} New task`; $("#fab").innerHTML = ic("plus");
@@ -484,7 +500,7 @@ function render() {
   if (!api) { showLogin(); $("#lerr").textContent = "This copy is not connected to a database yet. Fill in config.js (see README)."; return; }
   if (!me) { showLogin(); return; }
   $("#login").hidden = true; $("#app").hidden = false;
-  const v = view();
+  const v = view(); lastV = v; lastHref = location.href;
   document.body.dataset.page = v; setTimeout(paintInstall, 0); setTimeout(saveState, 0);
   renderShell();
   const T = tasks.filter(inScope);
@@ -621,13 +637,14 @@ function bellPop() {
   if (bl.length) h += row("lock", pl(bl.length, "task") + " blocked", "Waiting for another task to finish", 'data-pf="blocked"');
   if (no.length) h += `<h4>New from others</h4>` + no.slice(0, 6).map(a => { const t = tById(a.task_id); return `<a href="#today" data-open="${t.id}">${av(a.author_name, 1)}<span><b>#${t.no} ${esc(t.title)}</b><br><span class="sub">${esc(a.author_name)}: ${esc(a.body)} · ${ago(a.created_at)}</span></span></a>`; }).join("");
   const ns = noteSugg(); if (ns.length) h += `<h4>New colleagues</h4><div class="sglist pops">${ns.slice(0, 6).map(a => sgRow(a, true)).join("")}</div>${ns.length > 6 ? `<a href="#team" data-gocol="1"><span class="sub">See all ${ns.length} under Colleagues</span></a>` : ""}`;
-  if (!od.length && !td.length && !aw.length && !bl.length && !no.length && !ns.length && !fq.length) h += `<div class="empty">All clear. Nothing needs you right now.</div>`;
+  let pdb = ""; try { pdb = window.PD && PD.bell ? PD.bell() : ""; } catch (e) { console.error(e); } h += pdb;
+  if (!od.length && !td.length && !aw.length && !bl.length && !no.length && !ns.length && !fq.length && !pdb) h += `<div class="empty">All clear. Nothing needs you right now.</div>`;
   return h + `</div>`;
 }
 function toggleBell(btn) {
   const host = $("#pop"), open = host.innerHTML !== "";
   try { host.innerHTML = open ? "" : bellPop(); } catch (e) { host.innerHTML = `<div class="pop"><div class="empty">Could not load notifications. Refresh the page.</div></div>`; console.error(e); }
-  if (!open) { ls.set("tt-seen-" + me.id, new Date().toISOString()); setTimeout(renderShell, 50); }
+  if (!open) { ls.set("tt-seen-" + me.id, new Date().toISOString()); try { if (window.PD && PD.bellSeen) PD.bellSeen(); } catch (e) {} setTimeout(renderShell, 50); }
 }
 
 /* =========================================================== popup alerts */
@@ -655,6 +672,7 @@ function checkAlerts() {
   const nFr = first ? [] : C.fr.filter(o => fresh(o.k)), nFd = first ? [] : C.frd.filter(o => fresh(o.k));
   [...C.od, ...C.asg, ...C.its, ...C.fr, ...C.frd].forEach(o => seen.add(o.k));
   ls.set(alertKey(), JSON.stringify({ seen: [...seen].slice(-800) }));
+  try { if (window.PD && PD.pops) PD.pops(popsOn() ? showAlert : null); } catch (e) { console.error(e); }
   if (!popsOn()) return;
   const giver = t => { const o = sugg.find(x => x.id === t.owner_id); return o ? o.full_name || o.email : ""; };
   if (nAs.length === 1) { const t = nAs[0].t; showAlert("new", "New task for you", `#${t.no} ${t.title}${giver(t) ? " · from " + giver(t) : ""}${t.due_date ? " · due " + fmt(t.due_date) : ""}`, { open: t.id }); }
@@ -669,16 +687,16 @@ function checkAlerts() {
 let alertN = 0;
 function showAlert(kind, title, body, go) {
   const box = $("#alerts"), id = "al" + (++alertN);
-  const act = go.open ? `data-alopen="${go.open}"` : go.scope ? `data-alscope="${go.scope}"` : `data-alflag="${go.flag}"`;
-  box.insertAdjacentHTML("afterbegin", `<div class="alert ${kind}" id="${id}" role="status"><span class="ai">${ic(kind === "od" ? "flag" : "bell")}</span><span class="grow"><b>${esc(title)}</b><span>${esc(body)}</span></span><span class="aa"><button class="btn sm pri" ${act} data-alid="${id}">${go.open ? "Open" : "View"}</button><button class="btn icon ghost sm" data-alx="${id}" aria-label="Dismiss">${ic("x")}</button></span></div>`);
+  const act = go.pd ? `data-alpd="${esc(go.pd)}"` : go.open ? `data-alopen="${go.open}"` : go.scope ? `data-alscope="${go.scope}"` : `data-alflag="${go.flag}"`;
+  box.insertAdjacentHTML("afterbegin", `<div class="alert ${kind}" id="${id}" role="status"><span class="ai">${ic(go.pd ? "factory" : kind === "od" ? "flag" : "bell")}</span><span class="grow"><b>${esc(title)}</b><span>${esc(body)}</span></span><span class="aa"><button class="btn sm pri" ${act} data-alid="${id}">${go.open || go.pd ? "Open" : "View"}</button><button class="btn icon ghost sm" data-alx="${id}" aria-label="Dismiss">${ic("x")}</button></span></div>`);
   [...box.children].slice(4).forEach(x => x.remove());
   const el = $("#" + id); let t = setTimeout(() => el && el.remove(), 15000);
   el.addEventListener("mouseenter", () => clearTimeout(t)); el.addEventListener("mouseleave", () => { t = setTimeout(() => el.remove(), 6000); });
-  sysNotify(title, body, go.open || null);
+  sysNotify(title, body, go.open || null, go.pd ? "production" : "");
 }
-async function sysNotify(title, body, taskId) {
+async function sysNotify(title, body, taskId, hash) {
   if (!("Notification" in window) || Notification.permission !== "granted" || ls.get("tt-sys") === "off" || (!document.hidden && document.hasFocus())) return;
-  const opts = { body, icon: "icon-192.png", badge: "icon-192.png", tag: "tt-" + (taskId || title), data: { id: taskId, url: location.pathname + (taskId ? "?open=" + taskId : "") } };
+  const opts = { body, icon: "icon-192.png", badge: "icon-192.png", tag: "tt-" + (taskId || title), data: { id: taskId, url: location.pathname + (taskId ? "?open=" + taskId : "") + (hash ? "#" + hash : "") } };
   try { const r = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (r) return r.showNotification(title, opts); new Notification(title, opts); } catch (e) {}
 }
 document.body.insertAdjacentHTML("beforeend", `<div id="alerts" aria-live="polite"></div>`);
@@ -1215,7 +1233,10 @@ function openPanel() { document.body.classList.add("p-open"); }
 let popIgnore = 0;
 const panelOpen = () => document.body.classList.contains("p-open");
 function snapState(extra) { return { tt: 1, v: view(), F: JSON.parse(JSON.stringify(F)), scope, teamSel, y: Math.round(window.scrollY || 0), layer: null, id: null, ...(extra || {}) }; }
-function saveState() { if (!me) return; const st = history.state && history.state.tt ? history.state : {}; try { history.replaceState(snapState({ layer: st.layer || null, id: st.id || null }), ""); } catch (e) {} }
+/* each history entry gets a rising number, so a Back can be told apart from opening a new page */
+const nextIx = () => { let n = 0; try { n = +sessionStorage.getItem("tt-ix") || 0; sessionStorage.setItem("tt-ix", ++n); } catch (e) { n = Date.now(); } return n; };
+let curIx = 0;
+function saveState() { if (!me) return; const st = history.state && history.state.tt ? history.state : {}; const ix = st.ix || nextIx(); curIx = ix; try { history.replaceState(snapState({ layer: st.layer || null, id: st.id || null, ix }), ""); } catch (e) {} }
 let scrollT = 0; window.addEventListener("scroll", () => { clearTimeout(scrollT); scrollT = setTimeout(saveState, 150); }, { passive: true });
 function closePanel(fromHistory) {
   const wasLayer = panelOpen() && history.state && history.state.layer === "panel";
@@ -1231,7 +1252,7 @@ async function openTask(id, preset) {
   if (!id && !canAssign()) { draft.person_id = null; draft.co_people = []; draft.checklist.forEach(x => { delete x.person_id; delete x.share; }); }
   const replacing = panelOpen() && history.state && history.state.layer === "panel";
   drawPanel(preset); openPanel();
-  if (!arguments[2]) { try { if (replacing) history.replaceState(snapState({ layer: "panel", id: id ? +id : null }), ""); else { saveState(); history.pushState(snapState({ layer: "panel", id: id ? +id : null }), ""); } } catch (e) {} }
+  if (!arguments[2]) { try { if (replacing) history.replaceState(snapState({ layer: "panel", id: id ? +id : null, ix: (history.state && history.state.ix) || curIx }), ""); else { saveState(); const ix = nextIx(); curIx = ix; history.pushState(snapState({ layer: "panel", id: id ? +id : null, ix }), ""); } } catch (e) {} }
   /* open at the top; on a keyboard device put the cursor in the update box without scrolling, on a phone don't pop the keyboard for an existing task */
   $("#pb").scrollTop = 0;
   const fine = matchMedia("(hover:hover) and (pointer:fine)").matches;
@@ -2650,6 +2671,7 @@ document.addEventListener("click", async e => {
   const itk = e.target.closest("[data-itick]"); if (itk) return;
   const alx = cl0("[data-alx]"); if (alx) { $("#" + alx.dataset.alx)?.remove(); return; }
   const alo = cl0("[data-alid]"); if (alo) { $("#" + alo.dataset.alid)?.remove();
+    if (alo.dataset.alpd) { if (window.PD && PD.go) PD.go(alo.dataset.alpd); return; }
     if (alo.dataset.alopen) { openTask(+alo.dataset.alopen); return; }
     if (alo.dataset.alscope) { scope = alo.dataset.alscope; F = { ...blankF() }; location.hash = "tasks"; render(); return; }
     if (alo.dataset.alflag) { scope = "mine"; F = { ...blankF(), flag: alo.dataset.alflag }; location.hash = "tasks"; render(); return; } }
@@ -2910,7 +2932,12 @@ document.addEventListener("click", () => setTimeout(badgeCheck, 400));
 let navAt = "";
 window.addEventListener("popstate", e => {
   if (popIgnore > 0) { popIgnore--; return; }
-  navAt = location.href; $("#pop").innerHTML = "";
+  const isBack = !!(e.state && e.state.ix && curIx && e.state.ix < curIx);
+  if (me && isBack && lastV === "production" && view() !== "production" && !$("#modal").classList.contains("open") && !panelOpen() && Date.now() - pdBackAt > 3000 && lastHref) {
+    pdBackAt = Date.now(); skipHash.add(location.href); skipHash.add(lastHref); popIgnore++; history.go(1);
+    toast("Press back again to leave Production"); return;
+  }
+  navAt = location.href; $("#pop").innerHTML = ""; if (e.state && e.state.ix) curIx = e.state.ix;
   if ($("#modal").classList.contains("open") && !RSN) closeModal();
   if (!me) return;
   const st = e.state;
@@ -2923,7 +2950,7 @@ window.addEventListener("popstate", e => {
     if (st.layer === "panel" && st.id && !keepPanel && tById(st.id)) openTask(st.id, undefined, true);
   } else { closeOrSave(true); render(); window.scrollTo(0, 0); saveState(); }
 });
-window.addEventListener("hashchange", () => { if (navAt === location.href) { navAt = ""; return; } closeOrSave(true); $("#pop").innerHTML = ""; if (me) render(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => { if (skipHash.has(location.href)) { skipHash.delete(location.href); return; } if (navAt === location.href) { navAt = ""; return; } closeOrSave(true); $("#pop").innerHTML = ""; if (me) render(); window.scrollTo(0, 0); });
 
 /* ---------- App updates ----------
    Every release stamps the same version into version.json and into the files. If the site has a newer
@@ -2971,6 +2998,6 @@ document.addEventListener("click", e => {
   if (view() === "profile") { if (avFrom) { avFrom = ""; history.back(); } else location.hash = avPrev && avPrev !== "profile" ? avPrev : "today"; return; }
   avFrom = view(); location.hash = "profile";
 }, true);
-window.TT = { api, me: () => me, allow, toast, ic, esc, openModal, closeModal, render: () => render(), view: () => view() };
+window.TT = { api, me: () => me, allow, toast, ic, esc, openModal, closeModal, render: () => render(), view: () => view(), people: () => profiles, showAlert: (k, t, b, g) => showAlert(k, t, b, g) };
 start();
 }
