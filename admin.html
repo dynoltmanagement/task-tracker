@@ -131,6 +131,14 @@ tr.click:hover td{background:var(--soft)}
 @keyframes updin{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
 @media(max-width:860px){.upd.pop{left:12px;right:12px;top:auto;bottom:calc(80px + env(safe-area-inset-bottom))}}
 @media(prefers-reduced-motion:reduce){.upd.pop{animation:none}}
+
+.apps{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:12px;background:var(--soft,#eff1f4);flex:none}
+.apps .app{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:9px;color:var(--mute,#6b7280);font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap}
+.apps .app svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.apps .app:hover{color:var(--ink,#16181c);background:var(--surface,#fff)}
+.apps .app.on{background:var(--surface,#fff);color:var(--ink,#16181c);box-shadow:0 1px 3px rgba(14,21,19,.12)}
+.apps .app.on svg{color:var(--brand-ink,#0d7a5b)}
+@media(max-width:700px){.apps .app span{display:none}.apps .app{padding:0 9px}}
 </style>
 </head>
 <body>
@@ -152,7 +160,7 @@ tr.click:hover td{background:var(--soft)}
   <header class="top">
     <img class="logo" src="logo.png" alt="Dynolt"><span class="tag">Admin console</span><span class="grow"></span>
     <span class="sub hide-sm" id="who"></span>
-    <a class="btn sm" href="./" title="The whole app with sample tasks">View app</a>
+    <nav class="apps" id="apps" aria-label="Switch part"></nav>
     <button class="btn sm" data-act="signout">Sign out</button>
   </header>
   <nav class="tabs" id="tabs"></nav>
@@ -163,6 +171,6 @@ tr.click:hover td{background:var(--soft)}
 <div class="toast" id="toast" role="status"></div>
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="admin.js?v=20261216123700"></script>
+<script src="admin.js?v=20261216124318"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 /* Dynolt Task Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261216123700";
+const TT_VERSION = "20261216124318";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -100,7 +100,8 @@ const IC = {
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   hist: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
-  minus: '<path d="M5 12h14"/>'
+  minus: '<path d="M5 12h14"/>',
+  shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6L12 3z"/><path d="m9 12 2 2 4-4"/>'
 };
 const ic = (n, cls) => `<svg class="i${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
 
@@ -475,14 +476,24 @@ const undoTo = t => () => api.updateTask(t.id, { status: t.status, validated: !!
 const VIEWS = { profile: ["My profile", "team"], today: ["Today", "home"], tasks: ["Tasks", "tasks"], calendar: ["Calendar", "cal"], reports: ["Reports", "chart"], production: ["Production", "factory"], team: ["Team", "team"], templates: ["Templates", "tpl"], settings: ["Settings", "gear"], accounts: ["Accounts", "invite"], more: ["More", "more"] };
 function view() { const v = (location.hash || "#today").slice(1); if (v === "accounts") return "today"; if (PAGE_PERM[v] && !allow(v)) return "today"; return VIEWS[v] ? v : "today"; }
 function attention() { const T = tasks.filter(mine); return T.filter(dropReq).length + T.filter(t => flag(t) === "Overdue").length + T.filter(dueToday).length + T.filter(awaiting).length; }
+function appsHtml(v) {
+  const A = [["tasks", "Task tracker", "#" + (v !== "production" ? v : (ls.get("tt-lastv") || "today")), "tasks", v !== "production"]];
+  if (allow("production")) A.push(["production", "Production", "#production", "factory", v === "production"]);
+  if (isAdmin()) A.push(["admin", "Admin console", "admin.html", "shield", false]);
+  if (A.length < 2) return "";
+  return A.map(([k, l, h, i, on]) => `<a href="${h}" class="app${on ? " on" : ""}" data-app="${k}" title="${l}" aria-label="${l}"${on ? ' aria-current="page"' : ""}>${ic(i)}<span class="al">${l}</span></a>`).join("");
+}
 function renderShell() {
   const v = view(), T = tasks.filter(t => mine(t) || (!canAssign() && forMe(t)));
-  const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["calendar"], ["reports"], ["production"], ["team", team().length], ["templates", templates.length || ""], ["settings"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
+  const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["calendar"], ["reports"], ["team", team().length], ["templates", templates.length || ""], ["settings"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
   const mi = nav.findIndex(([k]) => ["team", "templates", "settings"].includes(k));
   $("#nav").innerHTML = nav.map(([k, c], i) => `${i === mi ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("")
-    + (isAdmin() ? `<a href="admin.html" title="Admin console">${ic("invite")}<span class="nl">Admin console</span></a>` : "");
+    ;
+  /* switch between the three parts: task tracker, production, admin console */
+  if (v !== "production") ls.set("tt-lastv", v);
+  const ah = appsHtml(v); ["#apps", "#apps2"].forEach(sel => { const e = $(sel); if (e) { e.innerHTML = ah; e.hidden = !ah; } }); document.body.classList.toggle("has-apps", !!ah);
   paintPerms();
-  $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile", "production"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
+  $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
   const nm = me.full_name || me.email;
   $("#meav").innerHTML = meAv(); const mav = $("#mav"); if (mav) mav.innerHTML = meAv("sm");
   $$("a.melink, a#mav").forEach(x => { const on = v === "profile"; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); x.title = on ? "Close my profile" : "My profile"; x.setAttribute("aria-label", x.title); });
@@ -1224,6 +1235,7 @@ function viewMore() {
   const items = [["profile", "My profile", "Photo, account, password"], ["calendar", "Calendar", "Due dates by day"], ["reports", "Reports", "How the team is delivering"], ["production", "Production", "Production and dispatch plan, entries and reports"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
   if (isAdmin()) items.push(["admin.html", "Admin console", "Accounts, permissions, sign-up, email requests"]);
   return `<div class="tlist">${items.map(([k, l, s]) => `<a href="${k.endsWith(".html") ? k : "#" + k}" class="trow" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--ink)">${ic(k.endsWith(".html") ? "invite" : VIEWS[k][1])}<span><b>${l}</b><br><span class="sub">${s}</span></span></a>`).join("")}
+    ${allow("install") ? `<button class="trow" data-act="install" style="grid-template-columns:28px 1fr;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:inherit;cursor:pointer"${isStandalone() ? " hidden" : ""}>${ic("dl")}<span><b>Download app</b><br><span class="sub">Put the tracker on your home screen</span></span></button>` : ""}
     <button class="trow out" data-act="signout" style="grid-template-columns:28px 1fr;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:inherit;cursor:pointer">${ic("out")}<span><b>Sign out</b><br><span class="sub">${esc(me.email)}</span></span></button></div>`;
 }
 

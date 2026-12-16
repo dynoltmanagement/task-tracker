@@ -1199,7 +1199,8 @@ html:root body #nav.fl a,html:root body #nav.fl a.on{border-bottom-color:transpa
 @media(max-width:860px){.pd-xs,.pd-xc{grid-template-columns:1fr}}
 /* Produced / Dispatched: box colour shows how the day went against its plan */
 :root{--st-ok:#dff5ec;--st-ok-i:#0d6e52;--st-sh:#fdf0d5;--st-sh-i:#9a5b00;--st-mi:#fde4e4;--st-mi-i:#b42318;--st-ex:#e3ecfd;--st-ex-i:#1e4fbf}
-:root[data-mode=dark]{--st-ok:#123a2e;--st-ok-i:#5fe0b4;--st-sh:#3b2c10;--st-sh-i:#f5c46a;--st-mi:#3d1a1c;--st-mi-i:#ff9b9b;--st-ex:#18284a;--st-ex-i:#9dbcff}
+:root[data-mode=dark]{--st-ok:#1c6a51;--st-ok-i:#d6fff0;--st-sh:#7a5416;--st-sh-i:#ffe7b3;--st-mi:#7d2a2e;--st-mi-i:#ffd9d9;--st-ex:#2a4a8c;--st-ex-i:#e0ebff}
+:root[data-mode=dark] #pd .pd-g td.pd-c.st-miss .pd-ph{opacity:1}:root[data-mode=dark] #pd .pd-g td.pd-c.st-due{background-image:repeating-linear-gradient(135deg,#2d333d 0 4px,transparent 4px 8px)}
 #pd .pd-g td.pd-c.st-met{background-color:var(--st-ok)!important;color:var(--st-ok-i);font-weight:600}
 #pd .pd-g td.pd-c.st-short{background-color:var(--st-sh)!important;color:var(--st-sh-i);font-weight:600}
 #pd .pd-g td.pd-c.st-miss{background-color:var(--st-mi)!important;color:var(--st-mi-i)}
@@ -1483,10 +1484,31 @@ html:root body .toast{z-index:50}
 @media(max-width:860px){.upd.pop{left:12px;right:12px;top:auto;bottom:calc(80px + env(safe-area-inset-bottom))}}
 @media(prefers-reduced-motion:reduce){.upd.pop{animation:none}}
 
+/* switch between the task tracker, production and the admin console */
+.apps{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:12px;background:var(--soft);flex:none;margin-left:auto}
+.apps[hidden]{display:none!important}
+.apps .app{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:9px;color:var(--mute);font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap}
+.apps .app .i{width:17px;height:17px}
+.apps .app:hover{color:var(--ink);background:var(--surface)}
+.apps .app.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(14,21,19,.12)}
+.apps .app.on .i{color:var(--brand-ink)}
+:root[data-mode=dark] .apps .app.on{background:var(--raise);box-shadow:0 1px 3px rgba(0,0,0,.4)}
+@media(max-width:1360px){.side .apps .app .al{display:none}.side .apps .app{padding:0 10px}}
+.mtop .apps{margin:0 2px 0 0;padding:2px}.mtop .apps .al{display:none}.mtop .apps .app{height:32px;padding:0 8px}
+
+/* Production is its own part: the task tracker's links, search and new-task button step aside */
+html:root:root body[data-page=production] .side .nav,html:root:root body[data-page=production] .top .search,html:root:root body[data-page=production] #add,html:root:root body[data-page=production] .tabbar{display:none!important}
 /* header icons: plain round icons, no boxes, in light and dark; sign out is a soft red circle */
 html:root:root:root body .mtop .btn.icon{width:40px!important;height:40px!important;min-width:40px!important}
 html:root:root:root body :is(.side .me .mode,.top .refbtn,.top [data-act=bell],.mtop .btn.icon){border:0!important;background:transparent!important;box-shadow:none!important;border-radius:50%!important}
 html:root:root:root body :is(.side .me .mode,.top .refbtn,.top [data-act=bell],.mtop .btn.icon):hover{background:var(--soft)!important}
+/* phones: with the part switcher in the header, everything stays on one row */
+.mtop .logo{flex:none}
+@media(max-width:860px){html:root:root:root body.has-apps .mtop{gap:4px!important;padding-left:10px!important;padding-right:10px!important}
+  html:root:root:root body.has-apps .mtop .logo{height:16px!important;width:auto!important}
+  html:root:root:root:root body.has-apps .mtop .btn.icon{width:34px!important;min-width:34px!important;height:34px!important}
+  html:root:root:root:root body.has-apps .mtop [data-act=install]{display:none!important}
+  html:root:root body.has-apps .mtop .mavlink{width:36px;height:36px}}
 html:root:root:root body .side .me .meout{border:0!important;box-shadow:none!important;border-radius:50%!important;background:var(--red-soft)!important;color:var(--red-ink)!important}
 html:root:root:root body .side .me .meout:hover{background:var(--red)!important;color:#fff!important}
 /* the profile picture's ring sits on the round picture itself, so it is a circle on every screen */
@@ -1519,12 +1541,13 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
   <aside class="side">
     <div class="shead"><img class="logo logo-l" src="logo.png" alt="Dynolt"><img class="logo logo-d" src="logo-dark.png" alt="Dynolt"><img class="logo-m" src="icon.png" alt="Dynolt"><button class="btn icon ghost sbtn" data-act="sidemini" aria-label="Collapse sidebar" title="Collapse sidebar"></button></div>
     <nav class="nav" id="nav"></nav>
+    <nav class="apps" id="apps" aria-label="Switch part" hidden></nav>
     <button class="btn installbtn" data-act="install" hidden><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span class="lbl">Download app</span></button>
     <div class="me"><a href="#profile" class="melink" title="My profile"><span id="meav"></span><div class="who2"><div class="nm" id="menm"></div><div class="tiny" id="meem"></div></div></a><button class="btn icon ghost mode" aria-label="Dark mode"></button><button class="btn icon ghost meout" data-act="signout" aria-label="Sign out" title="Sign out"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></button></div>
     <div class="sgrip" title="Drag to resize. Double-click to reset." aria-hidden="true"></div>
   </aside>
   <div class="main">
-    <div class="mtop"><img class="logo logo-l" src="logo.png" alt="Dynolt"><img class="logo logo-d" src="logo-dark.png" alt="Dynolt"><span class="grow"></span><button class="btn icon ghost" data-act="install" aria-label="Download app" title="Download app" hidden><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></button><button class="btn icon ghost refbtn" data-act="refresh" data-live aria-label="Refresh" title="Refresh"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg></button><button class="btn icon ghost mode" aria-label="Dark mode"></button><div class="bellw"><button class="btn icon ghost" data-act="bell" aria-label="Notifications"></button><span class="badge" data-badge hidden></span></div><a href="#profile" id="mav" class="mavlink" aria-label="My profile"></a></div>
+    <div class="mtop"><img class="logo logo-l" src="logo.png" alt="Dynolt"><img class="logo logo-d" src="logo-dark.png" alt="Dynolt"><span class="grow"></span><nav class="apps" id="apps2" aria-label="Switch part" hidden></nav><button class="btn icon ghost" data-act="install" aria-label="Download app" title="Download app" hidden><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></button><button class="btn icon ghost refbtn" data-act="refresh" data-live aria-label="Refresh" title="Refresh"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg></button><button class="btn icon ghost mode" aria-label="Dark mode"></button><div class="bellw"><button class="btn icon ghost" data-act="bell" aria-label="Notifications"></button><span class="badge" data-badge hidden></span></div><a href="#profile" id="mav" class="mavlink" aria-label="My profile"></a></div>
     <header class="top">
       <div class="grow"><h1 id="ptitle"></h1><span class="sub" id="psub"></span></div>
       <label class="search"><span class="sr" hidden>Search</span><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="q" placeholder="Search tasks  (press /)"></label>
@@ -1549,7 +1572,7 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=20261216123700"></script>
-<script src="prod.js?v=20261216123700"></script>
+<script src="app.js?v=20261216124318"></script>
+<script src="prod.js?v=20261216124318"></script>
 </body>
 </html>
