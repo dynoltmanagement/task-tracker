@@ -15,9 +15,13 @@ const PERMS = [
     ["recurring", "Repeating tasks"], ["blocked_by", "\"Blocked by\" links"], ["attachments", "Attachments"], ["assign_others", "Give tasks to other people"], ["forward", "Forward and split shared tasks"], ["forward_free", "Forward without the assigner's approval"], ["email", "Email tasks"]]],
   ["Team and data", [["share_tracker", "Let team members sign in to see their tasks"], ["categories", "Add and remove categories"], ["import_export", "Import, export, backup and restore"]]],
   ["App", [["notifications", "Notifications bell"], ["install", "Download the app"], ["dark_mode", "Switch light and dark mode"]]],
+  ["Private pages (off unless ticked)", [["production", "Production & dispatch planner. Each person sees only their own"]]],
   ["Own account", [["change_name", "Change own name"], ["change_picture", "Change profile picture"], ["change_username", "Change own username"], ["change_password", "Change own password"], ["change_email", "Request an email change"], ["delete_account", "Delete own account"]]],
 ];
 const ALLKEYS = PERMS.flatMap(g => g[1].map(x => x[0]));
+/* opt-in keys are off unless set to true; every other key is on unless set to false */
+const OPTIN = new Set(["production"]);
+const isOn = (P, k) => OPTIN.has(k) ? (P || {})[k] === true : (P || {})[k] !== false;
 
 function makeApi() {
   if (!window.supabase || !cfg.SUPABASE_URL) return null;
@@ -57,7 +61,7 @@ const titleOf = id => (titles || []).find(t => t.id === id) || null;
 const titleName = p => (titleOf(p.job_title_id) || {}).name || "";
 /* what a person can use: their title's switches, then anything set for that one person */
 const effPerms = p => ({ ...((titleOf(p.job_title_id) || {}).perms || {}), ...(p.perms || {}) });
-const offCount = P => Object.values(P || {}).filter(v => v === false).length;
+const offCount = P => Object.entries(P || {}).filter(([k, v]) => v === false && !OPTIN.has(k)).length;
 const titleList = (id, value) => `<input type="text" id="${id}" list="${id}-dl" value="${esc(value || "")}" placeholder="e.g. Quality Engineer" maxlength="60"><datalist id="${id}-dl">${(titles || []).map(t => `<option value="${esc(t.name)}"></option>`).join("")}</datalist>`;
 
 const errMsg = e => { const m = (e && e.message) || String(e); const k = m.match(/^TT_[A-Z_]+:\s*(.*)$/s); if (k) return k[1][0].toUpperCase() + k[1].slice(1); if (/invalid login/i.test(m)) return "Wrong email, username or password."; if (/jwt|expired/i.test(m)) return "Your sign-in has expired. Sign in again."; return m; };
@@ -113,7 +117,7 @@ function vAccounts() {
     </tbody></table></div></div>`;
 }
 const permBoxes = (prefix, perms) => `<div class="row" style="gap:6px;margin-top:6px"><span class="sub grow">Ticked means they can use it. Today, Tasks, Settings and My profile are always available. Admins always have everything.</span><button class="btn sm" type="button" data-pall="${prefix}" data-v="1">Tick all</button><button class="btn sm" type="button" data-pall="${prefix}" data-v="0">Untick all</button></div>`
-  + PERMS.map(([g, items], gi) => `<div class="ptitle row" style="gap:8px;margin-top:16px"><span class="grow">${g}</span><button class="linkb" type="button" data-pgrp="${prefix}:${gi}" data-v="1">All</button><button class="linkb" type="button" data-pgrp="${prefix}:${gi}" data-v="0">None</button></div><div class="perms">${items.map(([k, l]) => `<label class="chk"><input type="checkbox" data-${prefix}="${k}" data-g="${gi}"${(perms || {})[k] === false ? "" : " checked"}> ${l}</label>`).join("")}</div>`).join("");
+  + PERMS.map(([g, items], gi) => `<div class="ptitle row" style="gap:8px;margin-top:16px"><span class="grow">${g}</span><button class="linkb" type="button" data-pgrp="${prefix}:${gi}" data-v="1">All</button><button class="linkb" type="button" data-pgrp="${prefix}:${gi}" data-v="0">None</button></div><div class="perms">${items.map(([k, l]) => `<label class="chk"><input type="checkbox" data-${prefix}="${k}" data-g="${gi}"${isOn(perms, k) ? " checked" : ""}> ${l}</label>`).join("")}</div>`).join("");
 const genPw = () => { const c = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; const a = new Uint32Array(12); crypto.getRandomValues(a); return [...a].map(n => c[n % c.length]).join("") + "!7"; };
 function vTitles() {
   if (titles === null) return `<div class="card glass"><h2>Job titles</h2><div class="empty">Job titles need the latest database update (update_16.sql). Run it in Supabase, then reload.</div></div>`;
@@ -201,7 +205,7 @@ function drawUser(id) {
   $("#shade").classList.add("open"); $("#drawer").classList.add("open");
 }
 function closeDrawer() { openId = null; openTitle = null; $("#shade").classList.remove("open"); $("#drawer").classList.remove("open"); }
-const readPerms = prefix => { const o = {}; $$(`[data-${prefix}]`).forEach(c => { if (!c.checked) o[c.dataset[prefix]] = false; }); return o; };
+const readPerms = prefix => { const o = {}; $$(`[data-${prefix}]`).forEach(c => { const k = c.dataset[prefix]; if (OPTIN.has(k)) { if (c.checked) o[k] = true; } else if (!c.checked) o[k] = false; }); return o; };
 
 /* ---------------- actions ---------------- */
 async function act(fn, okMsg, btn) {
@@ -211,7 +215,7 @@ async function act(fn, okMsg, btn) {
 }
 document.addEventListener("click", async e => {
   const pa = e.target.closest("[data-pall],[data-pgrp]");
-  if (pa) { const on = pa.dataset.v === "1"; if (pa.dataset.pall) $$(`[data-${pa.dataset.pall}]`).forEach(c => c.checked = on); else { const [pre, gi] = pa.dataset.pgrp.split(":"); $$(`[data-${pre}][data-g="${gi}"]`).forEach(c => c.checked = on); } return; }
+  if (pa) { const on = pa.dataset.v === "1"; if (pa.dataset.pall) $$(`[data-${pa.dataset.pall}]`).forEach(c => { if (!OPTIN.has(c.dataset[pa.dataset.pall])) c.checked = on; }); else { const [pre, gi] = pa.dataset.pgrp.split(":"); $$(`[data-${pre}][data-g="${gi}"]`).forEach(c => c.checked = on); } return; }
   const t = e.target.closest("[data-tab],[data-user],[data-title],[data-act],[data-approve],[data-reject]"); if (!t) return;
   if (t.dataset.tab) { tab = t.dataset.tab; closeDrawer(); render(); return; }
   if (t.dataset.user) { openTitle = null; openId = t.dataset.user; drawUser(openId); return; }
@@ -257,7 +261,7 @@ document.addEventListener("click", async e => {
     case "demail": { const v = $("#d-email").value.trim().toLowerCase(); if (v === (p.email || "").toLowerCase()) return toast("That is already their email"); await act(() => api.fn("change_email", { user_id: p.id, email: v }), `Email changed to ${v}`, t); return; }
     case "dpw": { const v = $("#d-pw").value; if (v.length < 8) return toast("Use a password of at least 8 characters"); if (await act(() => api.fn("set_password", { user_id: p.id, password: v }), "Password set. Share it with them privately.", t)) $("#d-pw") && ($("#d-pw").value = ""); return; }
     case "dperms": { const base = titles ? ((titleOf(p.job_title_id) || {}).perms || {}) : null, o = {};
-      if (base) $$("[data-dp]").forEach(c => { const k = c.dataset.dp; if (c.checked !== (base[k] !== false)) o[k] = c.checked; });
+      if (base) $$("[data-dp]").forEach(c => { const k = c.dataset.dp; if (c.checked !== isOn(base, k)) o[k] = c.checked; });
       await act(() => api.setPerms(p.id, base ? o : readPerms("dp")), "Permissions saved. They apply the next time the tracker loads for them.", t); return; }
     case "dmatch": await act(() => api.setPerms(p.id, {}), "Now matches their job title", t); return;
     case "dtitle": { const v = $("#d-title").value.trim(); if (v.length < 2) return toast("Enter a job title"); if (v.toLowerCase() === titleName(p).toLowerCase()) return toast("That is already their job title"); await act(() => api.setTitle(p.id, v), `Job title set to ${v}`, t); return; }

@@ -61,6 +61,7 @@ async function setAvatar(v, msg) {
 const av = (n, sm) => `<span class="av${sm ? " sm" : ""}" style="${avStyle(n)}">${esc(initials(n))}</span>`;
 const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const IC = {
+  factory: '<path d="M3 21V10l5 3V10l5 3V10l5 3V4h3v17z"/><path d="M7 17h2M12 17h2M17 17h2"/>',
   home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   tasks: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
@@ -168,6 +169,14 @@ function makeApi() {
     async upload(owner, taskId, file) { const safe = file.name.replace(/[^\w.\- ]+/g, "_").slice(-90); ok(await B().upload(`${owner}/${taskId}/${Date.now()}_${safe}`, file, { upsert: false })); },
     async fileUrl(owner, taskId, name) { return ok(await B().createSignedUrl(`${owner}/${taskId}/${name}`, 600)).signedUrl; },
     async removeFile(owner, taskId, name) { ok(await B().remove([`${owner}/${taskId}/${name}`])); },
+    /* production planner (update 19): private rows, owner only */
+    async pdLoad() { const [p, l, m] = await Promise.all([sb.from("pd_projects").select("*").order("code"), sb.from("pd_plans").select("*").order("month"), sb.from("pd_months").select("*")]); return { projects: ok(p), plans: ok(l), months: ok(m) }; },
+    async pdSaveProject(row) { return ok(await (row.id ? sb.from("pd_projects").update(row).eq("id", row.id) : sb.from("pd_projects").insert(row)).select().single()); },
+    async pdDeleteProject(id) { ok(await sb.from("pd_projects").delete().eq("id", id)); },
+    async pdSavePlan(row) { return ok(await (row.id ? sb.from("pd_plans").update(row).eq("id", row.id) : sb.from("pd_plans").insert(row)).select().single()); },
+    async pdDeletePlan(id) { ok(await sb.from("pd_plans").delete().eq("id", id)); },
+    async pdSaveMonth(month, off) { ok(await sb.from("pd_months").upsert({ month, off }, { onConflict: "owner,month" })); },
+    pdSubscribe(cb) { sb.channel("pd-live").on("postgres_changes", { event: "*", schema: "public", table: "pd_plans" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_projects" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_months" }, cb).subscribe(); },
     subscribe(cb, onState) {
       sb.channel("tt-live").on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, cb)
         .on("postgres_changes", { event: "*", schema: "public", table: "task_updates" }, cb)
@@ -231,11 +240,12 @@ let preview = null;
 const isAdmin = () => !!(me && me.is_admin && !preview);
 /* Admin-controlled access. A key set to false in the person's perms switches that page or feature off.
    Site-wide switches (app_settings) can also turn off password and email changes for everyone. */
-const PAGE_PERM = { calendar: 1, reports: 1, team: 1, templates: 1 };
+const PAGE_PERM = { calendar: 1, reports: 1, team: 1, templates: 1, production: 1 };
 /* A person's switches = their job title's switches, then anything the admin set for that one person. */
 const titleOf = id => (jobTitles || []).find(x => x.id === id) || null;
 const effPerms = p => ({ ...((titleOf(p && p.job_title_id) || {}).perms || {}), ...((p && p.perms) || {}) });
 function allow(k) {
+  if (k === "production") { if (!me) return false; const Q = preview ? preview.perms : effPerms(me); return !!(Q && Q.production === true); }
   if (!me) return true;
   if (me.is_admin && !preview) return true;
   const P = preview ? preview.perms : effPerms(me);
@@ -442,17 +452,17 @@ function errMsg(e) {
 const undoTo = t => () => api.updateTask(t.id, { status: t.status, validated: !!t.validated && t.status === "Completed" });
 
 /* =========================================================== shell */
-const VIEWS = { profile: ["My profile", "team"], today: ["Today", "home"], tasks: ["Tasks", "tasks"], calendar: ["Calendar", "cal"], reports: ["Reports", "chart"], team: ["Team", "team"], templates: ["Templates", "tpl"], settings: ["Settings", "gear"], accounts: ["Accounts", "invite"], more: ["More", "more"] };
+const VIEWS = { profile: ["My profile", "team"], today: ["Today", "home"], tasks: ["Tasks", "tasks"], calendar: ["Calendar", "cal"], reports: ["Reports", "chart"], production: ["Production", "factory"], team: ["Team", "team"], templates: ["Templates", "tpl"], settings: ["Settings", "gear"], accounts: ["Accounts", "invite"], more: ["More", "more"] };
 function view() { const v = (location.hash || "#today").slice(1); if (v === "accounts") return "today"; if (PAGE_PERM[v] && !allow(v)) return "today"; return VIEWS[v] ? v : "today"; }
 function attention() { const T = tasks.filter(mine); return T.filter(dropReq).length + T.filter(t => flag(t) === "Overdue").length + T.filter(dueToday).length + T.filter(awaiting).length; }
 function renderShell() {
   const v = view(), T = tasks.filter(t => mine(t) || (!canAssign() && forMe(t)));
-  const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["calendar"], ["reports"], ["team", team().length], ["templates", templates.length || ""], ["settings"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
+  const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["calendar"], ["reports"], ["production"], ["team", team().length], ["templates", templates.length || ""], ["settings"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
   const mi = nav.findIndex(([k]) => ["team", "templates", "settings"].includes(k));
   $("#nav").innerHTML = nav.map(([k, c], i) => `${i === mi ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("")
     + (isAdmin() ? `<a href="admin.html" title="Admin console">${ic("invite")}<span class="nl">Admin console</span></a>` : "");
   paintPerms();
-  $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
+  $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile", "production"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
   const nm = me.full_name || me.email;
   $("#meav").innerHTML = meAv(); const mav = $("#mav"); if (mav) mav.innerHTML = meAv("sm");
   const jt = (titleOf(me.job_title_id) || {}).name || ""; /* sidebar card: name and job title only */
@@ -474,9 +484,10 @@ function render() {
   document.body.dataset.page = v; setTimeout(paintInstall, 0); setTimeout(saveState, 0);
   renderShell();
   const T = tasks.filter(inScope);
-  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. They sign in only if you let them."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""] };
+  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. They sign in only if you let them."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""], production: ["Production & dispatch", "Private to you. Nobody else can open it."] };
   $("#ptitle").textContent = titles[v][0]; $("#psub").textContent = titles[v][1];
   const ae = document.activeElement, keep = ae && ae.id === "q2" ? ae.selectionStart : null;
+  if (v === "production") { if (!window.PD) { $("#page").innerHTML = ""; setTimeout(() => { if (window.PD && view() === "production") render(); }, 60); } else if (!PD.busy()) { $("#page").innerHTML = PD.view(); PD.after(); } paintTitleGate(); return; }
   $("#page").innerHTML = { today: viewToday, tasks: viewTasks, calendar: viewCalendar, reports: viewReports, team: viewTeam, templates: viewTemplates, settings: viewSettings, more: viewMore, profile: viewProfile }[v]();
   if (keep !== null && $("#q2")) { const i = $("#q2"); i.focus(); i.setSelectionRange(keep, keep); }
   paintTitleGate();
@@ -1186,7 +1197,7 @@ function viewSettings() {
     <li class="kbhint">Press <b>/</b> to search and <b>N</b> for a new task.</li></ol></div></div></div>`;
 }
 function viewMore() {
-  const items = [["profile", "My profile", "Photo, account, password"], ["calendar", "Calendar", "Due dates by day"], ["reports", "Reports", "How the team is delivering"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
+  const items = [["profile", "My profile", "Photo, account, password"], ["calendar", "Calendar", "Due dates by day"], ["reports", "Reports", "How the team is delivering"], ["production", "Production", "Your private production & dispatch planner"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
   if (isAdmin()) items.push(["admin.html", "Admin console", "Accounts, permissions, sign-up, email requests"]);
   return `<div class="tlist">${items.map(([k, l, s]) => `<a href="${k.endsWith(".html") ? k : "#" + k}" class="trow" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--ink)">${ic(k.endsWith(".html") ? "invite" : VIEWS[k][1])}<span><b>${l}</b><br><span class="sub">${s}</span></span></a>`).join("")}
     <button class="trow out" data-act="signout" style="grid-template-columns:28px 1fr;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:inherit;cursor:pointer">${ic("out")}<span><b>Sign out</b><br><span class="sub">${esc(me.email)}</span></span></button></div>`;
@@ -2909,5 +2920,6 @@ window.addEventListener("popstate", e => {
   } else { closeOrSave(true); render(); window.scrollTo(0, 0); saveState(); }
 });
 window.addEventListener("hashchange", () => { if (navAt === location.href) { navAt = ""; return; } closeOrSave(true); $("#pop").innerHTML = ""; if (me) render(); window.scrollTo(0, 0); });
+window.TT = { api, me: () => me, allow, toast, ic, esc, openModal, closeModal, render: () => render(), view: () => view() };
 start();
 }
