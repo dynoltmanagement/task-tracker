@@ -1265,8 +1265,7 @@ html:root body #nav.fl a,html:root body #nav.fl a.on{border-bottom-color:transpa
 #pd .pd-g thead .pd-d:not(.ro){}#pd .pd-wrap:not([data-edit]) .pd-g thead .pd-d{cursor:pointer}#pd .pd-wrap:not([data-edit]) .pd-g thead .pd-d:hover span{text-decoration:underline}
 @media(max-width:860px){#pd .pd-yp .pd-yp1{min-width:130px;max-width:130px}#pd .pd-yname{max-width:120px}#pd .pd-yp1 .linkb{float:none;display:block;margin:2px 0 0}}
 /* ---- update 22: sections, two plans, filters, quick entry, comments, history ---- */
-html,body{overscroll-behavior-x:none}
-.tw{overscroll-behavior-x:contain}
+.tw,.seg,#nav,.pd-chips,.pd-modes{overscroll-behavior-x:contain}
 #pd .pd-modes{flex:none}
 #pd .pd-fbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;position:relative}
 #pd .pd-search{display:flex;align-items:center;gap:6px;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);min-width:230px;margin:0}
@@ -1533,6 +1532,8 @@ html:root body .apps.flov>.app .i{color:var(--brand-ink)!important}
 
 /* Production is its own part: the task tracker's links, search and new-task button step aside */
 html:root:root body[data-page=production] .side .nav,html:root:root body[data-page=production] .top .search,html:root:root body[data-page=production] #add,html:root:root body[data-page=production] .tabbar{display:none!important}
+/* My profile is shared by every part: no part links on it */
+html:root:root body[data-page=profile] .side .nav,html:root:root body[data-page=profile] .top .search,html:root:root body[data-page=profile] #add,html:root:root body[data-page=profile] .tabbar,html:root:root body[data-page=profile] .fab{display:none!important}
 /* header icons: plain round icons, no boxes, in light and dark; sign out is a soft red circle */
 html:root:root:root body .mtop .btn.icon{width:40px!important;height:40px!important;min-width:40px!important}
 html:root:root:root body :is(.side .me .mode,.top .refbtn,.top [data-act=bell],.mtop .btn.icon){border:0!important;background:transparent!important;box-shadow:none!important;border-radius:50%!important}
@@ -1607,7 +1608,7 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=20261216125856"></script>
-<script src="prod.js?v=20261216125856"></script>
+<script src="app.js?v=20261216130753"></script>
+<script src="prod.js?v=20261216130753"></script>
 </body>
 </html>

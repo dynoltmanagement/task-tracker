@@ -1,7 +1,7 @@
 /* Dynolt Task Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261216125856";
-if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
+const TT_VERSION = "20261216130753";
+if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
 const LINK_RECOVERY = /(^|[#&])type=recovery(&|$)/.test(LINK_HASH);
@@ -290,6 +290,8 @@ function partHint() { if (Date.now() - hintAt < 4000) return; hintAt = Date.now(
 /* the page's first history entry becomes a guard; Back from the first page lands on it and is sent forward again */
 function setGuard() {
   if (guardSet) return; guardSet = true;
+  /* after a reload the page's history is already set up: keep it, so Back still reaches the earlier pages */
+  if (history.state && (history.state.tt || history.state.ttguard)) return;
   try { const st = history.state || {}; history.replaceState({ ttguard: 1 }, "", location.href); history.pushState({ ...st, ix: 0 }, "", location.href); } catch (e) {}
 }
 let sugg = [], teamSel = "", newTeamOpen = false, me = null, tasks = [], people = [], cats = [], profiles = [], templates = [], activity = [], notesBy = new Map(), fwd = new Map();
@@ -484,7 +486,7 @@ const VIEWS = { profile: ["My profile", "team"], today: ["Dashboard", "home"], t
 function view() { const v = (location.hash || "#today").slice(1); if (v === "accounts") return "today"; if (PAGE_PERM[v] && !allow(v)) return "today"; return VIEWS[v] ? v : "today"; }
 function attention() { const T = tasks.filter(mine); return T.filter(dropReq).length + T.filter(t => flag(t) === "Overdue").length + T.filter(dueToday).length + T.filter(awaiting).length; }
 function appsHtml(v) {
-  const part = partOf(v) || curPart || "tasks";
+  const part = partOf(v);
   const A = [["tasks", "Task tracker", "#" + (partOf(v) === "tasks" ? v : (ls.get("tt-lastv") || "today")), "tasks", part === "tasks"]];
   if (allow("production")) A.push(["production", "Production", "#production", "factory", part === "production"]);
   if (isAdmin()) A.push(["admin", "Admin console", "admin.html", "shield", false]);
@@ -3031,6 +3033,14 @@ addEventListener("online", () => checkUpdate(false));
   document.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== " ") return; const el = document.activeElement; if (!el || !el.matches || !el.matches(SEL) || skip(el)) return; el.classList.remove("tt-jr"); void el.offsetWidth; el.classList.add("tt-jr"); }, true);
   document.addEventListener("animationend", e => { if (e.animationName === "ttJelly") e.target.classList.remove("tt-jr"); }, true);
 })();
+/* My profile belongs to no part. Switching part from it closes it and drops it from history, so going back to a
+   part never shows the profile again. */
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest(".apps a.app"); if (!a || !me || view() !== "profile") return;
+  e.preventDefault(); e.stopPropagation();
+  const href = a.getAttribute("href"); if (/^admin\.html/.test(href)) { location.replace(href); return; }
+  avFrom = ""; location.replace(location.pathname + location.search + href);
+}, true);
 /* The Dynolt logo goes to the dashboard of the part you are in: the tracker's Dashboard, or Production's Dashboard. */
 document.addEventListener("click", e => {
   const l = e.target.closest && e.target.closest(".side .shead img, .mtop img.logo"); if (!l || !me) return;
