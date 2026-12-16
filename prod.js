@@ -423,7 +423,7 @@ const remHtml = (p, c, k) => counts(p) ? `<span class="pd-rem" data-pds="rem" da
 /* picked days that add up to less (or more) than the month's requirement */
 const plannedNow = c => S.mode === "pplan" ? c.pplanned : c.planned;
 const selNow = c => S.mode === "pplan" || S.mode === "ap" ? c.psel : c.sel;
-const gapOf = (p, c) => counts(p) && (S.mode === "pplan" ? c.psel : c.sel).length ? plannedNow(c) - c.target : 0;
+const gapOf = (p, c) => isPlan(S.mode) && counts(p) && (S.mode === "pplan" ? c.psel : c.sel).length ? plannedNow(c) - c.target : 0;
 const gapMsg = (p, c) => { const g = gapOf(p, c); return g ? `${S.mode === "pplan" ? "Production" : "Dispatch"} days add up to ${fmt(plannedNow(c))} against ${fmt(c.target)} required: ${g < 0 ? fmt(-g) + " short" : fmt(g) + " over"}` : ""; };
 const shortCls = (p, c) => { const g = gapOf(p, c); return g < 0 ? " pd-short" : g > 0 ? " pd-over" : ""; };
 const shortTip = (p, c) => gapOf(p, c) ? ` title="${gapMsg(p, c)}"` : "";
@@ -453,7 +453,7 @@ function rowHtml(p, j, n, off, t) {
   };
   const st = p.status !== "Open" ? `<span class="tag pd-st ${p.status === "On Hold" ? "hold" : p.status === "Cancelled" ? "can" : "cls"}">${esc(p.status)}</span>` : "";
   const ln = p.line || j.line || "", sl = selNow(c), per = S.mode === "pplan" || S.mode === "ap" ? c.pperDay : c.perDay;
-  return `<tr class="pd-r${on ? "" : " dim"}" data-pdrow="${p.id}"><th class="pd-pj"><button class="pd-name" data-pd="edit" data-id="${p.id}" title="Open ${esc(j.code)}"><span class="pd-nm1">${p.priority ? `<span class="pd-pri ${esc(p.priority)}">${esc(p.priority)}</span>` : ""}<b title="${esc(j.name || j.code || "")}">${esc(j.code || "?")}</b>${st}${ln ? `<span class="pd-ln">${esc(ln)}</span>` : ""}${cmBadge(p)}</span>${remHtml(p, c, "pl")}</button></th>
+  return `<tr class="pd-r${on ? "" : " dim"}" data-pdrow="${p.id}"><th class="pd-pj"><button class="pd-name" data-pd="edit" data-id="${p.id}" title="Open ${esc(j.code)}"><span class="pd-nm1">${p.priority ? `<span class="pd-pri ${esc(p.priority)}">${esc(p.priority)}</span>` : ""}<b title="${esc(j.name || j.code || "")}">${esc(j.code || "?")}</b>${st}${ln ? `<span class="pd-ln">${esc(ln)}</span>` : ""}${cmBadge(p)}</span>${remHtml(p, c, { pplan: "pl", plan: "pl", ap: "pr", ad: "di" }[S.mode] || "pl")}</button></th>
     <td class="n${shortCls(p, c)}" data-pds="target"${shortTip(p, c)}>${fmt(c.target)}${shortTag(p, c)}${num(p.pending) ? `<small class="pd-pend" title="Includes ${fmt(p.pending)} pending from last month">+${fmt(p.pending)}</small>` : ""}</td><td class="n${auto ? " pd-auto" : ""}" data-pds="days"${auto ? ' title="Follows the dispatch plan"' : ""}>${sl.length || "-"}</td><td class="n${auto ? " pd-auto" : ""}" data-pds="per">${sl.length ? fmt(per) : "-"}</td>
     ${Array.from({ length: n }, (_, i) => cell(i + 1)).join("")}</tr>`;
 }
