@@ -1209,6 +1209,24 @@ html:root body #nav.fl a,html:root body #nav.fl a.on{border-bottom-color:transpa
 #pd .pd-g td.pd-c.st-due{background-image:repeating-linear-gradient(135deg,var(--soft) 0 4px,transparent 4px 8px)}
 #pd .lg.st-met{background:var(--st-ok)}#pd .lg.st-short{background:var(--st-sh)}#pd .lg.st-miss{background:var(--st-mi)}#pd .lg.st-extra{background:var(--st-ex)}#pd .lg.st-due{background:repeating-linear-gradient(135deg,var(--line) 0 3px,transparent 3px 6px)}
 #pd .pd-g td.pd-c.st-met.xs,#pd .pd-g td.pd-c.st-short.xs,#pd .pd-g td.pd-c.st-miss.xs,#pd .pd-g td.pd-c.st-extra.xs{box-shadow:inset 0 0 0 2px var(--brand)}
+/* production dashboard */
+#pd .pd-dhead{display:flex;align-items:baseline;gap:12px;margin:0 0 10px}#pd .pd-dhead h2{margin:0;font-size:18px}
+#pd .pd-dgrid{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:14px;margin-bottom:6px}
+#pd .pd-dgrid .card{margin:0}#pd .pd-dgrid h2{font-size:15px;margin:0 0 12px}
+#pd .pd-rrow{margin-bottom:12px}#pd .pd-rtop{display:flex;align-items:baseline;gap:8px;font-size:13px;margin-bottom:5px}
+#pd .pd-rbar{position:relative;height:10px;border-radius:5px;background:var(--soft);overflow:hidden;box-shadow:inset 0 0 0 1px var(--line)}
+#pd .pd-rbar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px}
+#pd .pd-rbar i.pr{background:var(--line);background:color-mix(in srgb,var(--ink2) 35%,transparent)}#pd .pd-rbar i.di{background:var(--brand);top:3px;bottom:3px}
+#pd .lg.pr{background:color-mix(in srgb,var(--ink2) 35%,transparent)}#pd .lg.di{background:var(--brand)}#pd .lg.rq{background:var(--soft)}
+#pd .pd-att-list{display:flex;flex-direction:column;gap:6px}
+#pd .pd-attrow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+#pd .pd-attrow:hover{background:var(--soft)}#pd .pd-attrow b{display:block;font-size:13px}#pd .pd-attrow small{display:block;font-size:11.5px;color:var(--od)}
+#pd .pd-attn{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}#pd .pd-attn small{display:block;font-size:10.5px;color:var(--mute);font-weight:500}
+#pd .pd-fyrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px;margin-bottom:12px}
+#pd .pd-fyrow span{display:block;font-size:12px;color:var(--mute)}#pd .pd-fyrow b{display:block;font-size:18px;font-variant-numeric:tabular-nums}#pd .pd-fyrow small{display:block;font-size:11px;color:var(--mute)}
+#pd .pd-dsep{height:1px;background:var(--line);margin:22px 0}
+@media(max-width:1100px){#pd .pd-dgrid{grid-template-columns:1fr 1fr}#pd .pd-dgrid .card:first-child{grid-column:1/-1}}
+@media(max-width:700px){#pd .pd-dgrid{grid-template-columns:1fr}}
 /* Plan tab: yearly and daily plans */
 #pd .pd-plsub{margin-bottom:14px}
 #pd .pd-ywrap{border:1px solid var(--line);border-radius:10px;overflow:auto;overscroll-behavior-x:contain}
@@ -1572,7 +1590,7 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=20261216124318"></script>
-<script src="prod.js?v=20261216124318"></script>
+<script src="app.js?v=20261216124538"></script>
+<script src="prod.js?v=20261216124538"></script>
 </body>
 </html>

@@ -158,13 +158,13 @@ function busy() {
 function view() {
   FGC.clear();
   if (!S.loaded) { if (!S.loading && !S.failed) setTimeout(load, 0); return `<div id="pd" class="card pd-empty">${S.failed ? `<b>${esc(S.failed)}</b><p class="sub">If this keeps happening, ask your admin to switch Production on for your account.</p><button class="btn" data-pd="reload">Try again</button>` : `<span class="sub">Loading your planner...</span>`}</div>`; }
-  const tabs = [["today", "Today"], ["quick", "Quick entry"], ["plan", "Plan"], ["day", "Daily entry"], ["report", "Report"], ["projects", "Projects"]].filter(([k]) => can(VIEWK[k]));
+  const tabs = [["today", "Dashboard"], ["quick", "Quick entry"], ["plan", "Plan"], ["day", "Daily entry"], ["report", "Report"], ["projects", "Projects"]].filter(([k]) => can(VIEWK[k]));
   if (!tabs.length) return `<div id="pd" class="card pd-empty"><b>Nothing in the production tracker is open to you yet</b><p class="sub">Ask your admin to tick the parts you need in the admin console.</p></div>`;
   if (S.tab === "year") S.tab = "report";
   if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0];
   const head = `<div class="pd-top">${tabs.length > 1 ? "" : "<span></span>"}<div class="seg pd-tabs"${tabs.length > 1 ? "" : " hidden"}>${tabs.map(([k, l]) => `<button class="${S.tab === k ? "on" : ""}" data-pd="tab" data-v="${k}">${l}</button>`).join("")}</div>
     ${(S.tab === "plan" && S.pl === "month") || S.tab === "day" ? `<div class="pd-mon"><button class="btn sm icon" data-pd="mprev" title="Previous month" aria-label="Previous month">${TT().ic("chevl")}</button><b>${mName(S.month)}</b><button class="btn sm icon" data-pd="mnext" title="Next month" aria-label="Next month">${TT().ic("chevr")}</button>${S.month !== mOf(now()) ? `<button class="btn sm" data-pd="mnow">This month</button>` : ""}</div>` : ""}</div>`;
-  const body = { today: vToday, quick: vQuick, plan: vPlanTab, day: vDay, report: vReport, projects: vProjects }[S.tab] || vPlanTab;
+  const body = { today: vDash, quick: vQuick, plan: vPlanTab, day: vDay, report: vReport, projects: vProjects }[S.tab] || vPlanTab;
   return `<div id="pd">${head}${body()}</div>`;
 }
 /* Header that stays on screen: a copy of the dates row pinned under the top bar while the grid scrolls past */
@@ -563,6 +563,28 @@ function vToday() {
     ${fgCard(isToday ? isoOf(now()) : iso, isToday, A)}
   </div>`;
 }
+/* Dashboard: the month at a glance, progress by rating range, what needs attention and the year, then today */
+function vDash() {
+  const m = mOf(now()), k = monthTotals(m), O = plansOf(m).filter(counts).map(p => ({ p, j: proj(p.project_id), c: calc(p) }));
+  const G = new Map(); O.forEach(x => { const r = rangeOf(x.j); if (!G.has(r[0])) G.set(r[0], { r, req: 0, prod: 0, disp: 0, n: 0 }); const g = G.get(r[0]); g.req += x.c.target; g.prod += x.c.prod; g.disp += x.c.disp; g.n++; });
+  const RG = [...RANGES.map(r => r[0]), "rx"].filter(x => G.has(x)).map(x => G.get(x));
+  const bar = (a, b, req) => { const w = v => Math.min(100, req ? v * 100 / req : 0); return `<div class="pd-rbar" title="Produced ${fmt(a)}, dispatched ${fmt(b)} of ${fmt(req)} required"><i class="pr" style="width:${w(a)}%"></i><i class="di" style="width:${w(b)}%"></i></div>`; };
+  const late = O.filter(x => x.c.behind > 0 || x.c.pbehind > 0).sort((a, b) => (b.c.behind + b.c.pbehind) - (a.c.behind + a.c.pbehind));
+  const fy = fyOf(m), FM = fyMonths(fy), FP = S.plans.filter(p => FM.includes(p.month)), fPlan = sum(FP.map(yReq)), fDisp = sum(FP.map(p => calc(p).disp)), fProd = sum(FP.map(p => calc(p).prod));
+  const fTg = sum([...S.targets].filter(([kk]) => kk.endsWith(":" + fy)).map(([, v]) => v)), mDone = FM.filter(x => x < m).length;
+  const B = alertItems(), missed = B.filter(a => a.g === "missed").length, fgOld = B.filter(a => a.g === "fg").length;
+  return `<div class="pd-dash"><div class="pd-dhead"><h2>${mName(m)} at a glance</h2>${can("pd_view_plan") ? `<button class="linkb" data-pd="gomonth" data-v="${m}">Open the monthly plan</button>` : ""}</div>
+    ${kpis(m)}
+    <div class="pd-dgrid">
+      <div class="card"><h2>By rating range</h2>${RG.length ? RG.map(g => `<div class="pd-rrow"><div class="pd-rtop"><b>${esc(g.r[1])}</b><span class="sub">${g.n} project${g.n === 1 ? "" : "s"}</span><span class="grow"></span><span><b>${fmt(g.disp)}</b> <span class="sub">of ${fmt(g.req)} sent · ${pctTxt(g.disp, g.req)}</span></span></div>${bar(g.prod, g.disp, g.req)}</div>`).join("") + `<div class="pd-legend"><span><i class="lg pr"></i>Produced</span><span><i class="lg di"></i>Dispatched</span><span><i class="lg rq"></i>Required</span></div>` : `<p class="sub">Nothing planned this month yet.</p>`}</div>
+      <div class="card"><h2>Needs attention <span class="sub">${late.length ? late.length + " behind plan" : ""}</span></h2>
+        ${missed || fgOld ? `<p class="sub" style="margin:0 0 8px">${[missed ? `${missed} plan${missed > 1 ? "s" : ""} missed yesterday` : "", fgOld ? `${fgOld} project${fgOld > 1 ? "s have" : " has"} finished goods waiting over 7 days` : ""].filter(Boolean).join(" · ")}</p>` : ""}
+        ${late.length ? `<div class="pd-att-list">${late.slice(0, 7).map(x => `<button class="pd-attrow" data-pd="edit" data-id="${x.p.id}"><span class="grow"><b>${esc(x.j.code)}</b><small>${[x.c.pbehind ? `${fmt(x.c.pbehind)} behind production plan` : "", x.c.behind ? `${fmt(x.c.behind)} behind dispatch plan` : ""].filter(Boolean).join(" · ")}</small></span><span class="pd-attn">${fmt(x.c.need)}<small>a day needed</small></span></button>`).join("")}${late.length > 7 ? `<p class="sub">and ${late.length - 7} more in the monthly plan.</p>` : ""}</div>` : `<p class="sub">Every project is on plan up to yesterday.</p>`}</div>
+      <div class="card"><h2>${fyLab(fy)}</h2><div class="pd-fyrow">${fTg ? `<div><span>Yearly target</span><b>${fmt(fTg)}</b></div>` : ""}<div><span>Planned in months</span><b>${fmt(fPlan)}</b></div><div><span>Produced</span><b>${fmt(fProd)}</b></div><div><span>Dispatched</span><b>${fmt(fDisp)}</b><small>${pctTxt(fDisp, fTg || fPlan)} of ${fTg ? "target" : "planned"}</small></div></div>
+        ${bar(fProd, fDisp, fTg || fPlan)}<p class="sub" style="margin:8px 0 0">${mDone} of 12 months done.${can("pd_view_plan") ? ` <button class="linkb" data-pd="goyear">Open the yearly plan</button>` : ""}</p></div>
+    </div></div>
+    <div class="pd-dsep"></div>${vToday()}`;
+}
 /* Quick entry: one screen for the floor supervisor to log today's output, dispatch and problems */
 function vQuick() {
   const iso = S.qday || isoOf(now()), m = iso.slice(0, 8) + "01", d = +iso.slice(8, 10), isToday = iso === isoOf(now()), ok = can("pd_actual");
@@ -958,6 +980,7 @@ document.addEventListener("click", async e => {
   else if (k === "goday") { S.month = a.dataset.v.slice(0, 8) + "01"; S.day = a.dataset.v; S.tab = "day"; ls.set("pd-tab", "day"); rerender(); }
   else if (k === "dprev" || k === "dnext") { const m = S.month, t = todayD(m); let d = S.day && S.day.slice(0, 8) === m.slice(0, 8) ? +S.day.slice(8) : t > 0 && t < 99 ? t : 1; d += k === "dprev" ? -1 : 1; if (d < 1) { S.month = mShift(m, -1); d = dim(S.month); } else if (d > dim(m)) { S.month = mShift(m, 1); d = 1; } S.day = dateOf(S.month, d); rerender(); }
   else if (k === "gomonth") { S.month = a.dataset.v; S.tab = "plan"; S.pl = "month"; ls.set("pd-tab", "plan"); ls.set("pd-pl", "month"); rerender(); }
+  else if (k === "goyear") { S.tab = "plan"; S.pl = "year"; S.pfy = 0; ls.set("pd-tab", "plan"); ls.set("pd-pl", "year"); rerender(); scrollTo(0, 0); }
   else if (k === "plsub") { S.pl = a.dataset.v; ls.set("pd-pl", S.pl); S.edit = false; S.yedit = false; selClear(); rerender(); }
   else if (k === "yprev" || k === "ynext") { S.pfy = (S.pfy || fyOf(mOf(now()))) + (k === "yprev" ? -1 : 1); rerender(); }
   else if (k === "ynow") { S.pfy = 0; rerender(); }
