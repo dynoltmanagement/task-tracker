@@ -1,6 +1,6 @@
 /* Dynolt Task Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261216103121";
+const TT_VERSION = "20261216112511";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -468,6 +468,7 @@ function renderShell() {
   $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile", "production"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
   const nm = me.full_name || me.email;
   $("#meav").innerHTML = meAv(); const mav = $("#mav"); if (mav) mav.innerHTML = meAv("sm");
+  $$("a.melink, a#mav").forEach(x => { const on = v === "profile"; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); x.title = on ? "Close my profile" : "My profile"; x.setAttribute("aria-label", x.title); });
   const jt = (titleOf(me.job_title_id) || {}).name || ""; /* sidebar card: name and job title only */
   $("#menm").textContent = nm; $("#meem").textContent = jt; $("#meem").title = jt; $("#meem").hidden = !jt;
   const mini = $(".shell").classList.contains("mini"), sb = $(".sbtn");
@@ -2961,6 +2962,15 @@ checkUpdate(true);
 setInterval(() => checkUpdate(false), 120000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(false); });
 addEventListener("online", () => checkUpdate(false));
+/* The profile picture is a switch: press it to open My profile, press it again to go back to the page you were on. */
+let avFrom = "", avPrev = "", avCur = view();
+window.addEventListener("hashchange", () => { const v = view(); if (v !== avCur) { avPrev = avCur; avCur = v; } if (v !== "profile") avFrom = ""; });
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("a.melink, a#mav"); if (!a || !me) return;
+  e.preventDefault(); e.stopPropagation();
+  if (view() === "profile") { if (avFrom) { avFrom = ""; history.back(); } else location.hash = avPrev && avPrev !== "profile" ? avPrev : "today"; return; }
+  avFrom = view(); location.hash = "profile";
+}, true);
 window.TT = { api, me: () => me, allow, toast, ic, esc, openModal, closeModal, render: () => render(), view: () => view() };
 start();
 }
