@@ -1,7 +1,7 @@
 {
  "id": "./",
- "name": "Dynolt Task Tracker",
- "short_name": "Dynolt Tasks",
+ "name": "Dynolt Tracker",
+ "short_name": "Dynolt Tracker",
  "description": "Dynolt team task tracker",
  "start_url": "./",
  "scope": "./",

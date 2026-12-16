@@ -1,6 +1,6 @@
-/* Dynolt Task Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
+/* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261216130753";
+const TT_VERSION = "20261216130907";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -334,7 +334,7 @@ function showUpdate(first) {
   el.querySelector("#upd-go").onclick = doUpdate;
   const l = el.querySelector("#upd-later"); if (l) l.onclick = () => { UPD.later = Date.now() + 30 * 60000; UPD.shown = ""; el.remove(); };
   if (!first && document.visibilityState !== "visible" && "Notification" in window && Notification.permission === "granted") {
-    try { new Notification("Dynolt Task Tracker", { body: "A new version is available. Open the tracker to update.", tag: "tt-update" }); } catch (e) {}
+    try { new Notification("Dynolt Tracker", { body: "A new version is available. Open the tracker to update.", tag: "tt-update" }); } catch (e) {}
   }
 }
 async function doUpdate() {

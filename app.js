@@ -1,6 +1,6 @@
-/* Dynolt Task Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
+/* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261216130753";
+const TT_VERSION = "20261216130907";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -620,7 +620,7 @@ function showLogin() {
   $("#lpass-wrap").hidden = fg; $("#lpass").required = !fg;
   $("#lpass2-wrap").hidden = !rc; $("#lpass2").required = rc;
   $("#lpass-lbl").textContent = rc ? "New password" : "Password";
-  $("#ltitle").textContent = rc ? "Set a new password" : fg ? "Reset your password" : su ? "Create your account" : "Task Tracker";
+  $("#ltitle").textContent = rc ? "Set a new password" : fg ? "Reset your password" : su ? "Create your account" : "Dynolt Tracker";
   $("#lintro").textContent = rc ? "Choose a new password of at least 8 characters." : fg ? "Enter your account email. We will send you a link to set a new password." : su ? "You get your own private team tracker. Nobody else can see your tasks." : "Sign in to your private team tracker.";
   $("#lbtn").textContent = rc ? "Save new password" : fg ? "Send reset link" : su ? "Create account" : "Sign in";
   $("#lswitch").textContent = lmode ? "Back to sign in" : su ? "I already have an account" : "New here? Create an account";
@@ -904,7 +904,7 @@ const isStandalone = () => { try { return matchMedia("(display-mode: standalone)
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 function paintInstall() { const hide = isStandalone(); $$("[data-act=install]").forEach(b => { b.hidden = hide; }); }
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; paintInstall(); });
-window.addEventListener("appinstalled", () => { installEvt = null; paintInstall(); closeModal(); toast("App installed. Open Dynolt Tasks from your home screen or apps list."); });
+window.addEventListener("appinstalled", () => { installEvt = null; paintInstall(); closeModal(); toast("App installed. Open Dynolt Tracker from your home screen or apps list."); });
 if ("serviceWorker" in navigator && location.protocol === "https:") window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 async function installApp() {
   if (isStandalone()) return toast("You are already using the app");
@@ -912,8 +912,8 @@ async function installApp() {
   const ios = isIOS(), android = /android/i.test(navigator.userAgent);
   const steps = ios ? `<ol class="isteps"><li>Open this site in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (the square with an arrow pointing up).</li><li>Scroll and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>`
     : android ? `<ol class="isteps"><li>Open this site in <b>Chrome</b>, <b>Edge</b> or <b>Samsung Internet</b>.</li><li>Tap the browser menu (three dots or lines).</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>, then confirm.</li></ol>`
-    : `<ol class="isteps"><li>Open this site in <b>Microsoft Edge</b> or <b>Google Chrome</b>.</li><li>Click the install icon at the right end of the address bar (a small screen with an arrow), or open the menu (three dots) and choose <b>Apps</b> then <b>Install this site as an app</b>.</li><li>Click <b>Install</b>. Dynolt Tasks opens in its own window and appears in the Start menu.</li></ol>`;
-  openModal("Download the app", `<div class="iapp"><img src="icon-192.png" alt="" width="64" height="64"><div><b>Dynolt Task Tracker</b><div class="sub">Opens in its own window, with its own icon, like any other app.</div></div></div>${steps}
+    : `<ol class="isteps"><li>Open this site in <b>Microsoft Edge</b> or <b>Google Chrome</b>.</li><li>Click the install icon at the right end of the address bar (a small screen with an arrow), or open the menu (three dots) and choose <b>Apps</b> then <b>Install this site as an app</b>.</li><li>Click <b>Install</b>. Dynolt Tracker opens in its own window and appears in the Start menu.</li></ol>`;
+  openModal("Download the app", `<div class="iapp"><img src="icon-192.png" alt="" width="64" height="64"><div><b>Dynolt Tracker</b><div class="sub">Opens in its own window, with its own icon, like any other app.</div></div></div>${steps}
     <p class="sub" style="margin:12px 0 0">The app always shows the latest version of the site. When the site is updated, the app updates on its own the next time it opens. No downloads from an app store.</p>`, `<button class="btn" data-act="mclose">Close</button>`);
 }
 
@@ -2166,7 +2166,7 @@ async function exportGo() {
   ls.set("tt-xl", JSON.stringify({ cols, summary: sheets.includes("summary"), history: sheets.includes("history") }));
   const btn = $('[data-act="xlgo"]'); btn.disabled = true; btn.textContent = "Preparing...";
   try {
-    const X = await loadExcel(), wb = new X.Workbook(); wb.creator = me.full_name || "Dynolt Task Tracker";
+    const X = await loadExcel(), wb = new X.Workbook(); wb.creator = me.full_name || "Dynolt Tracker";
     tasksSheet(wb, list, cols);
     if (sheets.includes("summary")) summarySheet(wb, list);
     if (sheets.includes("history")) await historySheet(wb, list);
@@ -3006,7 +3006,7 @@ function showUpdate(first) {
   el.querySelector("#upd-go").onclick = doUpdate;
   const l = el.querySelector("#upd-later"); if (l) l.onclick = () => { UPD.later = Date.now() + 30 * 60000; UPD.shown = ""; el.remove(); };
   if (!first && document.visibilityState !== "visible" && "Notification" in window && Notification.permission === "granted") {
-    try { new Notification("Dynolt Task Tracker", { body: "A new version is available. Open the tracker to update.", tag: "tt-update" }); } catch (e) {}
+    try { new Notification("Dynolt Tracker", { body: "A new version is available. Open the tracker to update.", tag: "tt-update" }); } catch (e) {}
   }
 }
 async function doUpdate() {

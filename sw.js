@@ -1,4 +1,4 @@
-/* Dynolt Task Tracker service worker.
+/* Dynolt Tracker service worker.
    Network first: when online the app always loads the latest files from the site, so the installed app
    updates itself whenever the site is updated. The cached copy is used only when there is no connection.
    Requests to other sites (Supabase data, sign-in) are never cached. */

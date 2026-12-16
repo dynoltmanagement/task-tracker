@@ -1,4 +1,4 @@
-# Dynolt Task Tracker
+# Dynolt Tracker
 
 Private team task tracker for Dynolt Technologies. Static site (index.html, app.js) hosted on GitHub Pages, with data, sign-in and permissions in Supabase.
 
