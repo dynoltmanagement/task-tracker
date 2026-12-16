@@ -1132,7 +1132,13 @@ html:root body #nav.fl a,html:root body #nav.fl a.on{border-bottom-color:transpa
 #pd .pd-g thead th{position:sticky;top:0;z-index:2;font-weight:600;font-size:11.5px;color:var(--mute);padding:0 8px;background:var(--soft)}
 #pd .pd-g tfoot td,#pd .pd-g tfoot th{position:sticky;bottom:0;z-index:2;background:var(--soft);font-weight:600;border-top:1px solid var(--line)}
 #pd .pd-g .n{text-align:right;padding:0 8px}
-#pd .pd-g .pd-pj{position:sticky;left:0;z-index:3;text-align:left;min-width:220px;max-width:260px;box-shadow:1px 0 0 var(--line)}
+#pd .pd-g .pd-pj{position:sticky;left:0;z-index:3;text-align:left;width:240px;min-width:240px;max-width:240px}
+/* frozen like Excel up to "Per day": project, total, days, per day stay put while the dates scroll */
+#pd .pd-g tr>:nth-child(2),#pd .pd-g tr>:nth-child(3),#pd .pd-g tr>:nth-child(4){position:sticky;z-index:3}
+#pd .pd-g tr>:nth-child(2){left:240px;width:76px;min-width:76px;max-width:76px}
+#pd .pd-g tr>:nth-child(3){left:316px;width:52px;min-width:52px;max-width:52px}
+#pd .pd-g tr>:nth-child(4){left:368px;width:64px;min-width:64px;max-width:64px;box-shadow:2px 0 0 var(--line),6px 0 8px -6px rgba(14,21,19,.18)}
+#pd .pd-g thead tr>:nth-child(-n+4),#pd .pd-g tfoot tr>:nth-child(-n+4){z-index:4}
 #pd .pd-g thead .pd-pj,#pd .pd-g tfoot .pd-pj{z-index:4;padding:0 10px}
 #pd .pd-name{display:flex;align-items:center;gap:6px;width:100%;height:34px;padding:0 10px;border:0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;overflow:hidden}
 #pd .pd-name:hover b{text-decoration:underline}
@@ -1143,7 +1149,8 @@ html:root body #nav.fl a,html:root body #nav.fl a.on{border-bottom-color:transpa
 #pd .pd-ln{flex:none;margin-left:auto;font-size:11px;color:var(--mute)}
 #pd .pd-st{flex:none;font-size:10.5px;padding:1px 5px}
 #pd .pd-st.hold{background:var(--soon-s);color:var(--soon)}#pd .pd-st.can{background:var(--od-s);color:var(--od)}#pd .pd-st.cls{background:var(--off);color:var(--mute)}
-#pd .pd-r.dim td{opacity:.5}
+#pd .pd-r.dim td:nth-child(n+5){opacity:.5}
+#pd .pd-r.dim>:nth-child(-n+4),#pd .pd-r.dim .pd-name b{color:var(--mute)}
 #pd .pd-pend{display:block;font-size:10.5px;color:var(--mute);line-height:1}
 #pd .pd-behind{display:block;font-size:10.5px;color:var(--od);line-height:1}
 #pd .pd-bal{color:var(--ink);font-weight:600}
@@ -1231,7 +1238,13 @@ html:root body .toast{z-index:50}
 @media(max-width:860px){
   #pd .pd-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   #pd .pd-wrap{max-height:calc(100vh - 190px)}
-  #pd .pd-g .pd-pj{min-width:150px;max-width:150px}
+  #pd .pd-g .pd-pj{width:118px;min-width:118px;max-width:118px}
+  #pd .pd-g tr>:nth-child(2){left:118px;width:56px;min-width:56px;max-width:56px}
+  #pd .pd-g tr>:nth-child(3){left:174px;width:38px;min-width:38px;max-width:38px}
+  #pd .pd-g tr>:nth-child(4){left:212px;width:46px;min-width:46px;max-width:46px}
+  #pd .pd-g .n{padding:0 5px}
+  #pd .pd-name{padding:0 8px}
+  #pd .pd-pri{display:none}
   #pd .pd-ln,#pd .pd-st{display:none}
   #pd .pd-form,.pd-form2{grid-template-columns:1fr 1fr}
   #pd .pd-dsum{width:100%;justify-content:space-between}
