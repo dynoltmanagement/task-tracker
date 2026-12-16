@@ -402,7 +402,8 @@ function vPlan() {
   const hid = secHidden(), SG = sections(R);
   const body = SG.map(g => { const cl = hid.has(g.r[0]); return `<tr class="pd-sec${cl ? " closed" : ""}" data-sec="${g.r[0]}">${secInner(g, n, off, t, cl)}</tr>` + (cl ? "" : g.rows.map(x => rowHtml(x.p, x.j, n, off, t)).join("")); }).join("");
   return kpis(m) + `<div class="card pd-card${S.edit ? " editing" : ""}${S.dense ? " pd-dense" : ""}"><div class="pd-stick">${tools}${hint || base ? `<p class="pd-hint">${base}${hint}</p>` : ""}</div><div class="pd-wrap" tabindex="-1" data-mode="${S.mode}"${S.edit ? ' data-edit="1"' : ""}><table class="pd-g"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${footRow(R, m, n, off, t)}</tfoot></table></div>
-    <div class="pd-legend"><span><i class="lg sel"></i>${S.mode === "pplan" ? "Production" : "Dispatch"} day</span>${S.mode === "pplan" ? `<span><i class="lg sel auto"></i>Follows dispatch plan</span>` : ""}<span><i class="lg lk"></i>Fixed number</span><span><i class="lg off"></i>Leave</span><span><i class="lg bn"></i>Bottleneck</span><span><i class="dotk short"></i>Days short of required</span></div></div>${bnList(m, R, t)}`;
+    <div class="pd-legend">${actK() ? `<span><i class="lg st-met"></i>Met the plan</span><span><i class="lg st-short"></i>Less than planned</span><span><i class="lg st-miss"></i>Missed (nothing entered)</span><span><i class="lg st-extra"></i>${S.mode === "ap" ? "Produced" : "Dispatched"} without a plan</span><span><i class="lg st-due"></i>Planned, still to come</span><span><i class="lg off"></i>Leave</span><span><i class="lg bn"></i>Bottleneck</span>`
+      : `<span><i class="lg sel"></i>${S.mode === "pplan" ? "Production" : "Dispatch"} day</span>${S.mode === "pplan" ? `<span><i class="lg sel auto"></i>Follows dispatch plan</span>` : ""}<span><i class="lg lk"></i>Fixed number</span><span><i class="lg off"></i>Leave</span><span><i class="lg bn"></i>Bottleneck</span><span><i class="dotk short"></i>Days short of required</span>`}</div></div>${bnList(m, R, t)}`;
 }
 function bnList(m, R, t) {
   const B = []; R.forEach(({ p, j }) => Object.entries(p.days || {}).forEach(([d, x]) => { if (x && x.b) B.push({ d: +d, p, j, b: x.b }); }));
@@ -447,8 +448,12 @@ function rowHtml(p, j, n, off, t) {
       return `<td class="${cls.join(" ")}"${edDays() ? ` data-pdc="${p.id}:${d}"` : ""}${tip}>${on1 ? fmt(q) : ""}</td>`;
     }
     const v = x[mode], ph = mode === "ap" ? (PS.has(d) ? c.pplan[d] : "") : (x.s ? c.plan[d] : "");
-    if (ph !== "") cls.push("sel");
-    const it = mode === "ad" && x.inv ? ` title="${esc(x.inv)}${x.b ? " · Bottleneck: " + esc(x.b) : ""}"` : tip;
+    /* colour by outcome: met the plan, short, missed (day gone, nothing entered), done without a plan, or planned ahead */
+    const has = v !== undefined && v !== null && v !== "", av = num(v), pq = ph === "" ? 0 : num(ph), gone = d < t || (d === t && has);
+    if (on && pq) cls.push(has ? (av >= pq ? "st-met" : "st-short") : gone ? "st-miss" : "st-due");
+    else if (has && av > 0) cls.push("st-extra");
+    const stTxt = on && pq ? (has ? `${fmt(av)} of ${fmt(pq)} planned` : gone ? `Nothing entered, ${fmt(pq)} was planned` : `${fmt(pq)} planned`) : has && av ? `${fmt(av)}, not planned for this day` : "";
+    const it = ` title="${esc([stTxt, mode === "ad" && x.inv ? x.inv : "", x.b ? "Bottleneck: " + x.b : ""].filter(Boolean).join(" · "))}"`;
     const inner = v === undefined || v === null || v === "" ? (ph === "" ? "" : `<small class="pd-ph">${fmt(ph)}</small>`) : fmt(v);
     return edQty() ? `<td class="${cls.join(" ")}" data-pdc="${p.id}:${d}"${it}>${inner}</td>` : `<td class="${cls.join(" ")} ro"${it}>${inner}</td>`;
   };

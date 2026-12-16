@@ -1197,6 +1197,17 @@ html:root body #nav.fl a,html:root body #nav.fl a.on{border-bottom-color:transpa
 .pd-xo small{display:block;color:var(--mute);font-size:12px;margin-top:2px;font-weight:400}.pd-xo input{margin-top:3px}
 .pd-xc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 14px;font-size:13px}
 @media(max-width:860px){.pd-xs,.pd-xc{grid-template-columns:1fr}}
+/* Produced / Dispatched: box colour shows how the day went against its plan */
+:root{--st-ok:#dff5ec;--st-ok-i:#0d6e52;--st-sh:#fdf0d5;--st-sh-i:#9a5b00;--st-mi:#fde4e4;--st-mi-i:#b42318;--st-ex:#e3ecfd;--st-ex-i:#1e4fbf}
+:root[data-mode=dark]{--st-ok:#123a2e;--st-ok-i:#5fe0b4;--st-sh:#3b2c10;--st-sh-i:#f5c46a;--st-mi:#3d1a1c;--st-mi-i:#ff9b9b;--st-ex:#18284a;--st-ex-i:#9dbcff}
+#pd .pd-g td.pd-c.st-met{background-color:var(--st-ok)!important;color:var(--st-ok-i);font-weight:600}
+#pd .pd-g td.pd-c.st-short{background-color:var(--st-sh)!important;color:var(--st-sh-i);font-weight:600}
+#pd .pd-g td.pd-c.st-miss{background-color:var(--st-mi)!important;color:var(--st-mi-i)}
+#pd .pd-g td.pd-c.st-miss .pd-ph{color:var(--st-mi-i);opacity:.85}
+#pd .pd-g td.pd-c.st-extra{background-color:var(--st-ex)!important;color:var(--st-ex-i);font-weight:600}
+#pd .pd-g td.pd-c.st-due{background-image:repeating-linear-gradient(135deg,var(--soft) 0 4px,transparent 4px 8px)}
+#pd .lg.st-met{background:var(--st-ok)}#pd .lg.st-short{background:var(--st-sh)}#pd .lg.st-miss{background:var(--st-mi)}#pd .lg.st-extra{background:var(--st-ex)}#pd .lg.st-due{background:repeating-linear-gradient(135deg,var(--line) 0 3px,transparent 3px 6px)}
+#pd .pd-g td.pd-c.st-met.xs,#pd .pd-g td.pd-c.st-short.xs,#pd .pd-g td.pd-c.st-miss.xs,#pd .pd-g td.pd-c.st-extra.xs{box-shadow:inset 0 0 0 2px var(--brand)}
 /* Plan tab: yearly and daily plans */
 #pd .pd-plsub{margin-bottom:14px}
 #pd .pd-ywrap{border:1px solid var(--line);border-radius:10px;overflow:auto;overscroll-behavior-x:contain}
@@ -1538,7 +1549,7 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=20261216123345"></script>
-<script src="prod.js?v=20261216123345"></script>
+<script src="app.js?v=20261216123700"></script>
+<script src="prod.js?v=20261216123700"></script>
 </body>
 </html>
