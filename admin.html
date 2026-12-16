@@ -120,7 +120,8 @@ tr.click:hover td{background:var(--soft)}
 #tabs{position:relative}
 /* the console's name under the logo, and its tabs in the top bar, as in the other two parts */
 .top .brand{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;flex:none;cursor:pointer;min-height:64px}
-.pname{display:block;font-size:9.5px;line-height:1;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--ink);white-space:nowrap;padding-left:1px;user-select:none}
+.pname{display:flex;flex-direction:column;align-items:flex-start;gap:.4em;font-size:9px;line-height:1;font-weight:700;letter-spacing:0;color:var(--ink);white-space:nowrap;user-select:none}
+.pname .pl{display:block;white-space:nowrap}
 .top .tabs{flex:1;min-width:0;align-self:stretch;padding:0 0 0 10px;border:0;background:transparent}
 .top .tab{padding:21px 10px 18px}
 .top #who{display:none}
@@ -133,7 +134,6 @@ tr.click:hover td{background:var(--soft)}
 }
 @media(max-width:700px){
   .top .brand{min-height:56px;gap:4px}.top .brand .logo{height:18px;width:auto}
-  .top .brand .pname{font-size:7.5px;letter-spacing:.14em}
   .top .tabs{flex-basis:calc(100% + 28px);margin:0 -14px;padding:0 14px}
 }
 #tabs .flbar{position:absolute;bottom:0;height:3px;border-radius:3px;background:var(--brand);pointer-events:none;z-index:1}
@@ -182,7 +182,7 @@ tr.click:hover td{background:var(--soft)}
 </section>
 <section id="app" hidden>
   <header class="top">
-    <span class="brand" data-tab="accounts" title="Accounts"><img class="logo" src="logo.png" alt="Dynolt"><span class="pname">Tracker Admin Console</span></span>
+    <span class="brand" data-tab="accounts" title="Accounts"><img class="logo" src="logo.png" alt="Dynolt"><span class="pname" data-pname-static>Tracker Admin Console</span></span>
     <nav class="tabs" id="tabs"></nav>
     <span class="sub hide-sm" id="who"></span>
     <nav class="apps" id="apps" aria-label="Switch part"></nav>
@@ -195,6 +195,7 @@ tr.click:hover td{background:var(--soft)}
 <div class="toast" id="toast" role="status"></div>
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="admin.js?v=20261216132824"></script>
+<script src="pname.js?v=20261216133357"></script>
+<script src="admin.js?v=20261216133357"></script>
 </body>
 </html>

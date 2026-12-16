@@ -1539,15 +1539,15 @@ html:root:root body[data-page=production] .top .search,html:root:root body[data-
 @media(max-width:1100px){.pd-hero{flex-wrap:wrap}.pd-hero .tz-stats{flex-wrap:wrap}}
 @media(max-width:860px){html:root:root body .tabbar{z-index:20}.pd-hero .tz-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 0;width:100%}.pd-hero .tz-stats button{padding:0 12px}}
 /* the part's name under the logo, in spaced capitals */
-.pname{display:block;font-size:9.5px;line-height:1;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--ink);white-space:nowrap;cursor:pointer;user-select:none}
+.pname{display:flex;flex-direction:column;align-items:flex-start;gap:.4em;font-size:9px;line-height:1;font-weight:700;letter-spacing:0;color:var(--ink);white-space:nowrap;cursor:pointer;user-select:none}
+.pname .pl{display:block;white-space:nowrap}
 .side .pname{display:none}
 @media(min-width:861px){
   html:root:root body .side .shead{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:center!important;gap:6px!important}
   html:root:root body .side .shead .logo{margin:0!important;max-width:none!important}
-  html:root:root body .side .pname{display:block;padding-left:1px}
+  html:root:root body .side .pname{display:flex}
 }
-.mtop .brand{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:none;max-width:120px;cursor:pointer}
-.mtop .brand .pname{font-size:7.5px;letter-spacing:.14em;line-height:1.25;white-space:normal;padding-left:1px}
+.mtop .brand{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:none;cursor:pointer}
 /* My profile is shared by every part: no part links on it */
 html:root:root body[data-page=profile] .side .nav,html:root:root body[data-page=profile] .top .search,html:root:root body[data-page=profile] #add,html:root:root body[data-page=profile] .tabbar,html:root:root body[data-page=profile] .fab{display:none!important}
 /* header icons: plain round icons, no boxes, in light and dark; sign out is a soft red circle */
@@ -1624,7 +1624,8 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=20261216132824"></script>
-<script src="prod.js?v=20261216132824"></script>
+<script src="pname.js?v=20261216133357"></script>
+<script src="app.js?v=20261216133357"></script>
+<script src="prod.js?v=20261216133357"></script>
 </body>
 </html>

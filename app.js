@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261216132824";
+const TT_VERSION = "20261216133357";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -502,7 +502,7 @@ function renderShell() {
   /* Production shows its own tabs in the same places: the top bar on wide screens, the bottom bar on phones */
   const pt = v === "production" && window.PD && PD.tabs ? PD.tabs() : null;
   document.body.classList.toggle("pd-solo", !!pt && pt.length < 2);
-  $$("[data-pname]").forEach(e => { e.textContent = PNAME[partOf(v) || curPart] || PNAME.tasks; });
+  $$("[data-pname]").forEach(e => { const n = PNAME[partOf(v) || curPart] || PNAME.tasks; if (window.PNFIT) PNFIT.set(e, n); else e.textContent = n; });
   if (pt) {
     $("#nav").innerHTML = pt.length > 1 ? pt.map(([k, l, i, on]) => `<a href="#production" data-pd="tab" data-v="${k}" class="${on ? "on" : ""}" title="${l}">${ic(i)}<span class="nl">${l}</span></a>`).join("") : "";
     const tb = $("#tabbar"); tb.innerHTML = pt.length > 1 ? pt.map(([k, l, i, on]) => `<a href="#production" data-pd="tab" data-v="${k}" class="${on ? "on" : ""}">${ic(i)}${l}</a>`).join("") : ""; tb.style.gridTemplateColumns = `repeat(${Math.max(pt.length, 1)},1fr)`;

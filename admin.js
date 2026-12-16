@@ -1,6 +1,6 @@
 /* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261216132824";
+const TT_VERSION = "20261216133357";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -89,6 +89,7 @@ async function start() {
   me = { id: u.id, email: u.email, ...p };
   try { await load(); } catch (e) { toast(errMsg(e)); }
   $("#login").hidden = true; $("#app").hidden = false; render();
+  const pn = document.querySelector(".pname[data-pname-static]"); if (pn && window.PNFIT) PNFIT.set(pn, "Tracker Admin Console");
 }
 function showLogin(msg) { $("#app").hidden = true; $("#login").hidden = false; $("#lerr").textContent = msg || ""; }
 $("#lform").addEventListener("submit", async e => {
