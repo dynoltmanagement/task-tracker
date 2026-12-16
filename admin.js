@@ -1,6 +1,6 @@
 /* Dynolt Task Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261216124538";
+const TT_VERSION = "20261216125856";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -349,4 +349,21 @@ checkUpdate(true);
 setInterval(() => checkUpdate(false), 120000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(false); });
 addEventListener("online", () => checkUpdate(false));
+})();
+
+/* Back stays in the admin console: the page's first history entry is a guard that sends Back forward again */
+if (!window.__adGuard) { window.__adGuard = 1; try { history.replaceState({ adguard: 1 }, ""); history.pushState({ ad: 1 }, ""); } catch (e) {}
+  window.addEventListener("popstate", e => { if (e.state && e.state.adguard) { history.go(1); const t = document.querySelector("#toast"); if (t) { t.textContent = "Back stays inside the admin console. Use the switcher at the top to change."; t.style.display = "block"; clearTimeout(window.__adT); window.__adT = setTimeout(() => t.style.display = "none", 3200); } } }); }
+
+/* Jelly press: every button squashes as it is pressed and wobbles back like jelly when let go. */
+(() => {
+  const SEL = "button, .btn, a.app, .nav a, .tabbar a, .melink, .mavlink, .pd-chip, summary.btn, .seg > button, .tab, .fab, .linkb, .chip, [role=button]";
+  const skip = el => !el || el.disabled || el.closest("input, textarea, select, .pd-wrap td, .modal-body table");
+  let held = null;
+  const release = () => { const el = held; held = null; if (!el) return; el.classList.remove("tt-jp"); el.classList.remove("tt-jr"); void el.offsetWidth; el.classList.add("tt-jr"); clearTimeout(el._jt); el._jt = setTimeout(() => el.classList.remove("tt-jr"), 700); };
+  document.addEventListener("pointerdown", e => { if (e.button > 0) return; const el = e.target.closest && e.target.closest(SEL); if (skip(el)) return; held = el; el.classList.remove("tt-jr"); el.classList.add("tt-jp"); }, true);
+  ["pointerup", "pointercancel", "dragstart"].forEach(t => document.addEventListener(t, release, true));
+  document.addEventListener("pointerout", e => { if (held && e.target === held && !held.contains(e.relatedTarget)) release(); }, true);
+  document.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== " ") return; const el = document.activeElement; if (!el || !el.matches || !el.matches(SEL) || skip(el)) return; el.classList.remove("tt-jr"); void el.offsetWidth; el.classList.add("tt-jr"); }, true);
+  document.addEventListener("animationend", e => { if (e.animationName === "ttJelly") e.target.classList.remove("tt-jr"); }, true);
 })();

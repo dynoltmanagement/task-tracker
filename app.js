@@ -1,6 +1,6 @@
 /* Dynolt Task Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261216124538";
+const TT_VERSION = "20261216125856";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -283,8 +283,15 @@ const PERM_KEYS = ["calendar", "reports", "team", "templates", "create_tasks", "
   "share_tracker", "categories", "import_export", "notifications", "install", "dark_mode", "change_name", "change_picture", "change_username", "change_password", "change_email", "delete_account"];
 function paintPerms() { PERM_KEYS.forEach(k => document.body.classList.toggle("np-" + k, !allow(k))); if (!allow("board") && LAY.tasks === "board") LAY.tasks = "list"; }
 let fwdTree = new Map(); // your task id -> copies of it in other people's trackers (update 14)
-/* back guard for Production (see popstate) */
-let pdBackAt = 0, lastV = "", lastHref = ""; const skipHash = new Set();
+/* Back stays inside one part: task tracker or production (see popstate) */
+let lastV = "", lastHref = "", curPart = "", guardSet = false, hintAt = 0; const skipHash = new Set();
+const partOf = v => v === "production" ? "production" : v === "profile" ? "" : "tasks";
+function partHint() { if (Date.now() - hintAt < 4000) return; hintAt = Date.now(); toast(`Back stays inside ${curPart === "production" ? "Production" : "the task tracker"}. Use the switcher at the top to change.`); }
+/* the page's first history entry becomes a guard; Back from the first page lands on it and is sent forward again */
+function setGuard() {
+  if (guardSet) return; guardSet = true;
+  try { const st = history.state || {}; history.replaceState({ ttguard: 1 }, "", location.href); history.pushState({ ...st, ix: 0 }, "", location.href); } catch (e) {}
+}
 let sugg = [], teamSel = "", newTeamOpen = false, me = null, tasks = [], people = [], cats = [], profiles = [], templates = [], activity = [], notesBy = new Map(), fwd = new Map();
 const openUpd = new Set(), openCl = new Set();
 let scope = "mine", editing = null, loading = false, signup = false, lmode = LINK_RECOVERY ? "recover" : LINK_ERROR ? "forgot" : "", calMonth = null, repDays = 90;
@@ -477,8 +484,9 @@ const VIEWS = { profile: ["My profile", "team"], today: ["Dashboard", "home"], t
 function view() { const v = (location.hash || "#today").slice(1); if (v === "accounts") return "today"; if (PAGE_PERM[v] && !allow(v)) return "today"; return VIEWS[v] ? v : "today"; }
 function attention() { const T = tasks.filter(mine); return T.filter(dropReq).length + T.filter(t => flag(t) === "Overdue").length + T.filter(dueToday).length + T.filter(awaiting).length; }
 function appsHtml(v) {
-  const A = [["tasks", "Task tracker", "#" + (v !== "production" ? v : (ls.get("tt-lastv") || "today")), "tasks", v !== "production"]];
-  if (allow("production")) A.push(["production", "Production", "#production", "factory", v === "production"]);
+  const part = partOf(v) || curPart || "tasks";
+  const A = [["tasks", "Task tracker", "#" + (partOf(v) === "tasks" ? v : (ls.get("tt-lastv") || "today")), "tasks", part === "tasks"]];
+  if (allow("production")) A.push(["production", "Production", "#production", "factory", part === "production"]);
   if (isAdmin()) A.push(["admin", "Admin console", "admin.html", "shield", false]);
   if (A.length < 2) return "";
   return A.map(([k, l, h, i, on]) => `<a href="${h}" class="app${on ? " on" : ""}" data-app="${k}" title="${l}" aria-label="${l}"${on ? ' aria-current="page"' : ""}>${ic(i)}<span class="al">${l}</span></a>`).join("");
@@ -490,7 +498,7 @@ function renderShell() {
   $("#nav").innerHTML = nav.map(([k, c], i) => `${i === mi ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("")
     ;
   /* switch between the three parts: task tracker, production, admin console */
-  if (v !== "production") ls.set("tt-lastv", v);
+  if (partOf(v) === "tasks") ls.set("tt-lastv", v);
   const ah = appsHtml(v); ["#apps", "#apps2"].forEach(sel => { const e = $(sel); if (e) { e.innerHTML = ah; e.hidden = !ah; } }); document.body.classList.toggle("has-apps", !!ah);
   paintPerms();
   $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
@@ -513,7 +521,7 @@ function render() {
   if (!api) { showLogin(); $("#lerr").textContent = "This copy is not connected to a database yet. Fill in config.js (see README)."; return; }
   if (!me) { showLogin(); return; }
   $("#login").hidden = true; $("#app").hidden = false;
-  const v = view(); lastV = v; lastHref = location.href;
+  const v = view(); lastV = v; lastHref = location.href; if (partOf(v)) curPart = partOf(v); if (me) setGuard();
   document.body.dataset.page = v; setTimeout(paintInstall, 0); setTimeout(saveState, 0);
   renderShell();
   const T = tasks.filter(inScope);
@@ -532,12 +540,12 @@ document.documentElement.classList.add("flon");
 const FL = { last: new Map(), live: new Set(), raf: 0, t: 0, zeta: .49, k: 260, rm: matchMedia("(prefers-reduced-motion: reduce)").matches, snap: false };
 function flBox(host, el) { const r = host.getBoundingClientRect(), q = el.getBoundingClientRect(); return { l: q.left - r.left - host.clientLeft + host.scrollLeft, r: q.right - r.left - host.clientLeft + host.scrollLeft, t: q.top - r.top - host.clientTop, h: q.height }; }
 function fluid() {
-  const hosts = [...document.querySelectorAll(".seg:not(.flov), #nav")];
+  const hosts = [...document.querySelectorAll(".seg:not(.flov), #nav, .apps:not(.flov)")];
   hosts.forEach((host, i) => {
     if (!host.offsetParent) return;
     const nav = host.id === "nav", on = nav ? host.querySelector("a.on .nl") : host.querySelector(":scope > button.on, :scope > a.on");
     if (!on) return;
-    const key = view() + "|" + (host.id || host.className.replace(/\bfl\b/g, "").trim()) + "|" + [...host.children].filter(c => c.matches("button, a")).map(c => c.textContent.replace(/[\d\s]+/g, "")).join(",");
+    const key = (host.classList.contains("apps") ? "apps" : view()) + "|" + (host.id || host.className.replace(/\bfl\b/g, "").trim()) + "|" + [...host.children].filter(c => c.matches("button, a")).map(c => c.textContent.replace(/[\d\s]+/g, "")).join(",");
     const tgt = flBox(host, on);
     let it = host._fl;
     if (!it) {
@@ -588,7 +596,7 @@ function flFrame(now) {
   FL.raf = FL.live.size ? requestAnimationFrame(flFrame) : 0;
 }
 function flKick() { if (!FL.raf) { FL.t = performance.now(); FL.raf = requestAnimationFrame(flFrame); } }
-function flSnap() { FL.snap = true; document.querySelectorAll(".seg:not(.flov), #nav").forEach(h => { if (h._fl) { h._fl.pill.remove(); h._fl.ov && h._fl.ov.remove(); h.classList.remove("fl"); h._fl = null; } }); FL.live.clear(); fluid(); }
+function flSnap() { FL.snap = true; document.querySelectorAll(".seg:not(.flov), #nav, .apps:not(.flov)").forEach(h => { if (h._fl) { h._fl.pill.remove(); h._fl.ov && h._fl.ov.remove(); h.classList.remove("fl"); h._fl = null; } }); FL.live.clear(); fluid(); }
 let flQ = 0; new MutationObserver(R => { if (R.every(r => r.target.closest && r.target.closest(".pd-wrap, .pd-kpis, .pd-dsum"))) return; if (!flQ) flQ = requestAnimationFrame(() => { flQ = 0; fluid(); }); }).observe(document.body, { childList: true, subtree: true });
 document.addEventListener("click", () => setTimeout(fluid, 0), true);
 addEventListener("resize", () => { clearTimeout(flSnap.t); flSnap.t = setTimeout(flSnap, 120); });
@@ -1250,7 +1258,9 @@ function snapState(extra) { return { tt: 1, v: view(), F: JSON.parse(JSON.string
 /* each history entry gets a rising number, so a Back can be told apart from opening a new page */
 const nextIx = () => { let n = 0; try { n = +sessionStorage.getItem("tt-ix") || 0; sessionStorage.setItem("tt-ix", ++n); } catch (e) { n = Date.now(); } return n; };
 let curIx = 0;
-function saveState() { if (!me) return; const st = history.state && history.state.tt ? history.state : {}; const ix = st.ix || nextIx(); curIx = ix; try { history.replaceState(snapState({ layer: st.layer || null, id: st.id || null, ix }), ""); } catch (e) {} }
+function saveState() { if (!me) return; const st = history.state && history.state.tt ? history.state : {}; const ix = st.ix || nextIx(); curIx = ix; try { history.replaceState(snapState({ layer: st.layer || null, id: st.id || null, ix, ...(st.pd ? { pd: st.pd } : {}) }), ""); } catch (e) {} }
+/* a new history entry inside the current page (used by Production's tabs, so Back steps through them) */
+function pushHist(extra) { if (!me) return; try { saveState(); const ix = nextIx(); curIx = ix; history.pushState(snapState({ ix, ...(extra || {}) }), ""); } catch (e) {} }
 let scrollT = 0; window.addEventListener("scroll", () => { clearTimeout(scrollT); scrollT = setTimeout(saveState, 150); }, { passive: true });
 function closePanel(fromHistory) {
   const wasLayer = panelOpen() && history.state && history.state.layer === "panel";
@@ -2946,16 +2956,22 @@ document.addEventListener("click", () => setTimeout(badgeCheck, 400));
 let navAt = "";
 window.addEventListener("popstate", e => {
   if (popIgnore > 0) { popIgnore--; return; }
-  const isBack = !!(e.state && e.state.ix && curIx && e.state.ix < curIx);
-  if (me && isBack && lastV === "production" && view() !== "production" && !$("#modal").classList.contains("open") && !panelOpen() && Date.now() - pdBackAt > 3000 && lastHref) {
-    pdBackAt = Date.now(); skipHash.add(location.href); skipHash.add(lastHref); popIgnore++; history.go(1);
-    toast("Press back again to leave Production"); return;
+  /* Back and Forward stay inside the part you are in (task tracker or production). The first entry of the page is a
+     guard, so Back never leaves to the admin console or another site either. Change part with the switcher at the top. */
+  if (me && e.state && e.state.ttguard) { popIgnore++; history.go(1); partHint(); return; }
+  if (me && e.state && e.state.ix && curIx && e.state.ix !== curIx && lastHref) {
+    const to = partOf(view());
+    if (to && curPart && to !== curPart) {
+      if ($("#modal").classList.contains("open") && !RSN) closeModal();
+      skipHash.add(location.href); skipHash.add(lastHref); popIgnore++; history.go(e.state.ix < curIx ? 1 : -1); partHint(); return;
+    }
   }
   navAt = location.href; $("#pop").innerHTML = ""; if (e.state && e.state.ix) curIx = e.state.ix;
   if ($("#modal").classList.contains("open") && !RSN) closeModal();
   if (!me) return;
   const st = e.state;
   if (st && st.tt) {
+    if (st.pd && window.PD && PD.restore) PD.restore(st.pd);
     F = { ...blankF(), ...(st.F || {}) }; if (st.scope) scope = st.scope; teamSel = st.teamSel || "";
     const keepPanel = st.layer === "panel" && st.id && panelOpen() && editing && editing.id === st.id;
     if (!keepPanel) closeOrSave(true);
@@ -3003,6 +3019,26 @@ checkUpdate(true);
 setInterval(() => checkUpdate(false), 120000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(false); });
 addEventListener("online", () => checkUpdate(false));
+/* Jelly press: every button squashes as it is pressed and wobbles back like jelly when let go. */
+(() => {
+  const SEL = "button, .btn, a.app, .nav a, .tabbar a, .melink, .mavlink, .pd-chip, summary.btn, .seg > button, .tab, .fab, .linkb, .chip, [role=button]";
+  const skip = el => !el || el.disabled || el.closest("input, textarea, select, .pd-wrap td, .modal-body table");
+  let held = null;
+  const release = () => { const el = held; held = null; if (!el) return; el.classList.remove("tt-jp"); el.classList.remove("tt-jr"); void el.offsetWidth; el.classList.add("tt-jr"); clearTimeout(el._jt); el._jt = setTimeout(() => el.classList.remove("tt-jr"), 700); };
+  document.addEventListener("pointerdown", e => { if (e.button > 0) return; const el = e.target.closest && e.target.closest(SEL); if (skip(el)) return; held = el; el.classList.remove("tt-jr"); el.classList.add("tt-jp"); }, true);
+  ["pointerup", "pointercancel", "dragstart"].forEach(t => document.addEventListener(t, release, true));
+  document.addEventListener("pointerout", e => { if (held && e.target === held && !held.contains(e.relatedTarget)) release(); }, true);
+  document.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== " ") return; const el = document.activeElement; if (!el || !el.matches || !el.matches(SEL) || skip(el)) return; el.classList.remove("tt-jr"); void el.offsetWidth; el.classList.add("tt-jr"); }, true);
+  document.addEventListener("animationend", e => { if (e.animationName === "ttJelly") e.target.classList.remove("tt-jr"); }, true);
+})();
+/* The Dynolt logo goes to the dashboard of the part you are in: the tracker's Dashboard, or Production's Dashboard. */
+document.addEventListener("click", e => {
+  const l = e.target.closest && e.target.closest(".side .shead img, .mtop img.logo"); if (!l || !me) return;
+  e.preventDefault();
+  if ((partOf(view()) || curPart) === "production" && window.PD && PD.go) { if (view() !== "production") location.hash = "production"; PD.go("today"); }
+  else if (view() !== "today") location.hash = "today";
+  window.scrollTo(0, 0);
+});
 /* The profile picture is a switch: press it to open My profile, press it again to go back to the page you were on. */
 let avFrom = "", avPrev = "", avCur = view();
 window.addEventListener("hashchange", () => { const v = view(); if (v !== avCur) { avPrev = avCur; avCur = v; } if (v !== "profile") avFrom = ""; });
@@ -3012,6 +3048,6 @@ document.addEventListener("click", e => {
   if (view() === "profile") { if (avFrom) { avFrom = ""; history.back(); } else location.hash = avPrev && avPrev !== "profile" ? avPrev : "today"; return; }
   avFrom = view(); location.hash = "profile";
 }, true);
-window.TT = { api, me: () => me, allow, toast, ic, esc, openModal, closeModal, render: () => render(), view: () => view(), people: () => profiles, showAlert: (k, t, b, g) => showAlert(k, t, b, g) };
+window.TT = { api, me: () => me, allow, toast, ic, esc, openModal, closeModal, render: () => render(), view: () => view(), people: () => profiles, showAlert: (k, t, b, g) => showAlert(k, t, b, g), pushHist };
 start();
 }

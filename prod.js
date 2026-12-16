@@ -190,6 +190,7 @@ function placeHead() {
 addEventListener("scroll", () => { if (S.fh) placeHead(); }, { passive: true });
 addEventListener("resize", () => { if (S.fh) floatHead(); });
 function after() {
+  setTimeout(() => { try { const st = history.state; if (st && st.tt && !st.pd && TT().view() === "production") history.replaceState({ ...st, pd: pdState() }, ""); } catch (e) {} }, 0);
   if (SEL.cells.size) setTimeout(selPaint, 0); else { const b = $("#pd-bar"); if (b) b.remove(); }
   const w = $(".pd-wrap"); if (!w) { const o = $(".pd-fh"); if (o) o.remove(); S.fh = null; return; }
   setTimeout(floatHead, 0);
@@ -923,7 +924,7 @@ document.addEventListener("click", async e => {
   const pk = e.target.closest("[data-pd='cmpick']");
   if (pk) { const t = $("#pd-cmtxt"), u = people().find(x => x.id === pk.dataset.v); if (t && u) { const pos = t.selectionStart, pre = t.value.slice(0, pos).replace(/@([^\s@]{0,30})$/, "@" + (u.full_name || u.email) + " "); t.value = pre + t.value.slice(pos); t.dataset.ment = [...new Set([...(t.dataset.ment || "").split(",").filter(Boolean), u.id])].join(","); t.focus(); t.setSelectionRange(pre.length, pre.length); pk.parentNode.hidden = true; } return; }
   const a = e.target.closest("[data-pd]"); const h = e.target.closest("[data-pdday]");
-  if (h && h.closest("#pd") && S.tab === "plan") { if (edDays()) askLeave(+h.dataset.pdday); else { S.pday = dateOf(S.month, +h.dataset.pdday); S.pl = "day"; ls.set("pd-pl", "day"); rerender(); scrollTo(0, 0); } return; }
+  if (h && h.closest("#pd") && S.tab === "plan") { if (edDays()) askLeave(+h.dataset.pdday); else { S.pday = dateOf(S.month, +h.dataset.pdday); S.pl = "day"; ls.set("pd-pl", "day"); navPush(); rerender(); scrollTo(0, 0); } return; }
   const cc = e.target.closest("[data-pdc]");
   if (cc) { if (!e.target.closest(".pd-cin") && S.ptr !== "mouse" && Date.now() - (S.skipTap || 0) > 500) tapCell(cc); return; }
   if (!a) return;
@@ -931,7 +932,7 @@ document.addEventListener("click", async e => {
   const NEED = { add: "pd_plan", paste: "pd_plan", copy: "pd_plan", saveadd: "pd_plan", savepaste: "pd_plan", savecopy: "pd_plan", delplan: "pd_plan", usepb: "pd_plan", freeze: "pd_plan", freezeok: "pd_plan", xlsx: "pd_export", xlrep: "pd_export", pickall: "pd_days", pickrest: "pd_days", pickclear: "pd_days", unfix: "pd_days", newproj: "pd_projects", delproj: "pd_projects", qstep: "pd_actual", qset: "pd_actual" };
   if (NEED[k] && !can(NEED[k])) { toast("Your admin has not given you permission for this"); return; }
   if (k === "addbn" && !canBn()) { toast("Your admin has not given you permission for this"); return; }
-  if (k === "tab") { S.tab = a.dataset.v; S.edit = false; ls.set("pd-tab", S.tab); rerender(); }
+  if (k === "tab") { S.tab = a.dataset.v; S.edit = false; ls.set("pd-tab", S.tab); navPush(); rerender(); }
   else if (k === "mode") { S.mode = a.dataset.v; S.edit = false; selClear(); rerender(); }
   else if (k === "editmode") { S.edit = !S.edit; selClear(); rerender(); }
   else if (k === "selpick") applySel("pick");
@@ -976,12 +977,12 @@ document.addEventListener("click", async e => {
   else if (k === "qnow") { S.qday = ""; S.qx = null; rerender(); }
   else if (k === "qline") { S.line = a.dataset.v; saveFlt(); rerender(); }
   else if (k === "qstep" || k === "qset") { const inp = $(`[data-pdi="${a.dataset.i}"]`); if (!inp) return; inp.value = k === "qset" ? a.dataset.v : Math.max(0, num(inp.value || 0) + (+a.dataset.v)); inp.dispatchEvent(new Event("change", { bubbles: true })); }
-  else if (k === "goquick") { S.qday = a.dataset.v === isoOf(now()) ? "" : a.dataset.v; S.tab = "quick"; ls.set("pd-tab", "quick"); rerender(); }
-  else if (k === "goday") { S.month = a.dataset.v.slice(0, 8) + "01"; S.day = a.dataset.v; S.tab = "day"; ls.set("pd-tab", "day"); rerender(); }
+  else if (k === "goquick") { S.qday = a.dataset.v === isoOf(now()) ? "" : a.dataset.v; S.tab = "quick"; ls.set("pd-tab", "quick"); navPush(); rerender(); }
+  else if (k === "goday") { S.month = a.dataset.v.slice(0, 8) + "01"; S.day = a.dataset.v; S.tab = "day"; ls.set("pd-tab", "day"); navPush(); rerender(); }
   else if (k === "dprev" || k === "dnext") { const m = S.month, t = todayD(m); let d = S.day && S.day.slice(0, 8) === m.slice(0, 8) ? +S.day.slice(8) : t > 0 && t < 99 ? t : 1; d += k === "dprev" ? -1 : 1; if (d < 1) { S.month = mShift(m, -1); d = dim(S.month); } else if (d > dim(m)) { S.month = mShift(m, 1); d = 1; } S.day = dateOf(S.month, d); rerender(); }
-  else if (k === "gomonth") { S.month = a.dataset.v; S.tab = "plan"; S.pl = "month"; ls.set("pd-tab", "plan"); ls.set("pd-pl", "month"); rerender(); }
-  else if (k === "goyear") { S.tab = "plan"; S.pl = "year"; S.pfy = 0; ls.set("pd-tab", "plan"); ls.set("pd-pl", "year"); rerender(); scrollTo(0, 0); }
-  else if (k === "plsub") { S.pl = a.dataset.v; ls.set("pd-pl", S.pl); S.edit = false; S.yedit = false; selClear(); rerender(); }
+  else if (k === "gomonth") { S.month = a.dataset.v; S.tab = "plan"; S.pl = "month"; ls.set("pd-tab", "plan"); ls.set("pd-pl", "month"); navPush(); rerender(); }
+  else if (k === "goyear") { S.tab = "plan"; S.pl = "year"; S.pfy = 0; ls.set("pd-tab", "plan"); ls.set("pd-pl", "year"); navPush(); rerender(); scrollTo(0, 0); }
+  else if (k === "plsub") { S.pl = a.dataset.v; ls.set("pd-pl", S.pl); S.edit = false; S.yedit = false; selClear(); navPush(); rerender(); }
   else if (k === "yprev" || k === "ynext") { S.pfy = (S.pfy || fyOf(mOf(now()))) + (k === "yprev" ? -1 : 1); rerender(); }
   else if (k === "ynow") { S.pfy = 0; rerender(); }
   else if (k === "yedit") { S.yedit = !S.yedit; rerender(); }
@@ -1718,11 +1719,15 @@ function go(spec) {
   if ((k === "edit" || k === "cm") && id) { const p = S.plans.find(x => x.id === id); if (p) S.month = p.month; if (can("pd_view_plan")) { S.tab = "plan"; S.pl = "month"; ls.set("pd-pl", "month"); } }
   else if (VIEWK[k] && can(VIEWK[k])) S.tab = k;
   ls.set("pd-tab", S.tab); S.edit = false;
-  if (location.hash !== "#production") location.hash = "production"; else TT().render();
+  if (location.hash !== "#production") location.hash = "production"; else { navPush(); TT().render(); }
   setTimeout(() => { if (k === "edit" && id) openEdit(id); if (k === "cm" && id) openComments(id, d ? +d : undefined); }, 120);
 }
 document.addEventListener("click", e => { const a = e.target.closest && e.target.closest("[data-pdgo]"); if (!a) return; e.preventDefault(); const pop = $("#pop"); if (pop) pop.innerHTML = ""; go(a.dataset.pdgo); }, true);
 
-window.PD = { view, after, busy, reload: () => S.loaded ? load(true) : null, pops, bell, bellCount, bellSeen, go };
+/* Back and Forward step through Production's tabs and plan levels */
+const pdState = () => ({ tab: S.tab, pl: S.pl, month: S.month });
+function navPush() { const st = history.state || {}, cur = st.pd || {}; if (cur.tab === S.tab && cur.pl === S.pl && cur.month === S.month) return; if (TT().pushHist && TT().view() === "production") TT().pushHist({ pd: pdState() }); }
+function restore(pd) { if (!pd) return; if (pd.tab) { S.tab = pd.tab; ls.set("pd-tab", S.tab); } if (pd.pl) { S.pl = pd.pl; ls.set("pd-pl", S.pl); } if (pd.month) S.month = pd.month; S.edit = false; S.yedit = false; selClear(); }
+window.PD = { view, after, busy, reload: () => S.loaded ? load(true) : null, pops, bell, bellCount, bellSeen, go, restore };
 if (window.TT && TT().me() && TT().view() === "production") TT().render();
 }

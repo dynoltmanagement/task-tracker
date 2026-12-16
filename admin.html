@@ -139,6 +139,12 @@ tr.click:hover td{background:var(--soft)}
 .apps .app.on{background:var(--surface,#fff);color:var(--ink,#16181c);box-shadow:0 1px 3px rgba(14,21,19,.12)}
 .apps .app.on svg{color:var(--brand-ink,#0d7a5b)}
 @media(max-width:700px){.apps .app span{display:none}.apps .app{padding:0 9px}}
+
+/* jelly press: buttons squash when pressed and wobble back when let go */
+@keyframes ttJelly{0%{transform:scale(.9,.9)}30%{transform:scale(1.07,.93)}50%{transform:scale(.96,1.04)}70%{transform:scale(1.02,.98)}85%{transform:scale(.995,1.005)}100%{transform:scale(1,1)}}
+.tt-jp{transform:scale(.9)!important;transition:transform .09s ease-out!important}
+.tt-jr{animation:ttJelly .55s cubic-bezier(.25,.9,.35,1)}
+@media(prefers-reduced-motion:reduce){.tt-jp{transform:none!important}.tt-jr{animation:none}}
 </style>
 </head>
 <body>
@@ -158,7 +164,7 @@ tr.click:hover td{background:var(--soft)}
 </section>
 <section id="app" hidden>
   <header class="top">
-    <img class="logo" src="logo.png" alt="Dynolt"><span class="tag">Admin console</span><span class="grow"></span>
+    <img class="logo" src="logo.png" alt="Dynolt" data-tab="accounts" title="Accounts" style="cursor:pointer"><span class="tag">Admin console</span><span class="grow"></span>
     <span class="sub hide-sm" id="who"></span>
     <nav class="apps" id="apps" aria-label="Switch part"></nav>
     <button class="btn sm" data-act="signout">Sign out</button>
@@ -171,6 +177,6 @@ tr.click:hover td{background:var(--soft)}
 <div class="toast" id="toast" role="status"></div>
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="admin.js?v=20261216124538"></script>
+<script src="admin.js?v=20261216125856"></script>
 </body>
 </html>

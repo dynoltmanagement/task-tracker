@@ -1502,6 +1502,23 @@ html:root body .toast{z-index:50}
 @media(max-width:860px){.upd.pop{left:12px;right:12px;top:auto;bottom:calc(80px + env(safe-area-inset-bottom))}}
 @media(prefers-reduced-motion:reduce){.upd.pop{animation:none}}
 
+.side .shead img,.mtop img.logo{cursor:pointer}
+/* the part switcher glides and bounces like the other switches: a white pill moves under the chosen part */
+html:root body .apps{position:relative}
+html:root body .apps .flp{position:absolute;z-index:0;background:var(--surface);border-radius:9px;box-shadow:0 1px 3px rgba(14,21,19,.14);pointer-events:none}
+html:root[data-mode=dark] body .apps .flp{background:var(--raise);box-shadow:0 1px 3px rgba(0,0,0,.45)}
+html:root body .apps.fl>.app{position:relative;z-index:1}
+html:root body .apps.fl>.app.on{background:transparent!important;box-shadow:none!important;color:var(--mute)}
+html:root body .apps.fl>.app.on .i{color:inherit}
+html:root body .apps.flov{background:transparent!important}
+html:root body .apps.flov>.app,html:root body .apps.flov>.app.on{color:var(--ink)!important;background:transparent!important;box-shadow:none!important}
+html:root body .apps.flov>.app .i{color:var(--brand-ink)!important}
+/* jelly press: buttons squash when pressed and wobble back when let go */
+@keyframes ttJelly{0%{transform:scale(.9,.9)}30%{transform:scale(1.07,.93)}50%{transform:scale(.96,1.04)}70%{transform:scale(1.02,.98)}85%{transform:scale(.995,1.005)}100%{transform:scale(1,1)}}
+.tt-jp{transform:scale(.9)!important;transition:transform .09s ease-out!important}
+.tt-jr{animation:ttJelly .55s cubic-bezier(.25,.9,.35,1)}
+@media(prefers-reduced-motion:reduce){.tt-jp{transform:none!important}.tt-jr{animation:none}}
+
 /* switch between the task tracker, production and the admin console */
 .apps{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:12px;background:var(--soft);flex:none;margin-left:auto}
 .apps[hidden]{display:none!important}
@@ -1590,7 +1607,7 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=20261216124538"></script>
-<script src="prod.js?v=20261216124538"></script>
+<script src="app.js?v=20261216125856"></script>
+<script src="prod.js?v=20261216125856"></script>
 </body>
 </html>
