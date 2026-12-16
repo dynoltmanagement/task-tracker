@@ -334,7 +334,7 @@ const dayVal = (C, d, mode) => sum(C.map(([p, c]) => mode === "plan" ? (counts(p
 function secInner(g, n, off, t, closed) {
   const C = g.rows.map(x => [x.p, calc(x.p)]), span = secSpan(g.rows);
   return `<th class="pd-pj"><button class="pd-secb" data-pd="sec" data-v="${g.r[0]}" aria-expanded="${!closed}" title="${closed ? "Show" : "Hide"} the ${g.rows.length} ${esc(g.r[1])} project${g.rows.length === 1 ? "" : "s"}${span ? ` (${esc(span)})` : ""}"><i class="pd-chev" aria-hidden="true"></i><b>${esc(g.r[1])}</b>${span ? `<small>${esc(span)}</small>` : ""}</button></th>
-    <td class="n">${fmt(sum(C.filter(([p]) => counts(p)).map(([, c]) => c.target)))}</td><td></td><td></td>
+    <td class="n">${fmt(sum(C.filter(([p]) => counts(p)).map(([, c]) => c.target)))}</td><td></td><td class="n">${actK() ? fmt(sum(g.rows.map(x => actTot(x.p)))) : ""}</td>
     ${Array.from({ length: n }, (_, i) => { const d = i + 1, v = dayVal(C, d, S.mode); return `<td class="n pd-sv${off.includes(d) ? " off" : ""}${d === t ? " td" : ""}">${v ? fmt(v) : ""}</td>`; }).join("")}`;
 }
 function monthTotals(m) {
@@ -397,7 +397,8 @@ function vPlan() {
   const ed = edDays();
   const dh = d => { const lv = off.includes(d); return `<th class="pd-d${lv ? " off" : ""}${d === t ? " td" : ""}${ed ? "" : " ro"}" data-pdday="${d}" title="${esc(dateOf(m, d))}${lv ? " · " + esc(leaveName(m, d)) : ""}${ed ? (lv ? ". Click to make it a working day" : ". Click to mark as leave") : ""}"><span>${d}</span><small>${DOW[dow(m, d)]}</small></th>`; };
   const pr = S.mode === "pplan" || S.mode === "ap";
-  const head = `<tr><th class="pd-pj">Project</th><th class="n">Total</th><th class="n" title="${pr ? "Production" : "Dispatch"} days picked">Days</th><th class="n" title="${pr ? "Production" : "Dispatch"} per day: total split across the picked days">Per day</th>${Array.from({ length: n }, (_, i) => dh(i + 1)).join("")}</tr>`;
+  const head = actK() ? `<tr><th class="pd-pj">Project</th><th class="n">Total</th><th class="n" title="Days with ${S.mode === "ap" ? "production" : "a dispatch"} entered">Days</th><th class="n" title="Total ${S.mode === "ap" ? "produced" : "dispatched"} so far this month">${S.mode === "ap" ? "Produced" : "Dispatched"}</th>${Array.from({ length: n }, (_, i) => dh(i + 1)).join("")}</tr>`
+    : `<tr><th class="pd-pj">Project</th><th class="n">Total</th><th class="n" title="${pr ? "Production" : "Dispatch"} days picked">Days</th><th class="n" title="${pr ? "Production" : "Dispatch"} per day: total split across the picked days">Per day</th>${Array.from({ length: n }, (_, i) => dh(i + 1)).join("")}</tr>`;
   const hid = secHidden(), SG = sections(R);
   const body = SG.map(g => { const cl = hid.has(g.r[0]); return `<tr class="pd-sec${cl ? " closed" : ""}" data-sec="${g.r[0]}">${secInner(g, n, off, t, cl)}</tr>` + (cl ? "" : g.rows.map(x => rowHtml(x.p, x.j, n, off, t)).join("")); }).join("");
   return kpis(m) + `<div class="card pd-card${S.edit ? " editing" : ""}${S.dense ? " pd-dense" : ""}"><div class="pd-stick">${tools}${hint || base ? `<p class="pd-hint">${base}${hint}</p>` : ""}</div><div class="pd-wrap" tabindex="-1" data-mode="${S.mode}"${S.edit ? ' data-edit="1"' : ""}><table class="pd-g"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${footRow(R, m, n, off, t)}</tfoot></table></div>
@@ -454,16 +455,20 @@ function rowHtml(p, j, n, off, t) {
   const st = p.status !== "Open" ? `<span class="tag pd-st ${p.status === "On Hold" ? "hold" : p.status === "Cancelled" ? "can" : "cls"}">${esc(p.status)}</span>` : "";
   const ln = p.line || j.line || "", sl = selNow(c), per = S.mode === "pplan" || S.mode === "ap" ? c.pperDay : c.perDay;
   return `<tr class="pd-r${on ? "" : " dim"}" data-pdrow="${p.id}"><th class="pd-pj"><button class="pd-name" data-pd="edit" data-id="${p.id}" title="Open ${esc(j.code)}"><span class="pd-nm1">${p.priority ? `<span class="pd-pri ${esc(p.priority)}">${esc(p.priority)}</span>` : ""}<b title="${esc(j.name || j.code || "")}">${esc(j.code || "?")}</b>${st}${ln ? `<span class="pd-ln">${esc(ln)}</span>` : ""}${cmBadge(p)}</span>${remHtml(p, c, { pplan: "pl", plan: "pl", ap: "pr", ad: "di" }[S.mode] || "pl")}</button></th>
-    <td class="n${shortCls(p, c)}" data-pds="target"${shortTip(p, c)}>${fmt(c.target)}${shortTag(p, c)}${num(p.pending) ? `<small class="pd-pend" title="Includes ${fmt(p.pending)} pending from last month">+${fmt(p.pending)}</small>` : ""}</td><td class="n${auto ? " pd-auto" : ""}" data-pds="days"${auto ? ' title="Follows the dispatch plan"' : ""}>${sl.length || "-"}</td><td class="n${auto ? " pd-auto" : ""}" data-pds="per">${sl.length ? fmt(per) : "-"}</td>
+    <td class="n${shortCls(p, c)}" data-pds="target"${shortTip(p, c)}>${fmt(c.target)}${shortTag(p, c)}${num(p.pending) ? `<small class="pd-pend" title="Includes ${fmt(p.pending)} pending from last month">+${fmt(p.pending)}</small>` : ""}</td>${actK() ? `<td class="n" data-pds="days">${actDays(p) || "-"}</td><td class="n" data-pds="per"><b>${actTot(p) ? fmt(actTot(p)) : "-"}</b></td>` : `<td class="n${auto ? " pd-auto" : ""}" data-pds="days"${auto ? ' title="Follows the dispatch plan"' : ""}>${sl.length || "-"}</td><td class="n${auto ? " pd-auto" : ""}" data-pds="per">${sl.length ? fmt(per) : "-"}</td>`}
     ${Array.from({ length: n }, (_, i) => cell(i + 1)).join("")}</tr>`;
 }
 function footRow(R, m, n, off, t) {
   const C = R.map(x => [x.p, calc(x.p)]);
   const lab = { plan: "Dispatch planned per day", pplan: "Production planned per day", ap: "Produced per day", ad: "Dispatched per day" }[S.mode];
-  return `<tr><th class="pd-pj">${lab}</th><td class="n">${fmt(sum(C.filter(([p]) => counts(p)).map(([, c]) => c.target)))}</td><td></td><td></td>
+  return `<tr><th class="pd-pj">${lab}</th><td class="n">${fmt(sum(C.filter(([p]) => counts(p)).map(([, c]) => c.target)))}</td><td></td><td class="n">${actK() ? fmt(sum(R.map(x => actTot(x.p)))) : ""}</td>
     ${Array.from({ length: n }, (_, i) => { const d = i + 1, v = dayVal(C, d, S.mode), P = isPlan(S.mode) ? 0 : dayVal(C, d, S.mode === "ap" ? "pplan" : "plan"); return `<td class="n pd-ft${off.includes(d) ? " off" : ""}${d === t ? " td" : ""}${!isPlan(S.mode) && v && P && v < P ? " short" : ""}" data-pdft="${d}" title="${isPlan(S.mode) ? "" : "Plan " + fmt(P)}">${v ? fmt(v) : ""}</td>`; }).join("")}
 </tr>`;
 }
+/* Produced / Dispatched views: days with an entry and the total so far, in place of the plan's days and per day */
+const actK = () => S.mode === "ap" || S.mode === "ad" ? S.mode : "";
+const actDays = p => Object.values(p.days || {}).filter(x => x && num(x[S.mode]) > 0).length;
+const actTot = p => sum(Object.values(p.days || {}).map(x => x && x[S.mode]));
 /* redraw one row, its band's totals, the footer and the boxes, without redrawing the page (keeps scroll and selection) */
 function patchRow(p) {
   const tr = $(`tr[data-pdrow="${p.id}"]`); if (!tr) return;
