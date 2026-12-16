@@ -31,7 +31,7 @@ const PRI = ["P0", "P1", "P2"];
 const MAT = ["Available", "Partial", "Not Available"];
 
 const FLT0 = { q: "", line: "", stat: "", pri: "", cust: "", inc: "" };
-const S = { loaded: false, loading: false, failed: "", month: mOf(now()), tab: ls.get("pd-tab") || "today", mode: "plan", sort: ls.get("pd-sort") || "rating",
+const S = { loaded: false, loading: false, failed: "", month: mOf(now()), tab: ls.get("pd-tab") || "today", mode: "pplan", sort: ls.get("pd-sort") || "rating",
   day: "", fy: 0, projects: [], plans: [], months: new Map(), saving: 0, quiet: 0, sub: false, drag: null, x: null, xm: "", mouseAt: 0,
   comments: [], views: [], hasCm: false, hasViews: false, loadedAt: 0, dense: ls.get("pd-dense") === "1", ...FLT0 };
 try { Object.assign(S, JSON.parse(ls.get("pd-flt") || "{}")); } catch (e) {}
@@ -267,7 +267,7 @@ function moreMenu() {
   if (can("pd_export")) it.push(`<button data-pd="xlsx">${TT().ic("xls")} Download Excel</button>`);
   return `<details class="pd-more"><summary class="btn sm">More</summary><div class="pd-menu">${it.join("")}</div></details>`;
 }
-const MODES = [["plan", "Dispatch plan"], ["pplan", "Production plan"], ["ap", "Produced"], ["ad", "Dispatched"]];
+const MODES = [["pplan", "Production plan"], ["plan", "Dispatch plan"], ["ap", "Produced"], ["ad", "Dispatched"]];
 function vPlan() {
   const m = S.month, n = dim(m), off = offOf(m), t = todayD(m), R = rowsFor(m), k = monthTotals(m);
   const tools = `<div class="pd-tools"><div class="seg pd-modes">${MODES.map(([v, l]) => `<button class="${S.mode === v ? "on" : ""}" data-pd="mode" data-v="${v}">${l}</button>`).join("")}</div>
