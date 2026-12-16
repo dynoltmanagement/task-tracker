@@ -175,7 +175,8 @@ function makeApi() {
     async pdDeleteProject(id) { ok(await sb.from("pd_projects").delete().eq("id", id)); },
     async pdSavePlan(row) { return ok(await (row.id ? sb.from("pd_plans").update(row).eq("id", row.id) : sb.from("pd_plans").insert(row)).select().single()); },
     async pdDeletePlan(id) { ok(await sb.from("pd_plans").delete().eq("id", id)); },
-    async pdSaveMonth(month, off) { ok(await sb.from("pd_months").upsert({ month, off }, { onConflict: "owner,month" })); },
+    async pdSaveMonth(month, off) { ok(await sb.from("pd_months").upsert({ month, off }, { onConflict: "month" })); },
+    async pdPutDays(p_id, p_days) { return ok(await sb.rpc("pd_put_days", { p_id, p_days })); },
     pdSubscribe(cb) { sb.channel("pd-live").on("postgres_changes", { event: "*", schema: "public", table: "pd_plans" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_projects" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_months" }, cb).subscribe(); },
     subscribe(cb, onState) {
       sb.channel("tt-live").on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, cb)
@@ -245,7 +246,7 @@ const PAGE_PERM = { calendar: 1, reports: 1, team: 1, templates: 1, production: 
 const titleOf = id => (jobTitles || []).find(x => x.id === id) || null;
 const effPerms = p => ({ ...((titleOf(p && p.job_title_id) || {}).perms || {}), ...((p && p.perms) || {}) });
 function allow(k) {
-  if (k === "production") { if (!me) return false; const Q = preview ? preview.perms : effPerms(me); return !!(Q && Q.production === true); }
+  if (k === "production" || k.startsWith("pd_")) { if (!me) return false; if (me.is_admin && !preview) return true; const Q = preview ? preview.perms : effPerms(me); return !!(Q && Q[k] === true); }
   if (!me) return true;
   if (me.is_admin && !preview) return true;
   const P = preview ? preview.perms : effPerms(me);
@@ -484,7 +485,7 @@ function render() {
   document.body.dataset.page = v; setTimeout(paintInstall, 0); setTimeout(saveState, 0);
   renderShell();
   const T = tasks.filter(inScope);
-  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. They sign in only if you let them."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""], production: ["Production & dispatch", "Private to you. Nobody else can open it."] };
+  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. They sign in only if you let them."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""], production: ["Production & dispatch", "Shared production tracker. What you can see and change is set by your admin."] };
   $("#ptitle").textContent = titles[v][0]; $("#psub").textContent = titles[v][1];
   const ae = document.activeElement, keep = ae && ae.id === "q2" ? ae.selectionStart : null;
   if (v === "production") { if (!window.PD) { $("#page").innerHTML = ""; setTimeout(() => { if (window.PD && view() === "production") render(); }, 60); } else if (!PD.busy()) { $("#page").innerHTML = PD.view(); PD.after(); } paintTitleGate(); return; }
@@ -1197,7 +1198,7 @@ function viewSettings() {
     <li class="kbhint">Press <b>/</b> to search and <b>N</b> for a new task.</li></ol></div></div></div>`;
 }
 function viewMore() {
-  const items = [["profile", "My profile", "Photo, account, password"], ["calendar", "Calendar", "Due dates by day"], ["reports", "Reports", "How the team is delivering"], ["production", "Production", "Your private production & dispatch planner"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
+  const items = [["profile", "My profile", "Photo, account, password"], ["calendar", "Calendar", "Due dates by day"], ["reports", "Reports", "How the team is delivering"], ["production", "Production", "Production and dispatch plan, entries and reports"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
   if (isAdmin()) items.push(["admin.html", "Admin console", "Accounts, permissions, sign-up, email requests"]);
   return `<div class="tlist">${items.map(([k, l, s]) => `<a href="${k.endsWith(".html") ? k : "#" + k}" class="trow" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--ink)">${ic(k.endsWith(".html") ? "invite" : VIEWS[k][1])}<span><b>${l}</b><br><span class="sub">${s}</span></span></a>`).join("")}
     <button class="trow out" data-act="signout" style="grid-template-columns:28px 1fr;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:inherit;cursor:pointer">${ic("out")}<span><b>Sign out</b><br><span class="sub">${esc(me.email)}</span></span></button></div>`;
