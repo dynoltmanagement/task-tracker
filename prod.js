@@ -167,7 +167,7 @@ function vPlan() {
   const hint = S.mode === "plan" ? (touch ? "Tap the boxes to pick production days." : "Click or drag across the boxes to pick production days.") + " The month's quantity is split across them, and that is the dispatch per day. Click a date to mark it as leave or working for every project." : S.mode === "ap" ? "Type what was produced each day. The grey number is the plan for that day." : "Type what was dispatched each day. The grey number is the plan for that day.";
   if (!R.length) return kpis(m) + `<div class="card">${tools}<div class="pd-none"><b>${plansOf(m).length ? "Nothing matches these filters" : "No projects planned for " + mName(m)}</b><p class="sub">${plansOf(m).length ? "Change the line or status filter." : "Add projects one by one, paste the month's plan from Excel, or copy last month's projects."}</p></div></div>`;
   const dh = d => { const lv = off.includes(d); return `<th class="pd-d${lv ? " off" : ""}${d === t ? " td" : ""}" data-pdday="${d}" title="${esc(dateOf(m, d))}${lv ? " · " + esc(leaveName(m, d)) + ". Click to make it a working day" : ". Click to mark as leave"}"><span>${d}</span><small>${DOW[dow(m, d)]}</small></th>`; };
-  const head = `<tr><th class="pd-pj">Project</th><th class="n">Total</th><th class="n" title="Production days picked">Days</th><th class="n" title="Dispatch per day: total split across the picked days">Per day</th>${Array.from({ length: n }, (_, i) => dh(i + 1)).join("")}<th class="n">Produced</th><th class="n">Dispatched</th><th class="n">Balance</th><th class="n" title="Balance split across the remaining picked days (or working days)">Need / day</th></tr>`;
+  const head = `<tr><th class="pd-pj">Project</th><th class="n">Total</th><th class="n" title="Production days picked">Days</th><th class="n" title="Dispatch per day: total split across the picked days">Per day</th>${Array.from({ length: n }, (_, i) => dh(i + 1)).join("")}</tr>`;
   const foot = footRow(R, m, n, off, t);
   return kpis(m) + `<div class="card pd-card">${tools}<p class="sub pd-hint">${hint}</p><div class="pd-wrap" data-mode="${S.mode}"><table class="pd-g"><thead>${head}</thead><tbody>${R.map(x => rowHtml(x.p, x.j, n, off, t)).join("")}</tbody><tfoot>${foot}</tfoot></table></div>
     <div class="pd-legend"><span><i class="lg sel"></i>Production day</span><span><i class="lg lk"></i>Fixed quantity</span><span><i class="lg off"></i>Leave</span><span><i class="lg ot"></i>Working on a leave day</span><span><i class="lg bn"></i>Bottleneck</span><span><i class="lg td"></i>Today</span></div></div>${bnList(m, R, t)}`;
@@ -201,8 +201,7 @@ function rowHtml(p, j, n, off, t) {
   const ln = p.line || j.line || "";
   return `<tr class="pd-r${on ? "" : " dim"}" data-pdrow="${p.id}"><th class="pd-pj"><button class="pd-name" data-pd="edit" data-id="${p.id}" title="Open ${esc(j.code)}">${p.priority ? `<span class="pd-pri ${esc(p.priority)}">${esc(p.priority)}</span>` : ""}<b title="${esc(j.name || j.code || "")}">${esc(j.code || "?")}</b>${st}${ln ? `<span class="pd-ln">${esc(ln)}</span>` : ""}</button></th>
     <td class="n" data-pds="target">${fmt(c.target)}${num(p.pending) ? `<small class="pd-pend" title="Includes ${fmt(p.pending)} pending from last month">+${fmt(p.pending)}</small>` : ""}</td><td class="n" data-pds="days">${c.sel.length || "-"}</td><td class="n" data-pds="per">${c.sel.length ? fmt(c.perDay) : "-"}</td>
-    ${Array.from({ length: n }, (_, i) => cell(i + 1)).join("")}
-    <td class="n" data-pds="prod">${fmt(c.prod)}</td><td class="n" data-pds="disp">${fmt(c.disp)}</td><td class="n${c.bal && on ? " pd-bal" : ""}" data-pds="bal">${fmt(c.bal)}</td><td class="n" data-pds="need">${on && c.bal ? fmt(c.need) : "-"}${c.behind && on ? `<small class="pd-behind" title="Dispatch is behind the plan up to yesterday">${fmt(c.behind)} behind</small>` : ""}</td></tr>`;
+    ${Array.from({ length: n }, (_, i) => cell(i + 1)).join("")}</tr>`;
 }
 function footRow(R, m, n, off, t) {
   const C = R.map(x => [x.p, calc(x.p)]);
@@ -210,7 +209,7 @@ function footRow(R, m, n, off, t) {
   const pl = d => sum(C.map(([p, c]) => counts(p) ? c.plan[d] || 0 : 0));
   return `<tr><th class="pd-pj">${S.mode === "plan" ? "Planned per day" : S.mode === "ap" ? "Produced per day" : "Dispatched per day"}</th><td class="n">${fmt(sum(C.filter(([p]) => counts(p)).map(([, c]) => c.target)))}</td><td></td><td></td>
     ${Array.from({ length: n }, (_, i) => { const d = i + 1, v = dv(d), P = pl(d); return `<td class="n pd-ft${off.includes(d) ? " off" : ""}${d === t ? " td" : ""}${S.mode !== "plan" && v && P && v < P ? " short" : ""}" data-pdft="${d}" title="${S.mode === "plan" ? "" : "Plan " + fmt(P)}">${v ? fmt(v) : ""}</td>`; }).join("")}
-    <td class="n">${fmt(sum(C.map(([, c]) => c.prod)))}</td><td class="n">${fmt(sum(C.map(([, c]) => c.disp)))}</td><td class="n">${fmt(sum(C.filter(([p]) => counts(p)).map(([, c]) => c.bal)))}</td><td></td></tr>`;
+</tr>`;
 }
 /* update one row's numbers and the totals without redrawing the grid (keeps the cursor where it is) */
 function patchRow(p) {
@@ -232,12 +231,12 @@ function vDay() {
       <td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ap" value="${x.ap ?? ""}" placeholder="${x.s ? c.plan[d] : ""}" aria-label="Produced ${esc(j.code)}"></td>
       <td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ad" value="${x.ad ?? ""}" placeholder="${x.s ? c.plan[d] : ""}" aria-label="Dispatched ${esc(j.code)}"></td>
       <td><input class="pd-in pd-inv" data-pdt="${p.id}:${d}:inv" value="${esc(x.inv || "")}" placeholder="Invoice / DC" aria-label="Invoice for ${esc(j.code)}"></td>
-      <td class="n" data-pds="prod">${fmt(c.prod)}</td><td class="n" data-pds="disp">${fmt(c.disp)}</td><td class="n" data-pds="bal">${fmt(c.bal)}</td></tr>`; }).join("");
+</tr>`; }).join("");
   return `<div class="card"><div class="pd-tools pd-dtools"><label class="f pd-date">Date<input type="date" data-pdf="day" value="${dateOf(m, d)}" min="${dateOf(m, 1)}" max="${dateOf(m, n)}"></label>
       <button class="btn sm" data-pd="dprev">Previous day</button><button class="btn sm" data-pd="dnext">Next day</button><span class="grow"></span>
       <span class="pd-dsum" data-pdday-sum>${daySum(L, d)}</span></div>
     ${lv ? `<p class="pd-leave">${lv === "Leave" ? "Marked as leave" : esc(lv)}. Entries still count if the plant worked.</p>` : ""}
-    ${L.length ? `<div class="tw"><table class="t pd-dt"><thead><tr><th>Project</th><th class="n">Plan today</th><th class="n">Produced</th><th class="n">Dispatched</th><th>Invoice / DC</th><th class="n">Produced (month)</th><th class="n">Dispatched (month)</th><th class="n">Balance</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="pd-none"><b>No open projects in ${mName(m)}</b><p class="sub">Add them in Month plan first.</p></div>`}
+    ${L.length ? `<div class="tw"><table class="t pd-dt"><thead><tr><th>Project</th><th class="n">Plan today</th><th class="n">Produced</th><th class="n">Dispatched</th><th>Invoice / DC</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="pd-none"><b>No open projects in ${mName(m)}</b><p class="sub">Add them in Month plan first.</p></div>`}
     <p class="sub" style="margin-top:10px">Each number saves as you leave the box. The month plan updates with it.</p></div>`;
 }
 
@@ -555,7 +554,7 @@ document.addEventListener("change", e => {
     if (raw === "") delete x[f]; else { x[f] = Math.max(0, num(raw)); i.value = x[f]; }
     if (Object.keys(x).length) p.days[d] = x; else delete p.days[d];
     queueSave(p, 300);
-    if (S.tab === "day") { const tr = i.closest("tr"), c = calc(p); tr.querySelector('[data-pds="prod"]').textContent = fmt(c.prod); tr.querySelector('[data-pds="disp"]').textContent = fmt(c.disp); tr.querySelector('[data-pds="bal"]').textContent = fmt(c.bal);
+    if (S.tab === "day") {
       const ds = $("[data-pdday-sum]"); if (ds) { const ids = new Set($$("#pd tbody tr[data-pdrow]").map(r => r.dataset.pdrow)); ds.innerHTML = daySum(rowsFor(S.month).filter(x => ids.has(x.p.id)), +d); } }
     else patchRow(p);
     return;
