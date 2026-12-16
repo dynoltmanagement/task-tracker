@@ -214,12 +214,14 @@ function bnList(m, R, t) {
 }
 /* what is still left for the month: to plan (not yet given days), to produce, to dispatch */
 const remOf = (p, c) => counts(p) ? { pl: Math.max(0, c.target - c.planned), pr: Math.max(0, c.target - c.prod), di: c.bal } : null;
-function remInner(p, c) {
-  const r = remOf(p, c); if (!r) return "";
+function remInner(p, c, k) {
+  const r = remOf(p, c); if (!r) return ""; k = k || "pl pr di";
   const v = (l, n, t) => `<span class="rv${n ? "" : " ok"}" title="${t}"><i>${l}</i> <b>${fmt(n)}</b></span>`;
-  return v("To plan", r.pl, "Required not yet given production days") + v("To produce", r.pr, "Required minus produced") + v("To dispatch", r.di, "Required minus dispatched");
+  return (k.includes("pl") ? v("To plan", r.pl, "Required not yet given production days") : "") + (k.includes("pr") ? v("To produce", r.pr, "Required minus produced") : "") + (k.includes("di") ? v("To dispatch", r.di, "Required minus dispatched") : "");
 }
-const remHtml = (p, c) => counts(p) ? `<span class="pd-rem" data-pds="rem">${remInner(p, c)}</span>` : "";
+const remHtml = (p, c, k) => counts(p) ? `<span class="pd-rem" data-pds="rem" data-k="${k}">${remInner(p, c, k)}</span>` : "";
+/* refresh every remaining line in a row, keeping the figures that page shows */
+const remSet = (tr, p, c) => tr.querySelectorAll('[data-pds="rem"]').forEach(e => { e.innerHTML = remInner(p, c, e.dataset.k); });
 /* picked days that add up to less (or more) than the month's requirement */
 const gapOf = (p, c) => counts(p) && c.sel.length ? c.planned - c.target : 0;
 const gapMsg = (p, c) => { const g = gapOf(p, c); return g ? `Days add up to ${fmt(c.planned)} against ${fmt(c.target)} required: ${g < 0 ? fmt(-g) + " short" : fmt(g) + " over"}` : ""; };
@@ -247,7 +249,7 @@ function rowHtml(p, j, n, off, t) {
   };
   const st = p.status !== "Open" ? `<span class="tag pd-st ${p.status === "On Hold" ? "hold" : p.status === "Cancelled" ? "can" : "cls"}">${esc(p.status)}</span>` : "";
   const ln = p.line || j.line || "";
-  return `<tr class="pd-r${on ? "" : " dim"}" data-pdrow="${p.id}"><th class="pd-pj"><button class="pd-name" data-pd="edit" data-id="${p.id}" title="Open ${esc(j.code)}"><span class="pd-nm1">${p.priority ? `<span class="pd-pri ${esc(p.priority)}">${esc(p.priority)}</span>` : ""}<b title="${esc(j.name || j.code || "")}">${esc(j.code || "?")}</b>${st}${ln ? `<span class="pd-ln">${esc(ln)}</span>` : ""}</span>${remHtml(p, c)}</button></th>
+  return `<tr class="pd-r${on ? "" : " dim"}" data-pdrow="${p.id}"><th class="pd-pj"><button class="pd-name" data-pd="edit" data-id="${p.id}" title="Open ${esc(j.code)}"><span class="pd-nm1">${p.priority ? `<span class="pd-pri ${esc(p.priority)}">${esc(p.priority)}</span>` : ""}<b title="${esc(j.name || j.code || "")}">${esc(j.code || "?")}</b>${st}${ln ? `<span class="pd-ln">${esc(ln)}</span>` : ""}</span>${remHtml(p, c, "pl")}</button></th>
     <td class="n${shortCls(p, c)}" data-pds="target"${shortTip(p, c)}>${fmt(c.target)}${shortTag(p, c)}${num(p.pending) ? `<small class="pd-pend" title="Includes ${fmt(p.pending)} pending from last month">+${fmt(p.pending)}</small>` : ""}</td><td class="n" data-pds="days">${c.sel.length || "-"}</td><td class="n" data-pds="per">${c.sel.length ? fmt(c.perDay) : "-"}</td>
     ${Array.from({ length: n }, (_, i) => cell(i + 1)).join("")}</tr>`;
 }
@@ -263,7 +265,7 @@ function footRow(R, m, n, off, t) {
 function patchRow(p) {
   const tr = $(`tr[data-pdrow="${p.id}"]`); if (!tr) return;
   const c = calc(p), on = counts(p), set = (k, h) => { const e = tr.querySelector(`[data-pds="${k}"]`); if (e) e.innerHTML = h; };
-  set("prod", fmt(c.prod)); set("disp", fmt(c.disp)); set("bal", fmt(c.bal)); set("need", on && c.bal ? fmt(c.need) : "-"); set("rem", remInner(p, c));
+  set("prod", fmt(c.prod)); set("disp", fmt(c.disp)); set("bal", fmt(c.bal)); set("need", on && c.bal ? fmt(c.need) : "-"); remSet(tr, p, c);
   const m = S.month, n = dim(m), off = offOf(m), t = todayD(m), tf = $(".pd-g tfoot"); if (tf) tf.innerHTML = footRow(rowsFor(m), m, n, off, t);
   const k = $(".pd-kpis"); if (k) k.innerHTML = kpis(m).replace(/^<div class="kpis pd-kpis">/, "").replace(/<\/div>$/, "");
 }
@@ -282,7 +284,7 @@ function vToday() {
   ahead.sort((a, b) => a.di.localeCompare(b.di) || byRating(a.j, b.j));
   const wd = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][dOf(iso).getDay()];
   const rows = L.map(r => { const q = r.x.s && counts(r.p) ? r.c.plan[d] || 0 : 0, gp = num(r.x.ap) - q;
-    return `<tr class="click" data-pd="edit" data-id="${r.p.id}"><td><b>${esc(r.j.code)}</b><div class="sub">${[r.p.priority, r.p.line || r.j.line, r.p.in_charge].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</div>${remHtml(r.p, r.c)}</td>
+    return `<tr class="click" data-pd="edit" data-id="${r.p.id}"><td><b>${esc(r.j.code)}</b><div class="sub">${[r.p.priority, r.p.line || r.j.line, r.p.in_charge].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</div>${remHtml(r.p, r.c, "pr di")}</td>
       ${""}<td class="n">${q ? fmt(q) : "-"}</td><td class="n">${r.x.ap !== undefined ? fmt(r.x.ap) : "-"}</td><td class="n">${r.x.ad !== undefined ? fmt(r.x.ad) : "-"}</td>
       <td class="n">${q && r.x.ap !== undefined ? `<span class="${gp < 0 ? "pd-neg" : "pd-pos"}">${gp > 0 ? "+" : ""}${fmt(gp)}</span>` : "-"}</td>
       <td>${r.x.b ? `<span class="pd-bnx">${esc(r.x.b)}</span>` : ""}${r.p.critical ? `<div class="sub">${esc(r.p.critical)}</div>` : ""}${!r.x.b && !r.p.critical ? "-" : ""}</td></tr>`; }).join("");
@@ -303,7 +305,7 @@ function vDay() {
   const lv = leaveName(m, d);
   const L = rowsFor(m).filter(x => counts(x.p) || (x.p.days[d] && (x.p.days[d].ap || x.p.days[d].ad)));
   const rows = L.map(({ p, j }) => { const c = calc(p), x = p.days[d] || {};
-    return `<tr data-pdrow="${p.id}"><td><b>${esc(j.code)}</b><div class="sub">${[p.priority, p.line || j.line, p.status !== "Open" ? p.status : ""].filter(Boolean).map(esc).join(" · ")}</div>${remHtml(p, c)}${x.b ? `<div class="pd-bnx">${esc(x.b)}</div>` : ""}</td><td class="n">${x.s ? fmt(c.plan[d]) : "-"}</td>
+    return `<tr data-pdrow="${p.id}"><td><b>${esc(j.code)}</b><div class="sub">${[p.priority, p.line || j.line, p.status !== "Open" ? p.status : ""].filter(Boolean).map(esc).join(" · ")}</div>${remHtml(p, c, "pr di")}${x.b ? `<div class="pd-bnx">${esc(x.b)}</div>` : ""}</td><td class="n">${x.s ? fmt(c.plan[d]) : "-"}</td>
       ${can("pd_actual") ? `<td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ap" value="${x.ap ?? ""}" placeholder="${x.s ? c.plan[d] : ""}" aria-label="Produced ${esc(j.code)}"></td>
       <td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ad" value="${x.ad ?? ""}" placeholder="${x.s ? c.plan[d] : ""}" aria-label="Dispatched ${esc(j.code)}"></td>
       <td><input class="pd-in pd-inv" data-pdt="${p.id}:${d}:inv" value="${esc(x.inv || "")}" placeholder="Invoice / DC" aria-label="Invoice for ${esc(j.code)}"></td>` : `<td class="n">${x.ap ? fmt(x.ap) : "-"}</td><td class="n">${x.ad ? fmt(x.ad) : "-"}</td><td>${esc(x.inv || "-")}</td>`}
@@ -782,7 +784,7 @@ function paintCells(p) {
     td.classList.toggle("sel", !!x.s); td.classList.toggle("lk", !!(x.s && x.l)); td.classList.toggle("ot", !!(x.s && lv)); td.classList.toggle("bn", !!x.b);
     td.innerHTML = x.s ? fmt(c.plan[d]) : ""; });
   const set = (k, h) => { const e = tr.querySelector(`[data-pds="${k}"]`); if (e) e.innerHTML = h; };
-  set("days", c.sel.length || "-"); set("per", c.sel.length ? fmt(c.perDay) : "-"); set("rem", remInner(p, c));
+  set("days", c.sel.length || "-"); set("per", c.sel.length ? fmt(c.perDay) : "-"); remSet(tr, p, c);
   const tg = tr.querySelector('[data-pds="target"]');
   if (tg) { tg.classList.remove("pd-short", "pd-over"); const k = shortCls(p, c).trim(); if (k) tg.classList.add(k); if (gapOf(p, c)) tg.title = gapMsg(p, c); else tg.removeAttribute("title");
     tg.innerHTML = fmt(c.target) + shortTag(p, c) + (num(p.pending) ? `<small class="pd-pend" title="Includes ${fmt(p.pending)} pending from last month">+${fmt(p.pending)}</small>` : ""); }
