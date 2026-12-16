@@ -556,7 +556,7 @@ function flFrame(now) {
 }
 function flKick() { if (!FL.raf) { FL.t = performance.now(); FL.raf = requestAnimationFrame(flFrame); } }
 function flSnap() { FL.snap = true; document.querySelectorAll(".seg:not(.flov), #nav").forEach(h => { if (h._fl) { h._fl.pill.remove(); h._fl.ov && h._fl.ov.remove(); h.classList.remove("fl"); h._fl = null; } }); FL.live.clear(); fluid(); }
-let flQ = 0; new MutationObserver(() => { if (!flQ) flQ = requestAnimationFrame(() => { flQ = 0; fluid(); }); }).observe(document.body, { childList: true, subtree: true });
+let flQ = 0; new MutationObserver(R => { if (R.every(r => r.target.closest && r.target.closest(".pd-wrap, .pd-kpis, .pd-dsum"))) return; if (!flQ) flQ = requestAnimationFrame(() => { flQ = 0; fluid(); }); }).observe(document.body, { childList: true, subtree: true });
 document.addEventListener("click", () => setTimeout(fluid, 0), true);
 addEventListener("resize", () => { clearTimeout(flSnap.t); flSnap.t = setTimeout(flSnap, 120); });
 if (document.fonts) document.fonts.ready.then(flSnap);

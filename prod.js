@@ -196,7 +196,7 @@ function patchRow(p) {
   const c = calc(p), on = counts(p), set = (k, h) => { const e = tr.querySelector(`[data-pds="${k}"]`); if (e) e.innerHTML = h; };
   set("prod", fmt(c.prod)); set("disp", fmt(c.disp)); set("bal", fmt(c.bal)); set("need", on && c.bal ? fmt(c.need) : "-");
   const m = S.month, n = dim(m), off = offOf(m), t = todayD(m), tf = $(".pd-g tfoot"); if (tf) tf.innerHTML = footRow(rowsFor(m), m, n, off, t);
-  const k = $(".pd-kpis"); if (k) k.outerHTML = kpis(m);
+  const k = $(".pd-kpis"); if (k) k.innerHTML = kpis(m).replace(/^<div class="kpis pd-kpis">/, "").replace(/<\/div>$/, "");
 }
 
 /* Daily entry */
