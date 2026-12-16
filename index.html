@@ -1297,6 +1297,12 @@ html:root body .toast{z-index:50}
 #pd .pd-tt td{vertical-align:top}#pd .pd-tt .pd-bnx{display:inline-block;margin:0;padding:2px 8px;border-radius:6px;background:var(--od-s)}
 #pd .pd-bnrow.now{border-left-color:var(--od);background:var(--od-s)}
 @media(max-width:860px){#pd .pd-tsum{grid-template-columns:repeat(2,minmax(0,1fr))}#pd .pd-tday>.pd-tools .pd-mon{width:100%}}
+#pd .pd-name{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;height:auto;min-height:44px;padding:5px 10px}
+#pd .pd-nm1{display:flex;align-items:center;gap:6px;width:100%;min-width:0}
+#pd .pd-rem{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:10.5px;line-height:1.25;color:var(--mute);font-weight:400}
+#pd .pd-rem .rv i{font-style:normal}#pd .pd-rem .rv b{font-weight:600;color:var(--ink2)}#pd .pd-rem .rv.ok b{color:var(--brand-ink)}
+#pd .pd-dt .pd-rem,#pd .pd-tt .pd-rem{margin-top:4px}
+@media(max-width:860px){#pd .pd-g .pd-rem{flex-direction:column;gap:0}#pd .pd-g .pd-rem .rv i{display:inline-block;min-width:58px}}
 #pd-paste{width:100%;font-family:ui-monospace,Menlo,Consolas,monospace!important;font-size:13px}
 @media(max-width:860px){
   #pd .pd-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1382,7 +1388,7 @@ html:root body .toast{z-index:50}
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=20261216101250"></script>
-<script src="prod.js?v=20261216101250"></script>
+<script src="app.js?v=20261216102800"></script>
+<script src="prod.js?v=20261216102800"></script>
 </body>
 </html>

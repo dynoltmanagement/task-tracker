@@ -212,6 +212,14 @@ function bnList(m, R, t) {
     ${B.length ? `<div class="pd-bns">${B.map(x => `<button class="pd-bnrow${x.d < t ? " past" : ""}" data-pd="edit" data-id="${x.p.id}"><span class="pd-bnd">${x.d} ${MON[mParts(m)[1]]}<small>${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dow(m, x.d)]}</small></span><b>${esc(x.j.code)}</b><span>${esc(x.b)}</span></button>`).join("")}</div>` : `<p class="sub">No day-wise bottlenecks. Add them from a project's window.</p>`}
     ${crit.length ? `<div class="tw" style="margin-top:14px"><table class="t"><thead><tr><th>Project</th><th>Critical points to track</th><th>Material status</th><th>In charge</th></tr></thead><tbody>${crit.map(({ p, j }) => `<tr class="click" data-pd="edit" data-id="${p.id}"><td><b>${esc(j.code)}</b></td><td>${esc(p.critical || "-")}</td><td>${esc(p.material || "-")}</td><td>${esc(p.in_charge || "-")}</td></tr>`).join("")}</tbody></table></div>` : ""}</div>`;
 }
+/* what is still left for the month: to plan (not yet given days), to produce, to dispatch */
+const remOf = (p, c) => counts(p) ? { pl: Math.max(0, c.target - c.planned), pr: Math.max(0, c.target - c.prod), di: c.bal } : null;
+function remInner(p, c) {
+  const r = remOf(p, c); if (!r) return "";
+  const v = (l, n, t) => `<span class="rv${n ? "" : " ok"}" title="${t}"><i>${l}</i> <b>${fmt(n)}</b></span>`;
+  return v("To plan", r.pl, "Required not yet given production days") + v("To produce", r.pr, "Required minus produced") + v("To dispatch", r.di, "Required minus dispatched");
+}
+const remHtml = (p, c) => counts(p) ? `<span class="pd-rem" data-pds="rem">${remInner(p, c)}</span>` : "";
 /* picked days that add up to less (or more) than the month's requirement */
 const gapOf = (p, c) => counts(p) && c.sel.length ? c.planned - c.target : 0;
 const gapMsg = (p, c) => { const g = gapOf(p, c); return g ? `Days add up to ${fmt(c.planned)} against ${fmt(c.target)} required: ${g < 0 ? fmt(-g) + " short" : fmt(g) + " over"}` : ""; };
@@ -239,7 +247,7 @@ function rowHtml(p, j, n, off, t) {
   };
   const st = p.status !== "Open" ? `<span class="tag pd-st ${p.status === "On Hold" ? "hold" : p.status === "Cancelled" ? "can" : "cls"}">${esc(p.status)}</span>` : "";
   const ln = p.line || j.line || "";
-  return `<tr class="pd-r${on ? "" : " dim"}" data-pdrow="${p.id}"><th class="pd-pj"><button class="pd-name" data-pd="edit" data-id="${p.id}" title="Open ${esc(j.code)}">${p.priority ? `<span class="pd-pri ${esc(p.priority)}">${esc(p.priority)}</span>` : ""}<b title="${esc(j.name || j.code || "")}">${esc(j.code || "?")}</b>${st}${ln ? `<span class="pd-ln">${esc(ln)}</span>` : ""}</button></th>
+  return `<tr class="pd-r${on ? "" : " dim"}" data-pdrow="${p.id}"><th class="pd-pj"><button class="pd-name" data-pd="edit" data-id="${p.id}" title="Open ${esc(j.code)}"><span class="pd-nm1">${p.priority ? `<span class="pd-pri ${esc(p.priority)}">${esc(p.priority)}</span>` : ""}<b title="${esc(j.name || j.code || "")}">${esc(j.code || "?")}</b>${st}${ln ? `<span class="pd-ln">${esc(ln)}</span>` : ""}</span>${remHtml(p, c)}</button></th>
     <td class="n${shortCls(p, c)}" data-pds="target"${shortTip(p, c)}>${fmt(c.target)}${shortTag(p, c)}${num(p.pending) ? `<small class="pd-pend" title="Includes ${fmt(p.pending)} pending from last month">+${fmt(p.pending)}</small>` : ""}</td><td class="n" data-pds="days">${c.sel.length || "-"}</td><td class="n" data-pds="per">${c.sel.length ? fmt(c.perDay) : "-"}</td>
     ${Array.from({ length: n }, (_, i) => cell(i + 1)).join("")}</tr>`;
 }
@@ -255,7 +263,7 @@ function footRow(R, m, n, off, t) {
 function patchRow(p) {
   const tr = $(`tr[data-pdrow="${p.id}"]`); if (!tr) return;
   const c = calc(p), on = counts(p), set = (k, h) => { const e = tr.querySelector(`[data-pds="${k}"]`); if (e) e.innerHTML = h; };
-  set("prod", fmt(c.prod)); set("disp", fmt(c.disp)); set("bal", fmt(c.bal)); set("need", on && c.bal ? fmt(c.need) : "-");
+  set("prod", fmt(c.prod)); set("disp", fmt(c.disp)); set("bal", fmt(c.bal)); set("need", on && c.bal ? fmt(c.need) : "-"); set("rem", remInner(p, c));
   const m = S.month, n = dim(m), off = offOf(m), t = todayD(m), tf = $(".pd-g tfoot"); if (tf) tf.innerHTML = footRow(rowsFor(m), m, n, off, t);
   const k = $(".pd-kpis"); if (k) k.innerHTML = kpis(m).replace(/^<div class="kpis pd-kpis">/, "").replace(/<\/div>$/, "");
 }
@@ -274,8 +282,8 @@ function vToday() {
   ahead.sort((a, b) => a.di.localeCompare(b.di) || byRating(a.j, b.j));
   const wd = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][dOf(iso).getDay()];
   const rows = L.map(r => { const q = r.x.s && counts(r.p) ? r.c.plan[d] || 0 : 0, gp = num(r.x.ap) - q;
-    return `<tr class="click" data-pd="edit" data-id="${r.p.id}"><td><b>${esc(r.j.code)}</b><div class="sub">${[r.p.priority, r.p.line || r.j.line, r.p.in_charge].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</div></td>
-      <td class="n">${q ? fmt(q) : "-"}</td><td class="n">${r.x.ap !== undefined ? fmt(r.x.ap) : "-"}</td><td class="n">${r.x.ad !== undefined ? fmt(r.x.ad) : "-"}</td>
+    return `<tr class="click" data-pd="edit" data-id="${r.p.id}"><td><b>${esc(r.j.code)}</b><div class="sub">${[r.p.priority, r.p.line || r.j.line, r.p.in_charge].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</div>${remHtml(r.p, r.c)}</td>
+      ${""}<td class="n">${q ? fmt(q) : "-"}</td><td class="n">${r.x.ap !== undefined ? fmt(r.x.ap) : "-"}</td><td class="n">${r.x.ad !== undefined ? fmt(r.x.ad) : "-"}</td>
       <td class="n">${q && r.x.ap !== undefined ? `<span class="${gp < 0 ? "pd-neg" : "pd-pos"}">${gp > 0 ? "+" : ""}${fmt(gp)}</span>` : "-"}</td>
       <td>${r.x.b ? `<span class="pd-bnx">${esc(r.x.b)}</span>` : ""}${r.p.critical ? `<div class="sub">${esc(r.p.critical)}</div>` : ""}${!r.x.b && !r.p.critical ? "-" : ""}</td></tr>`; }).join("");
   return `<div class="pd-tday">
@@ -295,7 +303,7 @@ function vDay() {
   const lv = leaveName(m, d);
   const L = rowsFor(m).filter(x => counts(x.p) || (x.p.days[d] && (x.p.days[d].ap || x.p.days[d].ad)));
   const rows = L.map(({ p, j }) => { const c = calc(p), x = p.days[d] || {};
-    return `<tr data-pdrow="${p.id}"><td><b>${esc(j.code)}</b><div class="sub">${[p.priority, p.line || j.line, p.status !== "Open" ? p.status : ""].filter(Boolean).map(esc).join(" · ")}</div>${x.b ? `<div class="pd-bnx">${esc(x.b)}</div>` : ""}</td><td class="n">${x.s ? fmt(c.plan[d]) : "-"}</td>
+    return `<tr data-pdrow="${p.id}"><td><b>${esc(j.code)}</b><div class="sub">${[p.priority, p.line || j.line, p.status !== "Open" ? p.status : ""].filter(Boolean).map(esc).join(" · ")}</div>${remHtml(p, c)}${x.b ? `<div class="pd-bnx">${esc(x.b)}</div>` : ""}</td><td class="n">${x.s ? fmt(c.plan[d]) : "-"}</td>
       ${can("pd_actual") ? `<td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ap" value="${x.ap ?? ""}" placeholder="${x.s ? c.plan[d] : ""}" aria-label="Produced ${esc(j.code)}"></td>
       <td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ad" value="${x.ad ?? ""}" placeholder="${x.s ? c.plan[d] : ""}" aria-label="Dispatched ${esc(j.code)}"></td>
       <td><input class="pd-in pd-inv" data-pdt="${p.id}:${d}:inv" value="${esc(x.inv || "")}" placeholder="Invoice / DC" aria-label="Invoice for ${esc(j.code)}"></td>` : `<td class="n">${x.ap ? fmt(x.ap) : "-"}</td><td class="n">${x.ad ? fmt(x.ad) : "-"}</td><td>${esc(x.inv || "-")}</td>`}
@@ -340,13 +348,13 @@ function vReportMonth() {
       <div><span>Dispatched</span><b>${fmt(k.disp)}</b><small>${pct(k.disp, k.req)} of required</small></div><div><span>Balance</span><b>${fmt(k.bal)}</b><small>${k.wl ? fmt(k.need) + " a day needed" : "month over"}</small></div>
       <div><span>Avg produced / working day</span><b>${fmt(wdDone ? Math.round(k.prod / wdDone) : 0)}</b></div><div><span>Avg dispatched / working day</span><b>${fmt(wdDone ? Math.round(k.disp / wdDone) : 0)}</b></div></div>
     <h3 class="pd-h3">Project-wise</h3>
-    <div class="tw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Pending</th><th class="n">This month</th><th class="n">Revision</th><th class="n">Total required</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">Balance</th><th class="n">Dispatched %</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
+    <div class="tw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Pending</th><th class="n">This month</th><th class="n">Revision</th><th class="n">Total required</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">To plan</th><th class="n">To produce</th><th class="n">To dispatch</th><th class="n">Dispatched %</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
     ${R.map(x => `<tr class="click${counts(x.p) ? "" : " dim"}" data-pd="edit" data-id="${x.p.id}"><td><b>${esc(x.j.code)}</b>${x.j.customer ? `<div class="sub">${esc(x.j.customer)}</div>` : ""}</td><td>${x.p.priority ? `<span class="pd-pri ${esc(x.p.priority)}">${esc(x.p.priority)}</span> ` : ""}${esc(x.p.status)}</td>
       <td class="n">${num(x.p.pending) ? fmt(x.p.pending) : "-"}</td><td class="n">${fmt(x.p.required)}</td><td class="n${x.rev < 0 ? " neg" : ""}">${x.rev ? (x.rev > 0 ? "+" : "") + fmt(x.rev) : "-"}</td><td class="n"><b>${fmt(x.c.target)}</b></td>
-      <td class="n">${fmt(x.c.prod)}</td><td class="n">${fmt(x.c.disp)}</td><td class="n">${counts(x.p) ? fmt(x.c.bal) : "-"}</td>
+      <td class="n">${fmt(x.c.prod)}</td><td class="n">${fmt(x.c.disp)}</td>${(() => { const r = remOf(x.p, x.c); return r ? `<td class="n">${fmt(r.pl)}</td><td class="n">${fmt(r.pr)}</td><td class="n"><b>${fmt(r.di)}</b></td>` : `<td class="n">-</td><td class="n">-</td><td class="n">-</td>`; })()}
       <td class="n"><span class="pd-pct" style="--p:${Math.min(100, x.pct || 0)}%">${x.pct === null ? "-" : x.pct + "%"}</span></td><td class="n">${x.lastD ? x.lastD + " " + MON[mParts(m)[1]] : "-"}</td>
       <td class="pd-rc">${esc([x.p.critical, x.p.remark].filter(Boolean).join(" · ") || "-")}</td></tr>`).join("")}</tbody>
-    <tfoot><tr><td><b>Total</b></td><td></td><td class="n">${fmt(sum(R.filter(x => counts(x.p)).map(x => num(x.p.pending))))}</td><td class="n">${fmt(sum(R.filter(x => counts(x.p)).map(x => num(x.p.required))))}</td><td></td><td class="n"><b>${fmt(k.req)}</b></td><td class="n"><b>${fmt(k.prod)}</b></td><td class="n"><b>${fmt(k.disp)}</b></td><td class="n"><b>${fmt(k.bal)}</b></td><td class="n">${pct(k.disp, k.req)}</td><td></td><td></td></tr></tfoot></table></div>
+    <tfoot><tr><td><b>Total</b></td><td></td><td class="n">${fmt(sum(R.filter(x => counts(x.p)).map(x => num(x.p.pending))))}</td><td class="n">${fmt(sum(R.filter(x => counts(x.p)).map(x => num(x.p.required))))}</td><td></td><td class="n"><b>${fmt(k.req)}</b></td><td class="n"><b>${fmt(k.prod)}</b></td><td class="n"><b>${fmt(k.disp)}</b></td><td class="n"><b>${fmt(sum(R.map(x => (remOf(x.p, x.c) || {}).pl || 0)))}</b></td><td class="n"><b>${fmt(sum(R.map(x => (remOf(x.p, x.c) || {}).pr || 0)))}</b></td><td class="n"><b>${fmt(k.bal)}</b></td><td class="n">${pct(k.disp, k.req)}</td><td></td><td></td></tr></tfoot></table></div>
     <h3 class="pd-h3">Day-wise</h3>
     <div class="pd-days">${T.map(x => `<div class="pd-dcol${x.off ? " off" : ""}${x.d === t ? " td" : ""}" title="${x.d} ${MON[mParts(m)[1]]}: plan ${fmt(x.plan)}, produced ${fmt(x.ap)}, dispatched ${fmt(x.ad)}"><div class="pd-dbars"><i class="b1" style="height:${x.plan * 100 / mx}%"></i><i class="b2" style="height:${x.ap * 100 / mx}%"></i><i class="b3" style="height:${x.ad * 100 / mx}%"></i></div><span>${x.d}</span></div>`).join("")}</div>
     <div class="pd-legend"><span><i class="lg b1"></i>Plan</span><span><i class="lg b2"></i>Produced</span><span><i class="lg b3"></i>Dispatched</span><span><i class="lg off"></i>Leave</span></div></div>`;
@@ -373,7 +381,7 @@ function rangeData(from, to) {
   S.plans.filter(p => months.includes(p.month)).sort((a, b) => a.month.localeCompare(b.month)).forEach(p => {
     const c = calc(p), j = proj(p.project_id), on = counts(p);
     const r = rows.get(p.project_id) || { j, p, req: 0, bal: 0, plan: 0, ap: 0, ad: 0, prodDays: 0, last: "", st: {}, pend: 0, tm: 0, orig: 0, hasOrig: false, rev: 0, tgt: 0, open: false, need: 0, unpl: false };
-    r.p = p; r.st[p.status] = 1; if (on) { r.req += c.target; r.bal += c.bal; r.open = true; if (todayD(p.month) > 0 && todayD(p.month) < 99) r.need += c.need; }
+    r.p = p; r.st[p.status] = 1; if (on) { r.req += c.target; r.bal += c.bal; r.open = true; r.rplan = (r.rplan || 0) + Math.max(0, c.target - c.planned); r.rprod = (r.rprod || 0) + Math.max(0, c.target - c.prod); if (todayD(p.month) > 0 && todayD(p.month) < 99) r.need += c.need; }
     if (p.plan_type === "Unplanned") r.unpl = true;
     /* quantities: open months count; a project with no open month keeps its own numbers (shown grey, not totalled) */
     const q = r.qs || (r.qs = { o: { pend: 0, tm: 0, tgt: 0, orig: 0, rev: 0, ho: false }, a: { pend: 0, tm: 0, tgt: 0, orig: 0, rev: 0, ho: false } });
@@ -422,11 +430,11 @@ function vReportRange(g) {
       <div><span>Dispatched</span><b>${fmt(tot("ad"))}</b><small>${pct(tot("ad"), tot(basis))} of ${bLab}</small></div><div><span>Required${multi ? " (months)" : " (month)"}</span><b>${fmt(tot("req"))}</b><small>${fmt(tot("bal"))} still to dispatch</small></div>
       <div><span>Avg produced / working day</span><b>${fmt(wdDone ? Math.round(tot("ap") / wdDone) : 0)}</b></div><div><span>Avg dispatched / working day</span><b>${fmt(wdDone ? Math.round(tot("ad") / wdDone) : 0)}</b></div></div>
     <h3 class="pd-h3">Project-wise</h3>
-    <div class="tw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Planned</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">Dispatched of ${bLab}</th><th class="n">Required${multi ? " (months)" : ""}</th><th class="n">Still to dispatch</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
+    <div class="tw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Planned</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">Dispatched of ${bLab}</th><th class="n">Required${multi ? " (months)" : ""}</th><th class="n">To plan</th><th class="n">To produce</th><th class="n">To dispatch</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
     ${R.map(r => { const sts = Object.keys(r.st), pc = r[basis] ? Math.round(r.ad * 100 / r[basis]) : null; return `<tr${counts(r.p) ? "" : ' class="dim"'}><td><b>${esc(r.j.code || "?")}</b>${r.j.customer ? `<div class="sub">${esc(r.j.customer)}</div>` : ""}</td><td>${esc(sts.length > 1 ? sts.join(", ") : sts[0])}</td>
       <td class="n">${r.plan ? fmt(r.plan) : "-"}</td><td class="n">${fmt(r.ap)}</td><td class="n">${fmt(r.ad)}</td><td class="n"><span class="pd-pct" style="--p:${Math.min(100, pc || 0)}%">${pc === null ? "-" : pc + "%"}</span></td>
-      <td class="n">${r.req ? fmt(r.req) : "-"}</td><td class="n">${r.req ? fmt(r.bal) : "-"}</td><td class="n">${r.last ? fmtD(r.last).slice(0, -5) : "-"}</td><td class="pd-rc">${esc([r.p.critical, r.p.remark].filter(Boolean).join(" · ") || "-")}</td></tr>`; }).join("")}</tbody>
-    <tfoot><tr><td><b>Total</b></td><td></td><td class="n"><b>${fmt(tot("plan"))}</b></td><td class="n"><b>${fmt(tot("ap"))}</b></td><td class="n"><b>${fmt(tot("ad"))}</b></td><td class="n">${pct(tot("ad"), tot(basis))}</td><td class="n"><b>${fmt(tot("req"))}</b></td><td class="n"><b>${fmt(tot("bal"))}</b></td><td></td><td></td></tr></tfoot></table></div>
+      <td class="n">${r.req ? fmt(r.req) : "-"}</td><td class="n">${r.req ? fmt(r.rplan || 0) : "-"}</td><td class="n">${r.req ? fmt(r.rprod || 0) : "-"}</td><td class="n">${r.req ? `<b>${fmt(r.bal)}</b>` : "-"}</td><td class="n">${r.last ? fmtD(r.last).slice(0, -5) : "-"}</td><td class="pd-rc">${esc([r.p.critical, r.p.remark].filter(Boolean).join(" · ") || "-")}</td></tr>`; }).join("")}</tbody>
+    <tfoot><tr><td><b>Total</b></td><td></td><td class="n"><b>${fmt(tot("plan"))}</b></td><td class="n"><b>${fmt(tot("ap"))}</b></td><td class="n"><b>${fmt(tot("ad"))}</b></td><td class="n">${pct(tot("ad"), tot(basis))}</td><td class="n"><b>${fmt(tot("req"))}</b></td><td class="n"><b>${fmt(sum(R.map(r => r.rplan || 0)))}</b></td><td class="n"><b>${fmt(sum(R.map(r => r.rprod || 0)))}</b></td><td class="n"><b>${fmt(tot("bal"))}</b></td><td></td><td></td></tr></tfoot></table></div>
     ${bucket.length > 1 ? `<h3 class="pd-h3">${long ? "Month-wise" : "Day-wise"}</h3>
     <div class="pd-days" style="grid-template-columns:repeat(${bucket.length},minmax(0,1fr))">${bucket.map(x => `<div class="pd-dcol${x.off ? " off" : ""}${x.td ? " td" : ""}" title="${esc(x.title)}: plan ${fmt(x.plan)}, produced ${fmt(x.ap)}, dispatched ${fmt(x.ad)}"><div class="pd-dbars"><i class="b1" style="height:${x.plan * 100 / mx}%"></i><i class="b2" style="height:${x.ap * 100 / mx}%"></i><i class="b3" style="height:${x.ad * 100 / mx}%"></i></div><span>${x.lab}</span></div>`).join("")}</div>
     <div class="pd-legend"><span><i class="lg b1"></i>Plan</span><span><i class="lg b2"></i>Produced</span><span><i class="lg b3"></i>Dispatched</span>${long ? "" : `<span><i class="lg off"></i>Leave</span>`}</div>` : ""}
@@ -774,7 +782,7 @@ function paintCells(p) {
     td.classList.toggle("sel", !!x.s); td.classList.toggle("lk", !!(x.s && x.l)); td.classList.toggle("ot", !!(x.s && lv)); td.classList.toggle("bn", !!x.b);
     td.innerHTML = x.s ? fmt(c.plan[d]) : ""; });
   const set = (k, h) => { const e = tr.querySelector(`[data-pds="${k}"]`); if (e) e.innerHTML = h; };
-  set("days", c.sel.length || "-"); set("per", c.sel.length ? fmt(c.perDay) : "-");
+  set("days", c.sel.length || "-"); set("per", c.sel.length ? fmt(c.perDay) : "-"); set("rem", remInner(p, c));
   const tg = tr.querySelector('[data-pds="target"]');
   if (tg) { tg.classList.remove("pd-short", "pd-over"); const k = shortCls(p, c).trim(); if (k) tg.classList.add(k); if (gapOf(p, c)) tg.title = gapMsg(p, c); else tg.removeAttribute("title");
     tg.innerHTML = fmt(c.target) + shortTag(p, c) + (num(p.pending) ? `<small class="pd-pend" title="Includes ${fmt(p.pending)} pending from last month">+${fmt(p.pending)}</small>` : ""); }
@@ -838,12 +846,12 @@ const XCOLS = [
   ["priority", "Priority", 9, "t", r => r.p.priority || ""], ["pend", "PM Pending Qty.", 11, "n", r => r.pend, "open"], ["tm", "TM Required Qty.", 11, "n", r => r.tm, "open"],
   ["orig", "Original TM Qty.", 11, "n", r => r.hasOrig ? r.orig : null, "open"], ["rev", "Revision", 10, "r", r => r.rev, "open"], ["tgt", "Total Required Qty.", 12, "n", r => r.tgt, "open"],
   ["plan", "Planned Qty. (period)", 12, "n", r => r.plan, "sum"], ["ap", "Produced Qty.", 11, "n", r => r.ap, "sum"], ["ad", "Dispatched Qty.", 11, "n", r => r.ad, "sum"],
-  ["bal", "Remaining Qty.", 11, "n", r => r.open ? r.bal : null, "open"], ["pct", "% Completed", 11, "p", null, "pct"], ["need", "PDD Qty. (per day needed)", 12, "n", r => r.open && r.need ? r.need : null, "open"],
+  ["rplan", "Remaining to Plan Qty.", 12, "n", r => r.open ? r.rplan || 0 : null, "open"], ["rprod", "Remaining to Produce Qty.", 12, "n", r => r.open ? r.rprod || 0 : null, "open"], ["bal", "Remaining to Dispatch Qty.", 12, "n", r => r.open ? r.bal : null, "open"], ["pct", "% Completed", 11, "p", null, "pct"], ["need", "PDD Qty. (per day needed)", 12, "n", r => r.open && r.need ? r.need : null, "open"],
   ["status", "Status", 11, "t", r => Object.keys(r.st).join(", ")], ["line", "Line", 7, "t", r => r.p.line || r.j.line || ""], ["incharge", "In Charge", 18, "t", r => r.p.in_charge || ""],
   ["prodDays", "Days with Production", 11, "n", r => r.prodDays], ["last", "Last Dispatch", 12, "d", r => r.last || null], ["start", "Expected Start", 12, "d", r => r.p.start_date || null], ["end", "Expected Completion", 12, "d", r => r.p.end_date || null],
   ["material", "Material Status", 24, "w", r => r.p.material || ""], ["remark", "Remark", 34, "w", r => r.p.remark || ""], ["critical", "Critical Points to Track", 34, "w", r => r.p.critical || ""],
   ["name", "Project Name", 34, "w", r => r.j.name || ""], ["customer", "Customer", 26, "w", r => r.j.customer || ""], ["ptype", "Plan Type", 11, "t", r => r.unpl ? "Unplanned" : "Planned"]];
-const XDEF = { s: ["summary", "projects", "daywise", "gprod", "gdisp", "invoices", "bottlenecks"], c: ["priority", "pend", "tm", "tgt", "ap", "ad", "bal", "pct", "need", "status", "line", "incharge", "material", "remark", "critical"], closed: true };
+const XDEF = { s: ["summary", "projects", "daywise", "gprod", "gdisp", "invoices", "bottlenecks"], c: ["priority", "pend", "tm", "tgt", "ap", "ad", "rplan", "rprod", "bal", "pct", "need", "status", "line", "incharge", "material", "remark", "critical"], closed: true };
 function openExport(g) {
   XG = g; let o = XDEF; try { o = { ...XDEF, ...JSON.parse(ls.get("pd-xl") || "{}") }; } catch (e) {}
   TT().openModal(`Download Excel: ${g.label}`, `<p class="sub" style="margin-top:0">Pick what goes into the file. Your choice is remembered for next time.</p>
