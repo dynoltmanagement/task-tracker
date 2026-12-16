@@ -150,7 +150,8 @@ function floatHead() {
 }
 function placeHead() {
   const fh = S.fh, w = $(".pd-wrap"); if (!fh || !w || !fh.isConnected) return;
-  const T = topOffset(), r = w.getBoundingClientRect(), hh = w.querySelector("thead").offsetHeight;
+  const st = $(".pd-stick"), t0 = topOffset(); if (st) st.style.top = t0 + "px";
+  const sr = st && st.getBoundingClientRect(), T = sr && sr.top <= t0 + 1 ? Math.max(t0, sr.bottom) : t0, r = w.getBoundingClientRect(), hh = w.querySelector("thead").offsetHeight;
   const show = r.top < T && r.bottom - hh * 2 > T;
   if (!show) { if (fh.style.display !== "none") fh.style.display = "none"; return; }
   fh.style.display = "block"; fh.style.top = T + "px"; fh.style.left = r.left + "px"; fh.style.width = w.offsetWidth + "px"; fh.scrollLeft = w.scrollLeft;
@@ -192,14 +193,14 @@ function vPlan() {
     ${canEdit() ? `<button class="btn sm${S.edit ? " pri" : ""} pd-editbtn" data-pd="editmode" aria-pressed="${S.edit}">${S.edit ? "Done" : S.mode === "plan" ? "Edit days" : "Enter quantities"}</button>` : ""}
     ${can("pd_plan") || can("pd_export") ? `<details class="pd-more"><summary class="btn sm">More</summary><div class="pd-menu">${can("pd_plan") ? `<button data-pd="add">Add project</button><button data-pd="copy">Copy last month</button><button data-pd="paste">Paste from Excel</button>` : ""}${can("pd_export") ? `<button data-pd="xlsx">Download Excel</button>` : ""}</div></details>` : ""}</div>`;
   const touch = matchMedia("(pointer: coarse)").matches, tp = touch ? "Tap" : "Click";
-  const hint = !S.edit ? "" : touch ? `Tap boxes to select them, then use the bar below: ${S.mode === "plan" ? "Pick days (quantity split equally), " : ""}Set a number, or Clear.${S.mode === "plan" ? " Tap a date to change leave." : ""}`
-    : `Drag across boxes to select (Shift+click to extend). Then type a number and press Enter, press Delete to clear${S.mode === "plan" ? ", or Space to pick the days (quantity split equally). Click a date to change leave" : ""}.`;
+  const hint = !S.edit ? "" : touch ? `Tap boxes one by one, or press and hold a box and slide to select a block. Then use the bar below: ${S.mode === "plan" ? "Pick days (quantity split equally), " : ""}Set a number, or Clear.${S.mode === "plan" ? " Tap a date to change leave." : ""}`
+    : `Click boxes one by one, or drag across a block; both add to the selection (click again to remove). Then type a number and press Enter, press Delete to clear${S.mode === "plan" ? ", or Space to pick the days (quantity split equally). Click a date to change leave" : ""}. Esc unselects.`;
   if (!R.length) return kpis(m) + `<div class="card">${tools}<div class="pd-none"><b>${plansOf(m).length ? "Nothing matches these filters" : "No projects planned for " + mName(m)}</b><p class="sub">${plansOf(m).length ? "Change the line or status filter." : can("pd_plan") ? "Add projects one by one, paste the month's plan from Excel, or copy last month's projects." : "The planner has not added projects for this month yet."}</p></div></div>`;
   const ed = S.edit && can("pd_days") && S.mode === "plan";
   const dh = d => { const lv = off.includes(d); return `<th class="pd-d${lv ? " off" : ""}${d === t ? " td" : ""}${ed ? "" : " ro"}" data-pdday="${d}" title="${esc(dateOf(m, d))}${lv ? " · " + esc(leaveName(m, d)) : ""}${ed ? (lv ? ". Click to make it a working day" : ". Click to mark as leave") : ""}"><span>${d}</span><small>${DOW[dow(m, d)]}</small></th>`; };
   const head = `<tr><th class="pd-pj">Project</th><th class="n">Total</th><th class="n" title="Production days picked">Days</th><th class="n" title="Dispatch per day: total split across the picked days">Per day</th>${Array.from({ length: n }, (_, i) => dh(i + 1)).join("")}</tr>`;
   const foot = footRow(R, m, n, off, t);
-  return kpis(m) + `<div class="card pd-card${S.edit ? " editing" : ""}">${tools}${hint ? `<p class="pd-hint">${hint}</p>` : ""}<div class="pd-wrap" tabindex="-1" data-mode="${S.mode}"${S.edit ? ' data-edit="1"' : ""}><table class="pd-g"><thead>${head}</thead><tbody>${R.map(x => rowHtml(x.p, x.j, n, off, t)).join("")}</tbody><tfoot>${foot}</tfoot></table></div>
+  return kpis(m) + `<div class="card pd-card${S.edit ? " editing" : ""}"><div class="pd-stick">${tools}${hint ? `<p class="pd-hint">${hint}</p>` : ""}</div><div class="pd-wrap" tabindex="-1" data-mode="${S.mode}"${S.edit ? ' data-edit="1"' : ""}><table class="pd-g"><thead>${head}</thead><tbody>${R.map(x => rowHtml(x.p, x.j, n, off, t)).join("")}</tbody><tfoot>${foot}</tfoot></table></div>
     <div class="pd-legend"><span><i class="lg sel"></i>Production day</span><span><i class="lg lk"></i>Fixed number</span><span><i class="lg off"></i>Leave</span><span><i class="lg bn"></i>Bottleneck</span><span><i class="dotk short"></i>Days short of required</span></div></div>${bnList(m, R, t)}`;
 }
 function bnList(m, R, t) {
@@ -551,7 +552,7 @@ document.addEventListener("click", async e => {
   const a = e.target.closest("[data-pd]"); const h = e.target.closest("[data-pdday]");
   if (h && h.closest("#pd") && S.mode === "plan" && S.tab === "plan") { if (edDays()) askLeave(+h.dataset.pdday); return; }
   const cc = e.target.closest("[data-pdc]");
-  if (cc) { if (!e.target.closest(".pd-cin") && S.ptr !== "mouse") tapCell(cc); return; }
+  if (cc) { if (!e.target.closest(".pd-cin") && S.ptr !== "mouse" && Date.now() - (S.skipTap || 0) > 500) tapCell(cc); return; }
   if (!a) return;
   const k = a.dataset.pd, id = a.dataset.id, p = id && S.plans.find(x => x.id === id);
   const NEED = { add: "pd_plan", paste: "pd_plan", copy: "pd_plan", saveadd: "pd_plan", savepaste: "pd_plan", savecopy: "pd_plan", delplan: "pd_plan", usepb: "pd_plan", xlsx: "pd_export", xlrep: "pd_export", pickall: "pd_days", pickrest: "pd_days", pickclear: "pd_days", unfix: "pd_days", addbn: "pd_days", newproj: "pd_projects", delproj: "pd_projects" };
@@ -676,20 +677,38 @@ function tapCell(td) {
 document.addEventListener("pointerdown", e => {
   S.ptr = e.pointerType;
   const td = e.target.closest && e.target.closest("#pd .pd-wrap td[data-pdc]");
-  if (!td) { if (SEL.cells.size && !e.target.closest("#pd-bar, .modal, .pd-cin, .pd-fh")) { if (e.target.closest("#pd .pd-wrap") || !e.target.closest("#pd")) selClear(); } return; }
+  if (!td) { if (SEL.cells.size && !e.target.closest("#pd-bar, .modal, .pd-cin, .pd-fh, #pd .pd-wrap, #pd .pd-tools")) selClear(); return; }
   if (e.pointerType !== "mouse" || e.button !== 0 || e.target.closest(".pd-cin")) return;
   e.preventDefault();
+  /* mouse: a click adds or removes one box; dragging adds a whole block; Shift+click adds the block from the last box */
   const k = cellKey(td);
-  if (e.shiftKey && SEL.anchor) { SEL.cells = selRect(SEL.anchor, k); SEL.active = k; }
-  else if (e.ctrlKey || e.metaKey) { if (SEL.cells.has(k)) SEL.cells.delete(k); else SEL.cells.add(k); SEL.anchor = SEL.active = k; }
-  else { SEL.cells = new Set([k]); SEL.anchor = SEL.active = k; SEL.drag = true; }
-  selPaint(); $(".pd-wrap") && $(".pd-wrap").focus({ preventScroll: true });
+  if (e.shiftKey && SEL.anchor) { SEL.cells = new Set([...SEL.cells, ...selRect(SEL.anchor, k)]); SEL.active = k; selPaint(); return; }
+  SEL.drag = { from: k, base: new Set(SEL.cells), moved: false };
+  $(".pd-wrap") && $(".pd-wrap").focus({ preventScroll: true });
 });
+const dragTo = k => { const g = SEL.drag; if (!g || (k === g.from && !g.moved)) return; g.moved = true; SEL.cells = new Set([...g.base, ...selRect(g.from, k)]); SEL.anchor = g.from; SEL.active = k; selPaint(); };
 document.addEventListener("pointerover", e => {
-  if (!SEL.drag) return; const td = e.target.closest && e.target.closest("#pd .pd-wrap td[data-pdc]"); if (!td) return;
-  SEL.cells = selRect(SEL.anchor, cellKey(td)); SEL.active = cellKey(td); selPaint();
+  if (!SEL.drag || SEL.drag.touch) return; const td = e.target.closest && e.target.closest("#pd .pd-wrap td[data-pdc]"); if (td) dragTo(cellKey(td));
 });
-document.addEventListener("pointerup", () => { SEL.drag = false; });
+document.addEventListener("pointerup", () => {
+  const g = SEL.drag; if (!g || g.touch) return; SEL.drag = null;
+  if (!g.moved) { if (SEL.cells.has(g.from)) SEL.cells.delete(g.from); else SEL.cells.add(g.from); SEL.anchor = SEL.active = SEL.cells.has(g.from) ? g.from : [...SEL.cells].pop() || null; selPaint(); }
+});
+/* touch: tap adds or removes one box; press and hold a box, then slide, to add a whole block (a quick swipe still scrolls) */
+const LP = { t: 0, x: 0, y: 0, td: null };
+document.addEventListener("touchstart", e => {
+  const td = e.target.closest && e.target.closest("#pd .pd-wrap td[data-pdc]"); if (!td || e.touches.length !== 1) return;
+  const t = e.touches[0]; LP.x = t.clientX; LP.y = t.clientY; LP.td = td; clearTimeout(LP.t);
+  LP.t = setTimeout(() => { SEL.drag = { from: cellKey(LP.td), base: new Set(SEL.cells), moved: false, touch: true }; SEL.cells.add(cellKey(LP.td)); SEL.anchor = SEL.active = cellKey(LP.td); selPaint(); if (navigator.vibrate) navigator.vibrate(15); }, 350);
+}, { passive: true });
+document.addEventListener("touchmove", e => {
+  const t = e.touches[0];
+  if (!SEL.drag || !SEL.drag.touch) { if (LP.t && Math.hypot(t.clientX - LP.x, t.clientY - LP.y) > 8) { clearTimeout(LP.t); LP.t = 0; } return; }
+  e.preventDefault();
+  const el = document.elementFromPoint(t.clientX, t.clientY), td = el && el.closest && el.closest("#pd .pd-wrap td[data-pdc]"); if (td) dragTo(cellKey(td));
+}, { passive: false });
+const touchEnd = () => { clearTimeout(LP.t); LP.t = 0; if (SEL.drag && SEL.drag.touch) { SEL.drag = null; S.skipTap = Date.now(); } };
+document.addEventListener("touchend", touchEnd); document.addEventListener("touchcancel", touchEnd);
 document.addEventListener("dblclick", e => { if (S.ptr !== "mouse") return; const td = e.target.closest && e.target.closest("#pd .pd-wrap td[data-pdc]"); if (td) { SEL.cells = new Set([cellKey(td)]); SEL.anchor = SEL.active = cellKey(td); selPaint(); cellType(""); } });
 document.addEventListener("keydown", e => {
   if (!SEL.cells.size || !S.edit || TT().view() !== "production") return;
