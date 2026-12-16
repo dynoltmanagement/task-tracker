@@ -155,15 +155,23 @@ function busy() {
   const a = document.activeElement;
   return !!(a && a.closest && a.closest("#pd") && a.matches("input, select, textarea")) || !!S.drag;
 }
+const TABS = [["today", "Dashboard", "home"], ["quick", "Quick entry", "bolt"], ["plan", "Plan", "cal"], ["day", "Daily entry", "board"], ["report", "Report", "chart"], ["projects", "Projects", "factory"]];
+function tabList() { return TABS.filter(([k]) => can(VIEWK[k])); }
+/* the tabs and page title for the top bar; app.js draws them */
+function tabs() { const L = tabList(); if (S.tab === "year") S.tab = "report"; const cur = L.some(([k]) => k === S.tab) ? S.tab : (L[0] || [])[0]; return L.map(([k, l, i]) => [k, l, i, k === cur]); }
+function head() {
+  const L = tabList(), t = L.some(([k]) => k === S.tab) ? S.tab : (L[0] || [""])[0];
+  return { today: ["", ""], quick: ["Quick entry", "Log today's output, dispatch and problems, line by line"], plan: ["Plan", "Yearly, monthly and daily production and dispatch plans"], day: ["Daily entry", "Plan and actuals for every project, day by day"], report: ["Report", "Plan against actual for any period"], projects: ["Projects", "Every project with its rating, customer and finished goods"] }[t] || ["Production & Dispatch Tracker", "What you can see and change is set by your admin."];
+}
 function view() {
   FGC.clear();
   if (!S.loaded) { if (!S.loading && !S.failed) setTimeout(load, 0); return `<div id="pd" class="card pd-empty">${S.failed ? `<b>${esc(S.failed)}</b><p class="sub">If this keeps happening, ask your admin to switch Production on for your account.</p><button class="btn" data-pd="reload">Try again</button>` : `<span class="sub">Loading your planner...</span>`}</div>`; }
-  const tabs = [["today", "Dashboard"], ["quick", "Quick entry"], ["plan", "Plan"], ["day", "Daily entry"], ["report", "Report"], ["projects", "Projects"]].filter(([k]) => can(VIEWK[k]));
+  const tabs = tabList();
   if (!tabs.length) return `<div id="pd" class="card pd-empty"><b>Nothing in the production tracker is open to you yet</b><p class="sub">Ask your admin to tick the parts you need in the admin console.</p></div>`;
   if (S.tab === "year") S.tab = "report";
   if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0];
-  const head = `<div class="pd-top">${tabs.length > 1 ? "" : "<span></span>"}<div class="seg pd-tabs"${tabs.length > 1 ? "" : " hidden"}>${tabs.map(([k, l]) => `<button class="${S.tab === k ? "on" : ""}" data-pd="tab" data-v="${k}">${l}</button>`).join("")}</div>
-    ${(S.tab === "plan" && S.pl === "month") || S.tab === "day" ? `<div class="pd-mon"><button class="btn sm icon" data-pd="mprev" title="Previous month" aria-label="Previous month">${TT().ic("chevl")}</button><b>${mName(S.month)}</b><button class="btn sm icon" data-pd="mnext" title="Next month" aria-label="Next month">${TT().ic("chevr")}</button>${S.month !== mOf(now()) ? `<button class="btn sm" data-pd="mnow">This month</button>` : ""}</div>` : ""}</div>`;
+  /* the tabs live in the top bar (bottom bar on phones), like the task tracker's pages */
+  const head = (S.tab === "plan" && S.pl === "month") || S.tab === "day" ? `<div class="pd-top"><div class="pd-mon"><button class="btn sm icon" data-pd="mprev" title="Previous month" aria-label="Previous month">${TT().ic("chevl")}</button><b>${mName(S.month)}</b><button class="btn sm icon" data-pd="mnext" title="Next month" aria-label="Next month">${TT().ic("chevr")}</button>${S.month !== mOf(now()) ? `<button class="btn sm" data-pd="mnow">This month</button>` : ""}</div></div>` : "";
   const body = { today: vDash, quick: vQuick, plan: vPlanTab, day: vDay, report: vReport, projects: vProjects }[S.tab] || vPlanTab;
   return `<div id="pd">${head}${body()}</div>`;
 }
@@ -574,7 +582,16 @@ function vDash() {
   const fy = fyOf(m), FM = fyMonths(fy), FP = S.plans.filter(p => FM.includes(p.month)), fPlan = sum(FP.map(yReq)), fDisp = sum(FP.map(p => calc(p).disp)), fProd = sum(FP.map(p => calc(p).prod));
   const fTg = sum([...S.targets].filter(([kk]) => kk.endsWith(":" + fy)).map(([, v]) => v)), mDone = FM.filter(x => x < m).length;
   const B = alertItems(), missed = B.filter(a => a.g === "missed").length, fgOld = B.filter(a => a.g === "fg").length;
-  return `<div class="pd-dash"><div class="pd-dhead"><h2>${mName(m)} at a glance</h2>${can("pd_view_plan") ? `<button class="linkb" data-pd="gomonth" data-v="${m}">Open the monthly plan</button>` : ""}</div>
+  /* the opening line and four numbers, the same way the task tracker's dashboard opens */
+  const n2w = n => ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"][n] || String(n);
+  const nl = late.length, pj = n => n === 1 ? "project is" : "projects are", pl = n => n === 1 ? "plan was" : "plans were";
+  const line = nl && missed ? `${n2w(nl)} ${pj(nl)} behind plan and ${n2w(missed).toLowerCase()} ${pl(missed)} missed yesterday.`
+    : nl ? `${n2w(nl)} ${pj(nl)} behind plan. Start there.` : missed ? `Nothing is behind plan. ${n2w(missed)} ${pl(missed)} missed yesterday.`
+    : k.bal > 0 ? `Everything is on plan. ${fmt(k.bal)} left to dispatch this month.` : k.open ? "All clear. This month is fully dispatched." : "Nothing is planned this month yet.";
+  const gp = can("pd_view_plan") ? ` data-pd="gomonth" data-v="${m}"` : " disabled";
+  const st = [["Behind plan", nl, nl ? "var(--od)" : ""], ["Missed yesterday", missed, missed ? "var(--soon)" : ""], ["Left to dispatch", k.bal, ""], ["A day needed", k.need, ""]];
+  return `<section class="tz-head pd-hero"><h2>${esc(line)}</h2><div class="tz-stats">${st.map(([l, n, c]) => `<button${gp}><b${c ? ` style="color:${c}"` : ""}>${fmt(n)}</b><span>${l}</span></button>`).join("")}</div></section>
+    <div class="pd-dash"><div class="pd-dhead"><h2>${mName(m)} at a glance</h2>${can("pd_view_plan") ? `<button class="linkb" data-pd="gomonth" data-v="${m}">Open the monthly plan</button>` : ""}</div>
     ${kpis(m)}
     <div class="pd-dgrid">
       <div class="card"><h2>By rating range</h2>${RG.length ? RG.map(g => `<div class="pd-rrow"><div class="pd-rtop"><b>${esc(g.r[1])}</b><span class="sub">${g.n} project${g.n === 1 ? "" : "s"}</span><span class="grow"></span><span><b>${fmt(g.disp)}</b> <span class="sub">of ${fmt(g.req)} sent · ${pctTxt(g.disp, g.req)}</span></span></div>${bar(g.prod, g.disp, g.req)}</div>`).join("") + `<div class="pd-legend"><span><i class="lg pr"></i>Produced</span><span><i class="lg di"></i>Dispatched</span><span><i class="lg rq"></i>Required</span></div>` : `<p class="sub">Nothing planned this month yet.</p>`}</div>
@@ -932,7 +949,7 @@ document.addEventListener("click", async e => {
   const NEED = { add: "pd_plan", paste: "pd_plan", copy: "pd_plan", saveadd: "pd_plan", savepaste: "pd_plan", savecopy: "pd_plan", delplan: "pd_plan", usepb: "pd_plan", freeze: "pd_plan", freezeok: "pd_plan", xlsx: "pd_export", xlrep: "pd_export", pickall: "pd_days", pickrest: "pd_days", pickclear: "pd_days", unfix: "pd_days", newproj: "pd_projects", delproj: "pd_projects", qstep: "pd_actual", qset: "pd_actual" };
   if (NEED[k] && !can(NEED[k])) { toast("Your admin has not given you permission for this"); return; }
   if (k === "addbn" && !canBn()) { toast("Your admin has not given you permission for this"); return; }
-  if (k === "tab") { S.tab = a.dataset.v; S.edit = false; ls.set("pd-tab", S.tab); navPush(); rerender(); }
+  if (k === "tab") { if (a.tagName === "A") e.preventDefault(); const same = S.tab === a.dataset.v; S.tab = a.dataset.v; S.edit = false; ls.set("pd-tab", S.tab); navPush(); rerender(); if (!same) scrollTo(0, 0); }
   else if (k === "mode") { S.mode = a.dataset.v; S.edit = false; selClear(); rerender(); }
   else if (k === "editmode") { S.edit = !S.edit; selClear(); rerender(); }
   else if (k === "selpick") applySel("pick");
@@ -1728,6 +1745,6 @@ document.addEventListener("click", e => { const a = e.target.closest && e.target
 const pdState = () => ({ tab: S.tab, pl: S.pl, month: S.month });
 function navPush() { const st = history.state || {}, cur = st.pd || {}; if (cur.tab === S.tab && cur.pl === S.pl && cur.month === S.month) return; if (TT().pushHist && TT().view() === "production") TT().pushHist({ pd: pdState() }); }
 function restore(pd) { if (!pd) return; if (pd.tab) { S.tab = pd.tab; ls.set("pd-tab", S.tab); } if (pd.pl) { S.pl = pd.pl; ls.set("pd-pl", S.pl); } if (pd.month) S.month = pd.month; S.edit = false; S.yedit = false; selClear(); }
-window.PD = { view, after, busy, reload: () => S.loaded ? load(true) : null, pops, bell, bellCount, bellSeen, go, restore };
+window.PD = { view, after, tabs, head, busy, reload: () => S.loaded ? load(true) : null, pops, bell, bellCount, bellSeen, go, restore };
 if (window.TT && TT().me() && TT().view() === "production") TT().render();
 }

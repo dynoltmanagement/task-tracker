@@ -1531,7 +1531,23 @@ html:root body .apps.flov>.app .i{color:var(--brand-ink)!important}
 .mtop .apps{margin:0 2px 0 0;padding:2px}.mtop .apps .al{display:none}.mtop .apps .app{height:32px;padding:0 8px}
 
 /* Production is its own part: the task tracker's links, search and new-task button step aside */
-html:root:root body[data-page=production] .side .nav,html:root:root body[data-page=production] .top .search,html:root:root body[data-page=production] #add,html:root:root body[data-page=production] .tabbar{display:none!important}
+html:root:root body[data-page=production] .top .search,html:root:root body[data-page=production] #add,html:root:root body.pd-solo[data-page=production] .tabbar,html:root:root body.pd-solo[data-page=production] .side .nav{display:none!important}
+@media(max-width:860px){html:root:root body[data-page=production] .tabbar a{font-size:10px;white-space:nowrap;letter-spacing:-.01em}}
+/* the production dashboard opens like the task tracker's: one line on how things stand, four numbers beside it */
+.pd-hero .tz-stats button[disabled]{cursor:default;opacity:1}
+.pd-hero{flex-wrap:nowrap}.pd-hero h2{flex:1 1 auto;min-width:0}.pd-hero .tz-stats{flex:none;flex-wrap:nowrap}
+@media(max-width:1100px){.pd-hero{flex-wrap:wrap}.pd-hero .tz-stats{flex-wrap:wrap}}
+@media(max-width:860px){html:root:root body .tabbar{z-index:20}.pd-hero .tz-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 0;width:100%}.pd-hero .tz-stats button{padding:0 12px}}
+/* the part's name under the logo, in spaced capitals */
+.pname{display:block;font-size:9.5px;line-height:1;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--ink);white-space:nowrap;cursor:pointer;user-select:none}
+.side .pname{display:none}
+@media(min-width:861px){
+  html:root:root body .side .shead{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:center!important;gap:6px!important}
+  html:root:root body .side .shead .logo{margin:0!important;max-width:none!important}
+  html:root:root body .side .pname{display:block;padding-left:1px}
+}
+.mtop .brand{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:none;max-width:120px;cursor:pointer}
+.mtop .brand .pname{font-size:7.5px;letter-spacing:.14em;line-height:1.25;white-space:normal;padding-left:1px}
 /* My profile is shared by every part: no part links on it */
 html:root:root body[data-page=profile] .side .nav,html:root:root body[data-page=profile] .top .search,html:root:root body[data-page=profile] #add,html:root:root body[data-page=profile] .tabbar,html:root:root body[data-page=profile] .fab{display:none!important}
 /* header icons: plain round icons, no boxes, in light and dark; sign out is a soft red circle */
@@ -1575,7 +1591,7 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
 <div class="pvbar" id="pvbar" hidden></div>
 <div class="shell" id="app" hidden>
   <aside class="side">
-    <div class="shead"><img class="logo logo-l" src="logo.png" alt="Dynolt"><img class="logo logo-d" src="logo-dark.png" alt="Dynolt"><img class="logo-m" src="icon.png" alt="Dynolt"><button class="btn icon ghost sbtn" data-act="sidemini" aria-label="Collapse sidebar" title="Collapse sidebar"></button></div>
+    <div class="shead"><img class="logo logo-l" src="logo.png" alt="Dynolt"><img class="logo logo-d" src="logo-dark.png" alt="Dynolt"><span class="pname" data-pname></span><img class="logo-m" src="icon.png" alt="Dynolt"><button class="btn icon ghost sbtn" data-act="sidemini" aria-label="Collapse sidebar" title="Collapse sidebar"></button></div>
     <nav class="nav" id="nav"></nav>
     <nav class="apps" id="apps" aria-label="Switch part" hidden></nav>
     <button class="btn installbtn" data-act="install" hidden><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span class="lbl">Download app</span></button>
@@ -1583,7 +1599,7 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
     <div class="sgrip" title="Drag to resize. Double-click to reset." aria-hidden="true"></div>
   </aside>
   <div class="main">
-    <div class="mtop"><img class="logo logo-l" src="logo.png" alt="Dynolt"><img class="logo logo-d" src="logo-dark.png" alt="Dynolt"><span class="grow"></span><nav class="apps" id="apps2" aria-label="Switch part" hidden></nav><button class="btn icon ghost" data-act="install" aria-label="Download app" title="Download app" hidden><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></button><button class="btn icon ghost refbtn" data-act="refresh" data-live aria-label="Refresh" title="Refresh"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg></button><button class="btn icon ghost mode" aria-label="Dark mode"></button><div class="bellw"><button class="btn icon ghost" data-act="bell" aria-label="Notifications"></button><span class="badge" data-badge hidden></span></div><a href="#profile" id="mav" class="mavlink" aria-label="My profile"></a></div>
+    <div class="mtop"><span class="brand"><img class="logo logo-l" src="logo.png" alt="Dynolt"><img class="logo logo-d" src="logo-dark.png" alt="Dynolt"><span class="pname" data-pname></span></span><span class="grow"></span><nav class="apps" id="apps2" aria-label="Switch part" hidden></nav><button class="btn icon ghost" data-act="install" aria-label="Download app" title="Download app" hidden><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></button><button class="btn icon ghost refbtn" data-act="refresh" data-live aria-label="Refresh" title="Refresh"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg></button><button class="btn icon ghost mode" aria-label="Dark mode"></button><div class="bellw"><button class="btn icon ghost" data-act="bell" aria-label="Notifications"></button><span class="badge" data-badge hidden></span></div><a href="#profile" id="mav" class="mavlink" aria-label="My profile"></a></div>
     <header class="top">
       <div class="grow"><h1 id="ptitle"></h1><span class="sub" id="psub"></span></div>
       <label class="search"><span class="sr" hidden>Search</span><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="q" placeholder="Search tasks  (press /)"></label>
@@ -1608,7 +1624,7 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=20261216130907"></script>
-<script src="prod.js?v=20261216130907"></script>
+<script src="app.js?v=20261216132824"></script>
+<script src="prod.js?v=20261216132824"></script>
 </body>
 </html>

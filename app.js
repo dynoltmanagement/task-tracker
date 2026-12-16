@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261216130907";
+const TT_VERSION = "20261216132824";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -63,6 +63,7 @@ async function setAvatar(v, msg) {
 const av = (n, sm) => `<span class="av${sm ? " sm" : ""}" style="${avStyle(n)}">${esc(initials(n))}</span>`;
 const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const IC = {
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   factory: '<path d="M3 21V10l5 3V10l5 3V10l5 3V4h3v17z"/><path d="M7 17h2M12 17h2M17 17h2"/>',
   home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   tasks: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>',
@@ -285,6 +286,7 @@ function paintPerms() { PERM_KEYS.forEach(k => document.body.classList.toggle("n
 let fwdTree = new Map(); // your task id -> copies of it in other people's trackers (update 14)
 /* Back stays inside one part: task tracker or production (see popstate) */
 let lastV = "", lastHref = "", curPart = "", guardSet = false, hintAt = 0; const skipHash = new Set();
+const PNAME = { tasks: "Task Tracker", production: "Production & Dispatch Tracker" };
 const partOf = v => v === "production" ? "production" : v === "profile" ? "" : "tasks";
 function partHint() { if (Date.now() - hintAt < 4000) return; hintAt = Date.now(); toast(`Back stays inside ${curPart === "production" ? "Production" : "the task tracker"}. Use the switcher at the top to change.`); }
 /* the page's first history entry becomes a guard; Back from the first page lands on it and is sent forward again */
@@ -497,13 +499,20 @@ function renderShell() {
   const v = view(), T = tasks.filter(t => mine(t) || (!canAssign() && forMe(t)));
   const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["calendar"], ["reports"], ["team", team().length], ["templates", templates.length || ""], ["settings"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
   const mi = nav.findIndex(([k]) => ["team", "templates", "settings"].includes(k));
-  $("#nav").innerHTML = nav.map(([k, c], i) => `${i === mi ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("")
+  /* Production shows its own tabs in the same places: the top bar on wide screens, the bottom bar on phones */
+  const pt = v === "production" && window.PD && PD.tabs ? PD.tabs() : null;
+  document.body.classList.toggle("pd-solo", !!pt && pt.length < 2);
+  $$("[data-pname]").forEach(e => { e.textContent = PNAME[partOf(v) || curPart] || PNAME.tasks; });
+  if (pt) {
+    $("#nav").innerHTML = pt.length > 1 ? pt.map(([k, l, i, on]) => `<a href="#production" data-pd="tab" data-v="${k}" class="${on ? "on" : ""}" title="${l}">${ic(i)}<span class="nl">${l}</span></a>`).join("") : "";
+    const tb = $("#tabbar"); tb.innerHTML = pt.length > 1 ? pt.map(([k, l, i, on]) => `<a href="#production" data-pd="tab" data-v="${k}" class="${on ? "on" : ""}">${ic(i)}${l}</a>`).join("") : ""; tb.style.gridTemplateColumns = `repeat(${Math.max(pt.length, 1)},1fr)`;
+  } else $("#nav").innerHTML = nav.map(([k, c], i) => `${i === mi ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("")
     ;
   /* switch between the three parts: task tracker, production, admin console */
   if (partOf(v) === "tasks") ls.set("tt-lastv", v);
   const ah = appsHtml(v); ["#apps", "#apps2"].forEach(sel => { const e = $(sel); if (e) { e.innerHTML = ah; e.hidden = !ah; } }); document.body.classList.toggle("has-apps", !!ah);
   paintPerms();
-  $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join("");
+  if (!pt) { $("#tabbar").style.gridTemplateColumns = ""; $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join(""); }
   const nm = me.full_name || me.email;
   $("#meav").innerHTML = meAv(); const mav = $("#mav"); if (mav) mav.innerHTML = meAv("sm");
   $$("a.melink, a#mav").forEach(x => { const on = v === "profile"; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); x.title = on ? "Close my profile" : "My profile"; x.setAttribute("aria-label", x.title); });
@@ -527,7 +536,7 @@ function render() {
   document.body.dataset.page = v; setTimeout(paintInstall, 0); setTimeout(saveState, 0);
   renderShell();
   const T = tasks.filter(inScope);
-  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. They sign in only if you let them."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""], production: ["Production & dispatch", "Shared production tracker. What you can see and change is set by your admin."] };
+  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. They sign in only if you let them."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""], production: (window.PD && PD.head ? PD.head() : ["", ""]).map((x, i) => i || x ? x : greeting()) };
   $("#ptitle").textContent = titles[v][0]; $("#psub").textContent = titles[v][1];
   const ae = document.activeElement, keep = ae && ae.id === "q2" ? ae.selectionStart : null;
   if (v === "production") { if (!window.PD) { $("#page").innerHTML = ""; setTimeout(() => { if (window.PD && view() === "production") render(); }, 60); } else if (!PD.busy()) { $("#page").innerHTML = PD.view(); PD.after(); } paintTitleGate(); return; }
@@ -3043,7 +3052,7 @@ document.addEventListener("click", e => {
 }, true);
 /* The Dynolt logo goes to the dashboard of the part you are in: the tracker's Dashboard, or Production's Dashboard. */
 document.addEventListener("click", e => {
-  const l = e.target.closest && e.target.closest(".side .shead img, .mtop img.logo"); if (!l || !me) return;
+  const l = e.target.closest && e.target.closest(".side .shead :is(img, .pname), .mtop .brand"); if (!l || !me) return;
   e.preventDefault();
   if ((partOf(view()) || curPart) === "production" && window.PD && PD.go) { if (view() !== "production") location.hash = "production"; PD.go("today"); }
   else if (view() !== "today") location.hash = "today";
