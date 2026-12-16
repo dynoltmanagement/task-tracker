@@ -104,20 +104,42 @@ function busy() {
 }
 function view() {
   if (!S.loaded) { if (!S.loading && !S.failed) setTimeout(load, 0); return `<div id="pd" class="card pd-empty">${S.failed ? `<b>${esc(S.failed)}</b><p class="sub">If this keeps happening, ask your admin to switch Production on for your account.</p><button class="btn" data-pd="reload">Try again</button>` : `<span class="sub">Loading your planner...</span>`}</div>`; }
-  const tabs = [["plan", "Month plan"], ["day", "Daily entry"], ["year", "Year"], ["projects", "Projects"]];
+  const tabs = [["plan", "Month plan"], ["day", "Daily entry"], ["report", "Monthly report"], ["year", "Year"], ["projects", "Projects"]];
   const head = `<div class="pd-top"><div class="seg pd-tabs">${tabs.map(([k, l]) => `<button class="${S.tab === k ? "on" : ""}" data-pd="tab" data-v="${k}">${l}</button>`).join("")}</div>
-    ${S.tab === "plan" || S.tab === "day" ? `<div class="pd-mon"><button class="btn sm icon" data-pd="mprev" title="Previous month" aria-label="Previous month">${TT().ic("chevl")}</button><b>${mName(S.month)}</b><button class="btn sm icon" data-pd="mnext" title="Next month" aria-label="Next month">${TT().ic("chevr")}</button>${S.month !== mOf(now()) ? `<button class="btn sm" data-pd="mnow">This month</button>` : ""}</div>` : ""}</div>`;
-  const body = { plan: vPlan, day: vDay, year: vYear, projects: vProjects }[S.tab] || vPlan;
+    ${S.tab === "plan" || S.tab === "day" || S.tab === "report" ? `<div class="pd-mon"><button class="btn sm icon" data-pd="mprev" title="Previous month" aria-label="Previous month">${TT().ic("chevl")}</button><b>${mName(S.month)}</b><button class="btn sm icon" data-pd="mnext" title="Next month" aria-label="Next month">${TT().ic("chevr")}</button>${S.month !== mOf(now()) ? `<button class="btn sm" data-pd="mnow">This month</button>` : ""}</div>` : ""}</div>`;
+  const body = { plan: vPlan, day: vDay, report: vReport, year: vYear, projects: vProjects }[S.tab] || vPlan;
   return `<div id="pd">${head}${body()}</div>`;
 }
-function after() {
+/* Header that stays on screen: a copy of the dates row pinned under the top bar while the grid scrolls past */
+function topOffset() { let t = 0; $$(".side, .mtop").forEach(e => { const cs = getComputedStyle(e); if (e.offsetParent !== null && cs.display !== "none" && (cs.position === "sticky" || cs.position === "fixed")) { const r = e.getBoundingClientRect(); if (r.top <= 1 && r.bottom > t) t = r.bottom; } }); return t; }
+function floatHead() {
+  const old = $(".pd-fh"); if (old) old.remove(); S.fh = null;
   const w = $(".pd-wrap"); if (!w) return;
+  const src = w.querySelector("thead"), tbl = w.querySelector("table"); if (!src) return;
+  const fh = document.createElement("div"); fh.className = "pd-fh"; fh.setAttribute("aria-hidden", "true");
+  const t = document.createElement("table"); t.className = "pd-g"; t.style.width = tbl.offsetWidth + "px"; t.style.tableLayout = "fixed";
+  const cl = src.cloneNode(true), a = src.rows[0].cells, b = cl.rows[0].cells;
+  for (let i = 0; i < a.length; i++) { const wd = a[i].getBoundingClientRect().width + "px"; b[i].style.width = b[i].style.minWidth = b[i].style.maxWidth = wd; }
+  t.appendChild(cl); fh.appendChild(t); w.parentNode.insertBefore(fh, w); S.fh = fh; placeHead();
+}
+function placeHead() {
+  const fh = S.fh, w = $(".pd-wrap"); if (!fh || !w || !fh.isConnected) return;
+  const T = topOffset(), r = w.getBoundingClientRect(), hh = w.querySelector("thead").offsetHeight;
+  const show = r.top < T && r.bottom - hh * 2 > T;
+  if (!show) { if (fh.style.display !== "none") fh.style.display = "none"; return; }
+  fh.style.display = "block"; fh.style.top = T + "px"; fh.style.left = r.left + "px"; fh.style.width = w.offsetWidth + "px"; fh.scrollLeft = w.scrollLeft;
+}
+addEventListener("scroll", () => { if (S.fh) placeHead(); }, { passive: true });
+addEventListener("resize", () => { if (S.fh) floatHead(); });
+function after() {
+  const w = $(".pd-wrap"); if (!w) { const o = $(".pd-fh"); if (o) o.remove(); S.fh = null; return; }
+  setTimeout(floatHead, 0);
   if (S.x !== null && S.xm === S.month) { w.scrollLeft = S.x; return; }
   const t = todayD(S.month), th = t > 0 && t < 99 && w.querySelector(`th[data-pdday="${t}"]`);
   w.scrollLeft = th ? Math.max(0, th.offsetLeft - w.clientWidth / 2) : 0; S.x = w.scrollLeft; S.xm = S.month;
 }
 function rerender() { const y = scrollY; TT().render(); scrollTo(0, y); }
-document.addEventListener("scroll", e => { if (e.target.classList && e.target.classList.contains("pd-wrap")) { S.x = e.target.scrollLeft; S.xm = S.month; } }, true);
+document.addEventListener("scroll", e => { if (e.target.classList && e.target.classList.contains("pd-wrap")) { S.x = e.target.scrollLeft; S.xm = S.month; if (S.fh && S.fh.style.display !== "none") S.fh.scrollLeft = S.x; } }, true);
 
 /* Month plan */
 function rowsFor(m) {
@@ -222,6 +244,86 @@ function vDay() {
 function daySum(L, d) {
   const pt = sum(L.map(x => calc(x.p).plan[d] || 0)), ap = sum(L.map(x => num((x.p.days[d] || {}).ap))), ad = sum(L.map(x => num((x.p.days[d] || {}).ad)));
   return `<span>Plan <b>${fmt(pt)}</b></span><span>Produced <b>${fmt(ap)}</b></span><span>Dispatched <b>${fmt(ad)}</b></span>`;
+}
+/* Monthly report: one row per project with the month's numbers, then day-wise totals */
+function reportRows(m) {
+  return plansOf(m).map(p => ({ p, j: proj(p.project_id), c: calc(p) })).sort((a, b) => STATUS.indexOf(a.p.status) - STATUS.indexOf(b.p.status) || byRating(a.j, b.j)).map(x => {
+    const D = x.p.days || {}, dd = Object.keys(D).map(Number);
+    const lastD = Math.max(0, ...dd.filter(d => num(D[d].ad))), prodDays = dd.filter(d => num(D[d].ap)).length;
+    const rev = x.p.original === null || x.p.original === undefined ? 0 : num(x.p.required) - num(x.p.original);
+    return { ...x, lastD, prodDays, rev, pct: x.c.target ? Math.round(x.c.disp * 100 / x.c.target) : null,
+      invs: dd.filter(d => D[d].inv).sort((a, b) => a - b).map(d => [d, num(D[d].ad), D[d].inv]), bns: dd.filter(d => D[d].b).sort((a, b) => a - b).map(d => [d, D[d].b]) };
+  });
+}
+function dayTotals(m) {
+  const n = dim(m), L = plansOf(m), C = L.map(p => [p, calc(p)]), off = offOf(m);
+  return Array.from({ length: n }, (_, i) => { const d = i + 1; return { d, off: off.includes(d), plan: sum(C.filter(([p]) => counts(p)).map(([, c]) => c.plan[d] || 0)), ap: sum(L.map(p => num((p.days[d] || {}).ap))), ad: sum(L.map(p => num((p.days[d] || {}).ad))) }; });
+}
+function vReport() {
+  const m = S.month, R = reportRows(m), k = monthTotals(m), T = dayTotals(m), t = todayD(m);
+  if (!R.length) return `<div class="card"><div class="pd-none"><b>Nothing planned in ${mName(m)}</b><p class="sub">Add projects in Month plan first.</p></div></div>`;
+  const wd = T.filter(x => !x.off).length, wdDone = T.filter(x => !x.off && x.d < t).length;
+  const st = STATUS.map(s => [s, R.filter(x => x.p.status === s).length]).filter(([, n]) => n);
+  const mx = Math.max(1, ...T.map(x => Math.max(x.plan, x.ap, x.ad)));
+  const pct = (a, b) => b ? Math.round(a * 100 / b) + "%" : "-";
+  return `<div class="card pd-rep">
+    <div class="pd-tools"><div><h2 style="margin:0">Production & dispatch report, ${mName(m)}</h2><p class="sub" style="margin:4px 0 0">${wd} working days${t > 0 && t < 99 ? `, ${wdDone} gone` : ""} · ${st.map(([s, n]) => `${n} ${s.toLowerCase()}`).join(", ")}. On hold, closed and cancelled projects are not counted in required.</p></div><span class="grow"></span><button class="btn pri" data-pd="xlrep">${TT().ic("xls")} Download Excel</button></div>
+    <div class="pd-rsum">
+      <div><span>Required</span><b>${fmt(k.req)}</b></div><div><span>Produced</span><b>${fmt(k.prod)}</b><small>${pct(k.prod, k.req)} of required</small></div>
+      <div><span>Dispatched</span><b>${fmt(k.disp)}</b><small>${pct(k.disp, k.req)} of required</small></div><div><span>Balance</span><b>${fmt(k.bal)}</b><small>${k.wl ? fmt(k.need) + " a day needed" : "month over"}</small></div>
+      <div><span>Avg produced / working day</span><b>${fmt(wdDone ? Math.round(k.prod / wdDone) : 0)}</b></div><div><span>Avg dispatched / working day</span><b>${fmt(wdDone ? Math.round(k.disp / wdDone) : 0)}</b></div></div>
+    <h3 class="pd-h3">Project-wise</h3>
+    <div class="tw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Pending</th><th class="n">This month</th><th class="n">Revision</th><th class="n">Total required</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">Balance</th><th class="n">Dispatched %</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
+    ${R.map(x => `<tr class="click${counts(x.p) ? "" : " dim"}" data-pd="edit" data-id="${x.p.id}"><td><b>${esc(x.j.code)}</b>${x.j.customer ? `<div class="sub">${esc(x.j.customer)}</div>` : ""}</td><td>${x.p.priority ? `<span class="pd-pri ${esc(x.p.priority)}">${esc(x.p.priority)}</span> ` : ""}${esc(x.p.status)}</td>
+      <td class="n">${num(x.p.pending) ? fmt(x.p.pending) : "-"}</td><td class="n">${fmt(x.p.required)}</td><td class="n${x.rev < 0 ? " neg" : ""}">${x.rev ? (x.rev > 0 ? "+" : "") + fmt(x.rev) : "-"}</td><td class="n"><b>${fmt(x.c.target)}</b></td>
+      <td class="n">${fmt(x.c.prod)}</td><td class="n">${fmt(x.c.disp)}</td><td class="n">${counts(x.p) ? fmt(x.c.bal) : "-"}</td>
+      <td class="n"><span class="pd-pct" style="--p:${Math.min(100, x.pct || 0)}%">${x.pct === null ? "-" : x.pct + "%"}</span></td><td class="n">${x.lastD ? x.lastD + " " + MON[mParts(m)[1]] : "-"}</td>
+      <td class="pd-rc">${esc([x.p.critical, x.p.remark].filter(Boolean).join(" · ") || "-")}</td></tr>`).join("")}</tbody>
+    <tfoot><tr><td><b>Total</b></td><td></td><td class="n">${fmt(sum(R.filter(x => counts(x.p)).map(x => num(x.p.pending))))}</td><td class="n">${fmt(sum(R.filter(x => counts(x.p)).map(x => num(x.p.required))))}</td><td></td><td class="n"><b>${fmt(k.req)}</b></td><td class="n"><b>${fmt(k.prod)}</b></td><td class="n"><b>${fmt(k.disp)}</b></td><td class="n"><b>${fmt(k.bal)}</b></td><td class="n">${pct(k.disp, k.req)}</td><td></td><td></td></tr></tfoot></table></div>
+    <h3 class="pd-h3">Day-wise</h3>
+    <div class="pd-days">${T.map(x => `<div class="pd-dcol${x.off ? " off" : ""}${x.d === t ? " td" : ""}" title="${x.d} ${MON[mParts(m)[1]]}: plan ${fmt(x.plan)}, produced ${fmt(x.ap)}, dispatched ${fmt(x.ad)}"><div class="pd-dbars"><i class="b1" style="height:${x.plan * 100 / mx}%"></i><i class="b2" style="height:${x.ap * 100 / mx}%"></i><i class="b3" style="height:${x.ad * 100 / mx}%"></i></div><span>${x.d}</span></div>`).join("")}</div>
+    <div class="pd-legend"><span><i class="lg b1"></i>Plan</span><span><i class="lg b2"></i>Produced</span><span><i class="lg b3"></i>Dispatched</span><span><i class="lg off"></i>Leave</span></div></div>`;
+}
+const xd = (m, d) => new Date(Date.UTC(+m.slice(0, 4), mParts(m)[1], d));
+async function exportReport() {
+  try {
+    const X = await loadXL(), m = S.month, R = reportRows(m), k = monthTotals(m), T = dayTotals(m), wb = new X.Workbook(), mn = MON[mParts(m)[1]] + " " + m.slice(0, 4);
+    const F = { name: "Arial", size: 10 }, B = { ...F, bold: true }, H = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE3E8E6" } };
+    const head = (ws, cols) => { ws.columns = cols.map(([h, w]) => ({ header: h, width: w })); ws.getRow(1).eachCell(c => { c.font = B; c.fill = H; c.alignment = { vertical: "middle", wrapText: true }; }); ws.views = [{ state: "frozen", ySplit: 1, xSplit: 1 }]; };
+    const body = ws => ws.eachRow((r, i) => { if (i > 1) r.eachCell(c => { if (!c.font || !c.font.bold) c.font = F; }); });
+    const s1 = wb.addWorksheet("Summary");
+    s1.getColumn(1).width = 34; s1.getColumn(2).width = 16;
+    [["Production & dispatch report", mn], [], ["Required (open projects)", k.req], ["Produced", k.prod], ["Dispatched", k.disp], ["Balance", k.bal], ["Dispatched % of required", k.req ? k.disp / k.req : 0], ["Working days left", k.wl], ["Dispatch per day needed", k.need], [],
+      ["Projects in plan", R.length], ...STATUS.map(s => [s, R.filter(x => x.p.status === s).length]), [], ["On hold, closed and cancelled projects are not counted in required."]].forEach(r => s1.addRow(r));
+    s1.eachRow(r => r.eachCell(c => c.font = F)); s1.getCell("A1").font = { ...B, size: 13 }; s1.getCell("B1").font = { ...B, size: 13 }; s1.getCell("B7").numFmt = "0%";
+    [3, 4, 5, 6, 8, 9].forEach(i => s1.getCell("B" + i).numFmt = "#,##0");
+    const s2 = wb.addWorksheet("Project-wise");
+    head(s2, [["Project", 24], ["Full name", 34], ["Customer", 28], ["Priority", 9], ["Status", 11], ["Line", 7], ["In charge", 20], ["Plan type", 11], ["Pending", 10], ["This month required", 12], ["Original", 10], ["Revision", 10], ["Total required", 12], ["Produced", 11], ["Dispatched", 11], ["Balance", 11], ["Dispatched %", 11], ["Days with production", 11], ["Last dispatch", 12], ["Expected start", 12], ["Expected completion", 12], ["Material status", 26], ["Critical points", 36], ["Remark", 40]]);
+    R.forEach(x => s2.addRow([x.j.code, x.j.name || "", x.j.customer || "", x.p.priority || "", x.p.status, x.p.line || x.j.line || "", x.p.in_charge || "", x.p.plan_type || "", num(x.p.pending), num(x.p.required), x.p.original ?? null, x.rev, x.c.target, x.c.prod, x.c.disp, counts(x.p) ? x.c.bal : null, x.c.target ? x.c.disp / x.c.target : null, x.prodDays, x.lastD ? xd(m, x.lastD) : null, x.p.start_date ? new Date(x.p.start_date) : null, x.p.end_date ? new Date(x.p.end_date) : null, x.p.material || "", x.p.critical || "", x.p.remark || ""]));
+    const n2 = R.length + 1, tr = s2.addRow(["Total (open)", "", "", "", "", "", "", "", { formula: `SUMIFS(I2:I${n2},E2:E${n2},"Open")` }, { formula: `SUMIFS(J2:J${n2},E2:E${n2},"Open")` }, "", "", { formula: `SUMIFS(M2:M${n2},E2:E${n2},"Open")` }, { formula: `SUM(N2:N${n2})` }, { formula: `SUM(O2:O${n2})` }, { formula: `SUM(P2:P${n2})` }, { formula: `IFERROR(O${n2 + 1}/M${n2 + 1},0)` }]);
+    body(s2); tr.eachCell(c => c.font = B);
+    ["I", "J", "K", "L", "M", "N", "O", "P"].forEach(c => s2.getColumn(c).numFmt = "#,##0"); s2.getColumn("Q").numFmt = "0%"; ["S", "T", "U"].forEach(c => s2.getColumn(c).numFmt = "dd-mmm-yy");
+    ["V", "W", "X"].forEach(c => s2.getColumn(c).alignment = { wrapText: true, vertical: "top" });
+    const s3 = wb.addWorksheet("Day-wise");
+    head(s3, [["Date", 12], ["Day", 6], ["Leave", 8], ["Planned", 11], ["Produced", 11], ["Dispatched", 11], ["Produced (cumulative)", 13], ["Dispatched (cumulative)", 13]]);
+    T.forEach((x, i) => s3.addRow([xd(m, x.d), ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dow(m, x.d)], x.off ? "Yes" : "", x.plan || null, x.ap || null, x.ad || null, { formula: `SUM(E$2:E${i + 2})` }, { formula: `SUM(F$2:F${i + 2})` }]));
+    const n3 = T.length + 1, t3 = s3.addRow(["Total", "", "", { formula: `SUM(D2:D${n3})` }, { formula: `SUM(E2:E${n3})` }, { formula: `SUM(F2:F${n3})` }]);
+    body(s3); t3.eachCell(c => c.font = B); s3.getColumn(1).numFmt = "dd-mmm-yy"; ["D", "E", "F", "G", "H"].forEach(c => s3.getColumn(c).numFmt = "#,##0");
+    const grid = (name, f) => { const ws = wb.addWorksheet(name), n = dim(m); head(ws, [["Project", 24], ...Array.from({ length: n }, (_, i) => [`${i + 1} ${DOW[dow(m, i + 1)]}`, 6]), ["Total", 10]]);
+      R.forEach(x => { const r = ws.addRow([x.j.code, ...Array.from({ length: n }, (_, i) => { const v = num((x.p.days[i + 1] || {})[f]); return v || null; })]); r.getCell(n + 2).value = { formula: `SUM(B${r.number}:${ws.getColumn(n + 1).letter}${r.number})` }; });
+      body(ws); offOf(m).forEach(d => ws.getColumn(d + 1).eachCell((c, i) => { if (i > 1) c.fill = H; })); };
+    grid("Produced by day", "ap"); grid("Dispatched by day", "ad");
+    const s6 = wb.addWorksheet("Dispatch invoices");
+    head(s6, [["Date", 12], ["Project", 24], ["Customer", 30], ["Qty", 9], ["Invoice / DC", 34]]);
+    R.flatMap(x => x.invs.map(([d, q, inv]) => [d, x, q, inv])).sort((a, b) => a[0] - b[0]).forEach(([d, x, q, inv]) => s6.addRow([xd(m, d), x.j.code, x.j.customer || "", q, inv]));
+    body(s6); s6.getColumn(1).numFmt = "dd-mmm-yy";
+    const s7 = wb.addWorksheet("Bottlenecks");
+    head(s7, [["Date", 12], ["Project", 24], ["Bottleneck", 60], ["Critical points", 40]]);
+    R.flatMap(x => x.bns.map(([d, b]) => [d, x, b])).sort((a, b) => a[0] - b[0]).forEach(([d, x, b]) => s7.addRow([xd(m, d), x.j.code, b, x.p.critical || ""]));
+    body(s7); s7.getColumn(1).numFmt = "dd-mmm-yy";
+    const buf = await wb.xlsx.writeBuffer(), a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = `Production_Dispatch_Report_${MON[mParts(m)[1]]}_${m.slice(0, 4)}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } catch (e) { toast((e && e.message) || "Download failed"); }
 }
 /* Year (April to March) */
 function fyOf(m) { const [y, mo] = mParts(m); return mo >= 3 ? y : y - 1; }
@@ -345,6 +447,7 @@ document.addEventListener("click", async e => {
   else if (k === "paste") openPaste();
   else if (k === "copy") openCopy();
   else if (k === "xlsx") exportXlsx();
+  else if (k === "xlrep") exportReport();
   else if (k === "usepb") { $("#pe-pend").value = a.dataset.v; }
   else if (k === "addbn") {
     if (!p) return; const v = ($("#pe-bnt").value || "").trim(); if (!v) { toast("Type the bottleneck"); return; }
