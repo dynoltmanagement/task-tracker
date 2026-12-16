@@ -33,7 +33,7 @@ const MAT = ["Available", "Partial", "Not Available"];
 const FLT0 = { q: "", line: "", stat: "", pri: "", cust: "", inc: "" };
 const S = { loaded: false, loading: false, failed: "", month: mOf(now()), tab: ls.get("pd-tab") || "today", mode: "pplan", sort: ls.get("pd-sort") || "rating",
   day: "", fy: 0, projects: [], plans: [], months: new Map(), saving: 0, quiet: 0, sub: false, drag: null, x: null, xm: "", mouseAt: 0,
-  comments: [], views: [], hasCm: false, hasViews: false, loadedAt: 0, dense: ls.get("pd-dense") === "1", ...FLT0 };
+  comments: [], views: [], hasCm: false, hasViews: false, pl: ls.get("pd-pl") || "month", pfy: 0, pday: "", yedit: false, targets: new Map(), hasTg: false, loadedAt: 0, dense: ls.get("pd-dense") === "1", ...FLT0 };
 try { Object.assign(S, JSON.parse(ls.get("pd-flt") || "{}")); } catch (e) {}
 const saveFlt = () => ls.set("pd-flt", JSON.stringify(Object.fromEntries(Object.keys(FLT0).map(k => [k, S[k] || ""]))));
 
@@ -41,7 +41,8 @@ const saveFlt = () => ls.set("pd-flt", JSON.stringify(Object.fromEntries(Object.
 async function load(silent) {
   if (S.loading) return; S.loading = true;
   try {
-    const [d, cm, vw] = await Promise.all([api().pdLoad(), api().pdComments ? api().pdComments().catch(() => null) : null, api().pdViews ? api().pdViews().catch(() => null) : null]);
+    const [d, cm, vw, tg] = await Promise.all([api().pdLoad(), api().pdComments ? api().pdComments().catch(() => null) : null, api().pdViews ? api().pdViews().catch(() => null) : null, api().pdTargets ? api().pdTargets().catch(() => null) : null]);
+    S.targets = new Map((tg || []).map(r => [r.project_id + ":" + r.fy, r.target])); S.hasTg = tg !== null;
     S.projects = d.projects || []; S.plans = d.plans || []; S.months = new Map((d.months || []).map(r => [String(r.month).slice(0, 10), r.off || []]));
     S.comments = cm || []; S.hasCm = cm !== null; S.views = vw || []; S.hasViews = vw !== null; S.loadedAt = Date.now(); FGC.clear();
     S.plans.forEach(p => { p.month = String(p.month).slice(0, 10); p.days = p.days || {}; snap(p); });
@@ -157,13 +158,13 @@ function busy() {
 function view() {
   FGC.clear();
   if (!S.loaded) { if (!S.loading && !S.failed) setTimeout(load, 0); return `<div id="pd" class="card pd-empty">${S.failed ? `<b>${esc(S.failed)}</b><p class="sub">If this keeps happening, ask your admin to switch Production on for your account.</p><button class="btn" data-pd="reload">Try again</button>` : `<span class="sub">Loading your planner...</span>`}</div>`; }
-  const tabs = [["today", "Today"], ["quick", "Quick entry"], ["plan", "Month plan"], ["day", "Daily entry"], ["report", "Report"], ["projects", "Projects"]].filter(([k]) => can(VIEWK[k]));
+  const tabs = [["today", "Today"], ["quick", "Quick entry"], ["plan", "Plan"], ["day", "Daily entry"], ["report", "Report"], ["projects", "Projects"]].filter(([k]) => can(VIEWK[k]));
   if (!tabs.length) return `<div id="pd" class="card pd-empty"><b>Nothing in the production tracker is open to you yet</b><p class="sub">Ask your admin to tick the parts you need in the admin console.</p></div>`;
   if (S.tab === "year") S.tab = "report";
   if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0];
   const head = `<div class="pd-top">${tabs.length > 1 ? "" : "<span></span>"}<div class="seg pd-tabs"${tabs.length > 1 ? "" : " hidden"}>${tabs.map(([k, l]) => `<button class="${S.tab === k ? "on" : ""}" data-pd="tab" data-v="${k}">${l}</button>`).join("")}</div>
-    ${S.tab === "plan" || S.tab === "day" ? `<div class="pd-mon"><button class="btn sm icon" data-pd="mprev" title="Previous month" aria-label="Previous month">${TT().ic("chevl")}</button><b>${mName(S.month)}</b><button class="btn sm icon" data-pd="mnext" title="Next month" aria-label="Next month">${TT().ic("chevr")}</button>${S.month !== mOf(now()) ? `<button class="btn sm" data-pd="mnow">This month</button>` : ""}</div>` : ""}</div>`;
-  const body = { today: vToday, quick: vQuick, plan: vPlan, day: vDay, report: vReport, projects: vProjects }[S.tab] || vPlan;
+    ${(S.tab === "plan" && S.pl === "month") || S.tab === "day" ? `<div class="pd-mon"><button class="btn sm icon" data-pd="mprev" title="Previous month" aria-label="Previous month">${TT().ic("chevl")}</button><b>${mName(S.month)}</b><button class="btn sm icon" data-pd="mnext" title="Next month" aria-label="Next month">${TT().ic("chevr")}</button>${S.month !== mOf(now()) ? `<button class="btn sm" data-pd="mnow">This month</button>` : ""}</div>` : ""}</div>`;
+  const body = { today: vToday, quick: vQuick, plan: vPlanTab, day: vDay, report: vReport, projects: vProjects }[S.tab] || vPlanTab;
   return `<div id="pd">${head}${body()}</div>`;
 }
 /* Header that stays on screen: a copy of the dates row pinned under the top bar while the grid scrolls past */
@@ -198,6 +199,118 @@ function after() {
 }
 function rerender() { const y = scrollY; TT().render(); scrollTo(0, y); }
 document.addEventListener("scroll", e => { if (e.target.classList && e.target.classList.contains("pd-wrap")) { S.x = e.target.scrollLeft; S.xm = S.month; if (S.fh && S.fh.style.display !== "none") S.fh.scrollLeft = S.x; } }, true);
+
+/* ---------- Plan: yearly (project x month), monthly (project x day) and daily (one day) ---------- */
+const PLS = [["year", "Yearly plan"], ["month", "Monthly plan"], ["day", "Daily plan"]];
+const fyLab = fy => `FY ${fy}-${String(fy + 1).slice(2)}`;
+const fyMonths = fy => Array.from({ length: 12 }, (_, i) => mk(fy, 3 + i));
+const tgOf = (pid, fy) => S.targets.has(pid + ":" + fy) ? S.targets.get(pid + ":" + fy) : null;
+function vPlanTab() {
+  const sub = `<div class="pd-tools pd-plsub"><div class="seg">${PLS.map(([k, l]) => `<button class="${S.pl === k ? "on" : ""}" data-pd="plsub" data-v="${k}">${l}</button>`).join("")}</div></div>`;
+  return sub + (S.pl === "year" ? vYearPlan() : S.pl === "day" ? vDayPlan() : vPlan());
+}
+/* Yearly plan: each month's required quantity per project. Typing a month's number makes or updates that month's plan; the month plans add up to the year. */
+function yRows(fy) {
+  const M = fyMonths(fy), q = (S.q || "").trim().toLowerCase();
+  return S.projects.filter(j => j.active !== false || M.some(m => planFor(j.id, m)) || tgOf(j.id, fy) !== null)
+    .filter(j => (!S.line || (j.line || "") === S.line) && (!S.cust || (j.customer || "") === S.cust) && (!q || [j.code, j.name, j.customer].some(v => String(v || "").toLowerCase().includes(q))))
+    .sort(byRating).map(j => ({ j, P: M.map(m => planFor(j.id, m)) }));
+}
+const yReq = p => p && p.status !== "Cancelled" ? num(p.required) : 0;
+function yRowHtml(r, fy, M, ed, curM) {
+  const sumR = sum(r.P.map(yReq)), tg = tgOf(r.j.id, fy), gap = tg !== null ? sumR - tg : 0, disp = sum(r.P.map(p => p ? calc(p).disp : 0));
+  const cell = (p, i) => { const m = M[i], v = p ? num(p.required) : null, c = p ? calc(p) : null, past = m < curM, cur = m === curM;
+    const cls = `n pd-ym${cur ? " td" : ""}${p && p.status === "Cancelled" ? " can" : ""}${p && p.status === "On Hold" ? " hold" : ""}`;
+    const tip = p ? ` title="${esc(proj(r.j.id).code)} · ${mName(m)}: required ${fmt(v)}${num(p.pending) ? `, +${fmt(p.pending)} pending` : ""}, produced ${fmt(c.prod)}, dispatched ${fmt(c.disp)}${p.status !== "Open" ? " · " + p.status : ""}"` : "";
+    if (ed) return `<td class="${cls}"><input class="pd-yin" inputmode="numeric" data-ypm="${r.j.id}:${m}" value="${v === null || (!v && !p) ? "" : v}" placeholder="-" aria-label="${esc(r.j.code)} ${mName(m)}"></td>`;
+    return `<td class="${cls}"${tip}>${p ? `<b>${v ? fmt(v) : "0"}</b>${(past || cur) && c.disp ? `<small class="${c.disp >= c.target && c.target ? "ok" : ""}">${fmt(c.disp)} sent</small>` : ""}` : `<span class="pd-ynil">-</span>`}</td>`; };
+  return `<tr data-yrow="${r.j.id}"${r.j.active === false ? ' class="dim"' : ""}><th class="pd-yp1"><span class="pd-yname"><b>${esc(r.j.code)}</b>${r.j.customer ? `<small>${esc(r.j.customer)}</small>` : ""}</span>${ed && can("pd_plan") ? `<button class="linkb" data-pd="ysplit" data-id="${r.j.id}" title="Spread a yearly quantity across months">Split</button>` : ""}</th>
+    ${S.hasTg ? `<td class="n pd-ytg">${ed ? `<input class="pd-yin" inputmode="numeric" data-ytg="${r.j.id}" value="${tg ?? ""}" placeholder="-" aria-label="Yearly target ${esc(r.j.code)}">` : tg !== null ? fmt(tg) : "-"}</td>` : ""}
+    <td class="n pd-ysum"><b>${sumR ? fmt(sumR) : "-"}</b>${S.hasTg && tg !== null && gap ? `<small class="${gap < 0 ? "neg" : "over"}">${gap > 0 ? "+" : ""}${fmt(gap)}</small>` : ""}</td><td class="n">${disp ? fmt(disp) : "-"}</td>
+    ${r.P.map(cell).join("")}</tr>`;
+}
+function vYearPlan() {
+  const fy = S.pfy || fyOf(mOf(now())), M = fyMonths(fy), curM = mOf(now()), ed = !!S.yedit && can("pd_plan"), R = yRows(fy);
+  const G = new Map(); R.forEach(x => { const g = rangeOf(x.j); if (!G.has(g[0])) G.set(g[0], { r: g, rows: [] }); G.get(g[0]).rows.push(x); });
+  const SG = [...RANGES.map(r => r[0]), "rx"].filter(k => G.has(k)).map(k => G.get(k)), hid = secHidden();
+  const tot = rows => ({ tg: sum(rows.map(x => tgOf(x.j.id, fy) || 0)), req: sum(rows.map(x => sum(x.P.map(yReq)))), disp: sum(rows.map(x => sum(x.P.map(p => p ? calc(p).disp : 0)))), m: M.map((m, i) => sum(rows.map(x => yReq(x.P[i])))) });
+  const totRow = (lab, t, cls, key, closed, n, span) => `<tr class="${cls}"${key ? ` data-ysec="${key}"` : ""}><th class="pd-yp1">${key ? `<button class="pd-secb pd-ysecb" data-pd="sec" data-v="${key}" aria-expanded="${!closed}"><i class="pd-chev" aria-hidden="true"></i><span><b>${esc(lab)}</b><small>${span ? esc(span) + " · " : ""}${n} project${n === 1 ? "" : "s"}</small></span></button>` : `<b>${esc(lab)}</b>`}</th>${S.hasTg ? `<td class="n">${t.tg ? fmt(t.tg) : "-"}</td>` : ""}<td class="n"><b>${fmt(t.req)}</b></td><td class="n">${t.disp ? fmt(t.disp) : "-"}</td>${t.m.map((v, i) => `<td class="n${M[i] === curM ? " td" : ""}">${v ? fmt(v) : ""}</td>`).join("")}</tr>`;
+  const T = tot(R);
+  const body = SG.map(g => { const cl = hid.has(g.r[0]); return totRow(g.r[1], tot(g.rows), "pd-ysec" + (cl ? " closed" : ""), g.r[0], cl, g.rows.length, secSpan(g.rows)) + (cl ? "" : g.rows.map(x => yRowHtml(x, fy, M, ed, curM)).join("")); }).join("");
+  const box = (l, v, s) => `<div><span>${l}</span><b>${v}</b>${s ? `<small>${s}</small>` : ""}</div>`;
+  const done = M.filter(m => m < curM), ydisp = T.disp;
+  return `<div class="pd-rsum pd-ysum-top">${S.hasTg ? box("Yearly target", fmt(T.tg), T.tg ? (() => { const W = R.filter(x => tgOf(x.j.id, fy) !== null), g = sum(W.map(x => sum(x.P.map(yReq)))); return `${pctTxt(g, T.tg)} given to months · ${W.length} project${W.length === 1 ? "" : "s"}`; })() : "Not set yet") : ""}${box("Planned in months", fmt(T.req), `${R.filter(x => x.P.some(Boolean)).length} projects`)}${box("Dispatched", fmt(ydisp), `${pctTxt(ydisp, T.req)} of planned`)}${box("Months done", `${done.length} of 12`, fyLab(fy))}</div>
+    <div class="card pd-card"><div class="pd-tools"><div class="pd-mon"><button class="btn sm icon" data-pd="yprev" aria-label="Previous year">${TT().ic("chevl")}</button><b>${fyLab(fy)}</b><button class="btn sm icon" data-pd="ynext" aria-label="Next year">${TT().ic("chevr")}</button>${fy !== fyOf(curM) ? `<button class="btn sm" data-pd="ynow">This year</button>` : ""}</div>${fltBar(false)}<span class="grow"></span>
+      ${UNDO.length ? `<button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}
+      ${can("pd_plan") ? `<button class="btn sm${ed ? " pri" : ""}" data-pd="yedit" aria-pressed="${ed}">${ed ? "Done" : "Edit plan"}</button>` : ""}
+      ${can("pd_plan") && S.hasTg ? `<details class="pd-more"><summary class="btn sm">More</summary><div class="pd-menu"><button data-pd="yfill">Fill empty yearly targets from the months</button></div></details>` : ""}</div>
+      ${ed ? `<p class="pd-hint">Type a month's quantity to make or change that month's plan. ${S.hasTg ? "Type a yearly target and press Split to spread it across months. " : ""}Clear a box to set the month to 0; its days and entries stay.</p>` : `<p class="pd-hint">Each box is that month's required quantity${S.hasTg ? "; the year adds them up against the yearly target" : ""}. Click a month name to open its monthly plan.</p>`}
+      <div class="tw pd-ywrap"><table class="t pd-yp"><thead><tr><th class="pd-yp1">Project</th>${S.hasTg ? `<th class="n">Yearly target</th>` : ""}<th class="n">Planned</th><th class="n">Dispatched</th>${M.map(m => `<th class="n pd-ymh${m === curM ? " td" : ""}"><button class="linkb" data-pd="gomonth" data-v="${m}">${MON[mParts(m)[1]]} ${m.slice(2, 4)}</button></th>`).join("")}</tr></thead>
+      <tbody>${body || `<tr><td colspan="${16}" class="pd-none">No projects match the search or filters.</td></tr>`}</tbody><tfoot>${totRow("Total", T, "pd-ytot")}</tfoot></table></div></div>`;
+}
+function openSplit(pid) {
+  const fy = S.pfy || fyOf(mOf(now())), M = fyMonths(fy), j = proj(pid), tg = tgOf(pid, fy), curM = mOf(now()), cur = M.map(m => yReq(planFor(pid, m)));
+  const def = M.map(m => m >= curM || fy > fyOf(curM));
+  TT().openModal(`Split across months: ${j.code}, ${fyLab(fy)}`, `<div class="pd-form2"><label class="f">Yearly quantity<input id="ys-tot" inputmode="numeric" value="${tg ?? sum(cur) ?? ""}"></label><span></span><span></span></div>
+    <p class="sub">Ticked months share what is left after the unticked months, equally. Unticked months keep their numbers.</p>
+    <div class="pd-ysm">${M.map((m, i) => `<label class="pd-pk"><input type="checkbox" data-ysm="${m}"${def[i] ? " checked" : ""}><b>${MON[mParts(m)[1]]} ${m.slice(2, 4)}</b><span class="sub">${cur[i] ? fmt(cur[i]) : "-"}</span></label>`).join("")}</div>
+    <p class="sub" id="ys-prev"></p>${S.hasTg ? `<label class="chk"><input type="checkbox" id="ys-keep" checked> Save this as the yearly target</label>` : ""}`,
+    `<button class="btn pri" data-pd="ysplitok" data-id="${pid}">Split</button><button class="btn ghost" data-pd="close">Cancel</button>`);
+  ysPreview(pid);
+}
+function ysCalc(pid) {
+  const fy = S.pfy || fyOf(mOf(now())), M = fyMonths(fy), T = num(($("#ys-tot") || {}).value), on = new Set($$("[data-ysm]").filter(c => c.checked).map(c => c.dataset.ysm));
+  const keep = sum(M.filter(m => !on.has(m)).map(m => yReq(planFor(pid, m)))), rest = Math.max(0, T - keep), n = on.size, base = n ? Math.floor(rest / n) : 0, ex = n ? rest - base * n : 0;
+  const out = {}; [...on].sort().forEach((m, i) => out[m] = base + (i < ex ? 1 : 0));
+  return { T, keep, rest, n, out };
+}
+function ysPreview(pid) { const e = $("#ys-prev"); if (!e) return; const c = ysCalc(pid); e.innerHTML = c.n ? `${fmt(c.rest)} spread over ${c.n} month${c.n > 1 ? "s" : ""}: about ${fmt(Math.floor(c.rest / c.n))} each.${c.keep ? ` ${fmt(c.keep)} stays in the unticked months.` : ""}${c.keep > c.T ? " The unticked months already add up to more than the yearly quantity." : ""}` : "Tick at least one month."; }
+document.addEventListener("input", e => { if (e.target && (e.target.id === "ys-tot" || (e.target.matches && e.target.matches("[data-ysm]")))) ysPreview(($('[data-pd="ysplitok"]') || { dataset: {} }).dataset.id); });
+document.addEventListener("change", e => { if (e.target && e.target.matches && e.target.matches("[data-ysm]")) ysPreview(($('[data-pd="ysplitok"]') || { dataset: {} }).dataset.id); });
+/* set one month's required quantity: makes the month plan if there is none */
+async function setMonthQty(pid, m, v) {
+  const p = planFor(pid, m);
+  if (p) { if (num(p.required) === v) return; remember(`${proj(pid).code} ${mName(m)}`, [p]); if (p.original === null || p.original === undefined) p.original = v; p.required = v; clearTimeout(saveQ.get(p.id)); await savePlan(p); }
+  else if (v > 0) { const t = todayD(m); await insertPlan({ project_id: pid, month: m, required: v, original: v, line: proj(pid).line || null, plan_type: t > 1 && t < 99 ? "Unplanned" : "Planned" }); }
+}
+/* refresh a yearly row's total while you keep typing in it */
+function ySum(pid) {
+  const tr = $(`tr[data-yrow="${pid}"]`), fy = S.pfy || fyOf(mOf(now())); if (!tr) return;
+  const sumR = sum(fyMonths(fy).map(m => yReq(planFor(pid, m)))), tg = tgOf(pid, fy), gap = tg !== null ? sumR - tg : 0, c = tr.querySelector(".pd-ysum");
+  if (c) c.innerHTML = `<b>${sumR ? fmt(sumR) : "-"}</b>${S.hasTg && tg !== null && gap ? `<small class="${gap < 0 ? "neg" : "over"}">${gap > 0 ? "+" : ""}${fmt(gap)}</small>` : ""}`;
+}
+async function saveTarget(pid, fy, v) {
+  const k = pid + ":" + fy, was = S.targets.has(k) ? S.targets.get(k) : null;
+  if (v === was) return;
+  if (v === null) S.targets.delete(k); else S.targets.set(k, v);
+  S.quiet = Date.now() + 4000;
+  try { await api().pdSaveTarget({ project_id: pid, fy, target: v }); } catch (e) { if (was === null) S.targets.delete(k); else S.targets.set(k, was); toast("Not saved: " + pdErr(e)); throw e; }
+}
+/* Daily plan: one day's production and dispatch plan for every open project, grouped by line */
+function vDayPlan() {
+  const iso = S.pday || isoOf(now()), m = iso.slice(0, 8) + "01", d = +iso.slice(8, 10), isToday = iso === isoOf(now()), ed = can("pd_days");
+  const A = filt(plansOf(m).map(p => ({ p, j: proj(p.project_id) }))).filter(x => counts(x.p) || (x.p.days[d] && (x.p.days[d].s || x.p.days[d].ps))).map(x => ({ ...x, c: calc(x.p), x: x.p.days[d] || {} }));
+  const pq = r => r.c.psel.includes(d) ? r.c.pplan[d] || 0 : 0, dq = r => r.x.s ? r.c.plan[d] || 0 : 0;
+  A.sort((a, b) => (pq(b) || dq(b) ? 1 : 0) - (pq(a) || dq(a) ? 1 : 0) || (a.p.priority || "P9").localeCompare(b.p.priority || "P9") || byRating(a.j, b.j));
+  const lines = [...new Set(A.map(r => r.p.line || r.j.line || "No line"))].sort((a, b) => a === "No line" ? 1 : b === "No line" ? -1 : a.localeCompare(b));
+  const lv = leaveName(m, d), wd = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][dOf(iso).getDay()];
+  const inp = (r, k) => { const K = PK[k], on = k === "pplan" ? r.c.psel.includes(d) : !!r.x.s, q = k === "pplan" ? r.c.pplan[d] : r.c.plan[d], fixed = k === "pplan" ? (!r.c.pauto && r.x.pf) : r.x.l, auto = k === "pplan" && r.c.pauto && on;
+    return `<input class="pd-in pd-big pd-dpin${on ? " on" : ""}${fixed ? " fx" : ""}${auto ? " auto" : ""}" inputmode="numeric" data-dpq="${r.p.id}:${d}:${k}" value="${on ? q || 0 : ""}" placeholder="-" aria-label="${k === "pplan" ? "Production" : "Dispatch"} plan ${esc(r.j.code)}" title="${on ? (fixed ? "Fixed for this day" : auto ? "Follows the dispatch plan" : "Share of the month, split equally") : "Not planned this day"}"${ed ? "" : " disabled"}>`; };
+  const row = r => { const left = Math.max(0, r.c.target - r.c.pplanned);
+    return `<tr data-pdrow="${r.p.id}"${counts(r.p) ? "" : ' class="dim"'}><td><b>${esc(r.j.code)}</b>${cmBtn(r.p, d)}<div class="sub">${[r.p.priority, r.p.in_charge].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</div></td>
+      <td class="n">${fmt(r.c.target)}<small class="pd-dpl">${left ? `${fmt(left)} to plan` : "all planned"}</small></td><td class="n">${inp(r, "pplan")}</td><td class="n">${inp(r, "plan")}</td>
+      <td>${canBn() ? `<input class="pd-in pd-inv" data-pdt="${r.p.id}:${d}:b" value="${esc(r.x.b || "")}" placeholder="Bottleneck, if any" aria-label="Bottleneck ${esc(r.j.code)}">` : esc(r.x.b || "-")}</td></tr>`; };
+  const body = lines.map(l => { const L = A.filter(r => (r.p.line || r.j.line || "No line") === l), tp = sum(L.map(pq)), td = sum(L.map(dq));
+    return `<tr class="pd-dpsec"><th colspan="2">${esc(l)} <span class="sub">${L.filter(r => pq(r) || dq(r)).length} of ${L.length} planned</span></th><td class="n"><b>${fmt(tp)}</b></td><td class="n"><b>${fmt(td)}</b></td><td></td></tr>${L.map(row).join("")}`; }).join("");
+  const TP = sum(A.map(pq)), TD = sum(A.map(dq));
+  return `<div class="card"><div class="pd-tools"><div><h2 style="margin:0">Daily plan, ${wd} ${fmtD(iso)}</h2><p class="sub" style="margin:4px 0 0">${lv ? `${lv === "Leave" ? "Marked as leave" : esc(lv)}. ` : ""}Production ${fmt(TP)} · dispatch ${fmt(TD)} planned.</p></div><span class="grow"></span>
+      <div class="pd-mon"><button class="btn sm icon" data-pd="dpprev" aria-label="Previous day">${TT().ic("chevl")}</button><input type="date" data-pdf="pday" value="${iso}" aria-label="Date"><button class="btn sm icon" data-pd="dpnext" aria-label="Next day">${TT().ic("chevr")}</button>${isToday ? "" : `<button class="btn sm" data-pd="dpnow">Today</button>`}</div>
+      <button class="btn sm" data-pd="printfloor" data-v="${iso}">${TT().ic("print")} Print</button></div>
+    <div class="pd-tools pd-tf">${fltBar(false)}${UNDO.length ? `<span class="grow"></span><button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}</div>
+    <p class="pd-hint">${ed ? "Type a number to fix this day's quantity; the rest of the month is split again across the other days. Clear a box to take the day out of the plan." : "Your admin has not given you permission to change the plan."}</p>
+    ${A.length ? `<div class="tw"><table class="t pd-dt pd-dp"><thead><tr><th>Project</th><th class="n">Month required</th><th class="n">Production plan</th><th class="n">Dispatch plan</th><th>Bottleneck</th></tr></thead><tbody>${body}</tbody><tfoot><tr><td><b>Total</b></td><td></td><td class="n"><b>${fmt(TP)}</b></td><td class="n"><b>${fmt(TD)}</b></td><td></td></tr></tfoot></table></div>`
+      : `<div class="pd-none"><b>No open projects in ${mName(m)}</b><p class="sub">Add them in the monthly or yearly plan first.</p></div>`}</div>`;
+}
 
 /* Month plan */
 function rowsFor(m) {
@@ -778,7 +891,7 @@ document.addEventListener("click", async e => {
   const pk = e.target.closest("[data-pd='cmpick']");
   if (pk) { const t = $("#pd-cmtxt"), u = people().find(x => x.id === pk.dataset.v); if (t && u) { const pos = t.selectionStart, pre = t.value.slice(0, pos).replace(/@([^\s@]{0,30})$/, "@" + (u.full_name || u.email) + " "); t.value = pre + t.value.slice(pos); t.dataset.ment = [...new Set([...(t.dataset.ment || "").split(",").filter(Boolean), u.id])].join(","); t.focus(); t.setSelectionRange(pre.length, pre.length); pk.parentNode.hidden = true; } return; }
   const a = e.target.closest("[data-pd]"); const h = e.target.closest("[data-pdday]");
-  if (h && h.closest("#pd") && isPlan(S.mode) && S.tab === "plan") { if (edDays()) askLeave(+h.dataset.pdday); return; }
+  if (h && h.closest("#pd") && S.tab === "plan") { if (edDays()) askLeave(+h.dataset.pdday); else { S.pday = dateOf(S.month, +h.dataset.pdday); S.pl = "day"; ls.set("pd-pl", "day"); rerender(); scrollTo(0, 0); } return; }
   const cc = e.target.closest("[data-pdc]");
   if (cc) { if (!e.target.closest(".pd-cin") && S.ptr !== "mouse" && Date.now() - (S.skipTap || 0) > 500) tapCell(cc); return; }
   if (!a) return;
@@ -834,7 +947,19 @@ document.addEventListener("click", async e => {
   else if (k === "goquick") { S.qday = a.dataset.v === isoOf(now()) ? "" : a.dataset.v; S.tab = "quick"; ls.set("pd-tab", "quick"); rerender(); }
   else if (k === "goday") { S.month = a.dataset.v.slice(0, 8) + "01"; S.day = a.dataset.v; S.tab = "day"; ls.set("pd-tab", "day"); rerender(); }
   else if (k === "dprev" || k === "dnext") { const m = S.month, t = todayD(m); let d = S.day && S.day.slice(0, 8) === m.slice(0, 8) ? +S.day.slice(8) : t > 0 && t < 99 ? t : 1; d += k === "dprev" ? -1 : 1; if (d < 1) { S.month = mShift(m, -1); d = dim(S.month); } else if (d > dim(m)) { S.month = mShift(m, 1); d = 1; } S.day = dateOf(S.month, d); rerender(); }
-  else if (k === "gomonth") { S.month = a.dataset.v; S.tab = "plan"; ls.set("pd-tab", "plan"); rerender(); }
+  else if (k === "gomonth") { S.month = a.dataset.v; S.tab = "plan"; S.pl = "month"; ls.set("pd-tab", "plan"); ls.set("pd-pl", "month"); rerender(); }
+  else if (k === "plsub") { S.pl = a.dataset.v; ls.set("pd-pl", S.pl); S.edit = false; S.yedit = false; selClear(); rerender(); }
+  else if (k === "yprev" || k === "ynext") { S.pfy = (S.pfy || fyOf(mOf(now()))) + (k === "yprev" ? -1 : 1); rerender(); }
+  else if (k === "ynow") { S.pfy = 0; rerender(); }
+  else if (k === "yedit") { S.yedit = !S.yedit; rerender(); }
+  else if (k === "ysplit") openSplit(id);
+  else if (k === "ysplitok") { const c = ysCalc(id), fy = S.pfy || fyOf(mOf(now())); if (!c.n) { toast("Tick at least one month"); return; }
+    a.disabled = true; a.textContent = "Saving...";
+    try { for (const [m, v] of Object.entries(c.out)) await setMonthQty(id, m, v); if (S.hasTg && ($("#ys-keep") || {}).checked) await saveTarget(id, fy, c.T); TT().closeModal(); rerender(); toast(`${proj(id).code}: ${fmt(c.rest)} split over ${c.n} month${c.n > 1 ? "s" : ""}`); }
+    catch (err) { toast("Not saved: " + pdErr(err)); a.disabled = false; a.textContent = "Split"; rerender(); } }
+  else if (k === "yfill") { const fy = S.pfy || fyOf(mOf(now())); let n = 0; for (const r of yRows(fy)) { const sm = sum(r.P.map(yReq)); if (sm && tgOf(r.j.id, fy) === null) { try { await saveTarget(r.j.id, fy, sm); n++; } catch (err) { break; } } } rerender(); toast(n ? `${n} yearly target${n > 1 ? "s" : ""} filled from the months` : "Every project with months already has a target"); }
+  else if (k === "dpprev" || k === "dpnext") { S.pday = addD(S.pday || isoOf(now()), k === "dpprev" ? -1 : 1); if (S.pday === isoOf(now())) S.pday = ""; rerender(); }
+  else if (k === "dpnow") { S.pday = ""; rerender(); }
   else if (k === "reload") { S.failed = ""; load(); rerender(); }
   else if (k === "close") TT().closeModal();
   else if (k === "edit") openEdit(id);
@@ -1051,6 +1176,27 @@ document.addEventListener("change", e => {
     else patchRow(p);
     return;
   }
+  if (i.matches && i.matches("[data-ypm]")) {
+    if (!can("pd_plan")) { toast("Your admin has not given you permission for this"); return; }
+    const [pid, m] = i.dataset.ypm.split(":"), raw = i.value.trim(), v = raw === "" ? 0 : Math.max(0, num(raw)), p = planFor(pid, m);
+    if (raw === "" && !p) return; i.value = raw === "" ? "" : v;
+    setMonthQty(pid, m, v).then(() => { S.stale = true; ySum(pid); }).catch(err => { toast("Not saved: " + pdErr(err)); S.stale = true; });
+    return;
+  }
+  if (i.matches && i.matches("[data-ytg]")) {
+    const pid = i.dataset.ytg, raw = i.value.trim(), fy = S.pfy || fyOf(mOf(now()));
+    saveTarget(pid, fy, raw === "" ? null : Math.max(0, num(raw))).then(() => { S.stale = true; ySum(pid); }).catch(() => { S.stale = true; });
+    return;
+  }
+  if (i.matches && i.matches("[data-dpq]")) {
+    if (!can("pd_days")) { toast("Your admin has not given you permission for this"); return; }
+    const [id, d, k] = i.dataset.dpq.split(":"), p = S.plans.find(x => x.id === id); if (!p) return;
+    const K = PK[k], raw = i.value.trim();
+    remember(`${proj(p.project_id).code} ${k === "pplan" ? "production" : "dispatch"} plan on ${d}`, [p]);
+    if (k === "pplan") ensurePP(p);
+    if (raw === "") toggleCell(p, d, false, K); else p.days[d] = { ...(p.days[d] || {}), [K.s]: 1, [K.l]: 1, [K.q]: Math.max(0, num(raw)) };
+    queueSave(p, 200); S.stale = true; return;
+  }
   if (i.matches && i.matches("[data-pdt]")) {
     const [id, d, f] = i.dataset.pdt.split(":"), p = S.plans.find(x => x.id === id); if (!p) return;
     remember(`${proj(p.project_id).code} ${f === "b" ? "problem" : "invoice"} on ${d}`, [p]);
@@ -1063,6 +1209,7 @@ document.addEventListener("change", e => {
     else if (k === "fy") S.fy = +i.value;
     else if (k === "tday") { if (i.value) S.tday = i.value === isoOf(now()) ? "" : i.value; }
     else if (k === "rday") { if (i.value) S.rp.day = i.value; }
+    else if (k === "pday") { if (i.value) S.pday = i.value === isoOf(now()) ? "" : i.value; }
     else if (k === "rfy") S.rp.fy = +i.value;
     else if (k === "rfrom" || k === "rto") { if (i.value) S.rp[k === "rfrom" ? "from" : "to"] = i.value; }
     else if (k === "view") { const v = i.value; i.value = ""; if (!v) return; if (v === "__save") openSaveView(); else if (v === "__manage") openViews(); else applyView(v); return; }
@@ -1285,6 +1432,7 @@ let HIST = [];
 function histLines(e) {
   const L = [], ch = e.changes || {}, M = e.month ? MON[+String(e.month).slice(5, 7) - 1] : "";
   if (e.tbl === "pd_months") { const [o, n] = ch.off || [[], []], O = new Set(o || []), N = new Set(n || []); [...N].filter(d => !O.has(d)).forEach(d => L.push(`${d} ${M} marked as leave`)); [...O].filter(d => !N.has(d)).forEach(d => L.push(`${d} ${M} made a working day`)); return L; }
+  if (e.tbl === "pd_targets") { const [o, n] = ch.target || [null, null], fy = ch.fy ? (ch.fy[1] || ch.fy[0]) : (e.month ? +String(e.month).slice(0, 4) : ""); return e.action === "delete" ? [`Yearly target ${fyLab(+(ch.row || {}).fy || fy)} removed`] : [`Yearly target ${fy ? fyLab(+fy) : ""}: ${hv(o)} → ${hv(n)}`]; }
   if (e.action === "insert") return [e.tbl === "pd_plans" ? `Added to ${mName(String(e.month).slice(0, 10))}` : "Project created"];
   if (e.action === "delete") return [e.tbl === "pd_plans" ? `Removed from ${mName(String(e.month).slice(0, 10))}` : "Project deleted"];
   Object.entries(ch).forEach(([k, [o, n]]) => { if (k === "base_at" || k === "base_by" || k === "id" || k === "owner") return; const m = k.match(/^d(\d+)\.(\w+)$/);
@@ -1534,7 +1682,7 @@ const bellCount = () => { if (!S.loaded || !can("production")) return 0; const B
 const bellSeen = () => ls.set(bellKey(), new Date().toISOString());
 function go(spec) {
   const [k, id, d] = String(spec || "today").split(":");
-  if ((k === "edit" || k === "cm") && id) { const p = S.plans.find(x => x.id === id); if (p) S.month = p.month; if (can("pd_view_plan")) S.tab = "plan"; }
+  if ((k === "edit" || k === "cm") && id) { const p = S.plans.find(x => x.id === id); if (p) S.month = p.month; if (can("pd_view_plan")) { S.tab = "plan"; S.pl = "month"; ls.set("pd-pl", "month"); } }
   else if (VIEWK[k] && can(VIEWK[k])) S.tab = k;
   ls.set("pd-tab", S.tab); S.edit = false;
   if (location.hash !== "#production") location.hash = "production"; else TT().render();

@@ -1,6 +1,6 @@
 /* Dynolt Task Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261216115000";
+const TT_VERSION = "20261216120302";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -185,11 +185,13 @@ function makeApi() {
     async pdDeletePlan(id) { ok(await sb.from("pd_plans").delete().eq("id", id)); },
     async pdSaveMonth(month, off) { ok(await sb.from("pd_months").upsert({ month, off }, { onConflict: "month" })); },
     async pdPutDays(p_id, p_days) { return ok(await sb.rpc("pd_put_days", { p_id, p_days })); },
-    pdSubscribe(cb) { sb.channel("pd-live").on("postgres_changes", { event: "*", schema: "public", table: "pd_plans" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_projects" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_months" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_comments" }, cb).subscribe(); },
+    pdSubscribe(cb) { sb.channel("pd-live").on("postgres_changes", { event: "*", schema: "public", table: "pd_plans" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_projects" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_months" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_comments" }, cb).on("postgres_changes", { event: "*", schema: "public", table: "pd_targets" }, cb).subscribe(); },
     async pdLog(q) { let r = sb.from("pd_log").select("*").order("at", { ascending: false }).limit(200); if (q.row) r = r.eq("row_id", q.row); else if (q.month) r = r.eq("month", q.month); return ok(await r); },
     async pdComments() { return ok(await sb.from("pd_comments").select("*").gte("at", new Date(Date.now() - 200 * 864e5).toISOString()).order("at").limit(5000)); },
     async pdAddComment(row) { return ok(await sb.from("pd_comments").insert(row).select().single()); },
     async pdDelComment(id) { ok(await sb.from("pd_comments").delete().eq("id", id)); },
+    async pdTargets() { return ok(await sb.from("pd_targets").select("project_id,fy,target")); },
+    async pdSaveTarget(r) { if (r.target === null) ok(await sb.from("pd_targets").delete().eq("project_id", r.project_id).eq("fy", r.fy)); else ok(await sb.from("pd_targets").upsert({ project_id: r.project_id, fy: r.fy, target: r.target, updated_at: new Date().toISOString() }, { onConflict: "project_id,fy" })); },
     async pdViews() { return ok(await sb.from("pd_views").select("*").order("created_at")); },
     async pdSaveView(row) { return ok(await sb.from("pd_views").insert(row).select().single()); },
     async pdDelView(id) { ok(await sb.from("pd_views").delete().eq("id", id)); },
