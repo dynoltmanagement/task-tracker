@@ -1745,6 +1745,14 @@ document.addEventListener("click", e => { const a = e.target.closest && e.target
 const pdState = () => ({ tab: S.tab, pl: S.pl, month: S.month });
 function navPush() { const st = history.state || {}, cur = st.pd || {}; if (cur.tab === S.tab && cur.pl === S.pl && cur.month === S.month) return; if (TT().pushHist && TT().view() === "production") TT().pushHist({ pd: pdState() }); }
 function restore(pd) { if (!pd) return; if (pd.tab) { S.tab = pd.tab; ls.set("pd-tab", S.tab); } if (pd.pl) { S.pl = pd.pl; ls.set("pd-pl", S.pl); } if (pd.month) S.month = pd.month; S.edit = false; S.yedit = false; selClear(); }
+/* a dropdown that opens near the screen edge is moved back inside the screen */
+document.addEventListener("toggle", e => {
+  const d = e.target; if (!(d instanceof HTMLDetailsElement) || !d.open || !d.closest("#pd")) return;
+  const m = d.querySelector(".pd-menu"); if (!m) return;
+  m.style.transform = "";
+  requestAnimationFrame(() => { const r = m.getBoundingClientRect(), W = document.documentElement.clientWidth, pad = 12; let dx = 0;
+    if (r.right > W - pad) dx = W - pad - r.right; if (r.left + dx < pad) dx = pad - r.left; if (dx) m.style.transform = `translateX(${Math.round(dx)}px)`; });
+}, true);
 window.PD = { view, after, tabs, head, busy, reload: () => S.loaded ? load(true) : null, pops, bell, bellCount, bellSeen, go, restore };
 if (window.TT && TT().me() && TT().view() === "production") TT().render();
 }

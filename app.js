@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261217050308";
+const TT_VERSION = "20261217052556";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -286,6 +286,16 @@ function paintPerms() { PERM_KEYS.forEach(k => document.body.classList.toggle("n
 let fwdTree = new Map(); // your task id -> copies of it in other people's trackers (update 14)
 /* Back stays inside one part: task tracker or production (see popstate) */
 let lastV = "", lastHref = "", curPart = "", guardSet = false, hintAt = 0; const skipHash = new Set();
+/* the top bar's links adapt to the space: full labels, then tighter spacing, then icons only (names on hover) */
+function fitNav() {
+  const n = document.getElementById("nav"), sd = n && n.closest(".side"); if (!n || !n.offsetParent) return;
+  const cut = () => n.scrollWidth > n.clientWidth + 1 || [...n.querySelectorAll(".nl")].some(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1);
+  n.classList.remove("nv-c", "nv-i"); sd && sd.classList.remove("nv-c");
+  if (!cut()) return;
+  n.classList.add("nv-c"); sd && sd.classList.add("nv-c"); if (!cut()) return;
+  n.classList.remove("nv-c"); n.classList.add("nv-i");
+}
+{ let t = 0; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(fitNav, 80); }); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitNav()); }
 const PNAME = { tasks: "Task Tracker", production: "Production & Dispatch Tracker" };
 const partOf = v => v === "production" ? "production" : v === "profile" ? "" : "tasks";
 function partHint() { /* Back simply stops at the edge of a part; no message */ }
@@ -508,6 +518,7 @@ function renderShell() {
     const tb = $("#tabbar"); tb.innerHTML = pt.length > 1 ? pt.map(([k, l, i, on]) => `<a href="#production" data-pd="tab" data-v="${k}" class="${on ? "on" : ""}">${ic(i)}${l}</a>`).join("") : ""; tb.style.gridTemplateColumns = `repeat(${Math.max(pt.length, 1)},1fr)`;
   } else $("#nav").innerHTML = nav.map(([k, c], i) => `${i === mi ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("")
     ;
+  fitNav();
   /* switch between the three parts: task tracker, production, admin console */
   if (partOf(v) === "tasks") ls.set("tt-lastv", v);
   const ah = appsHtml(v); ["#apps", "#apps2"].forEach(sel => { const e = $(sel); if (e) { e.innerHTML = ah; e.hidden = !ah; } }); document.body.classList.toggle("has-apps", !!ah);
@@ -974,7 +985,7 @@ function viewTasks() {
   const vc = { open: S.filter(needsAction).length, closed: S.filter(t => !needsAction(t)).length, all: S.length };
   const nf = ["person", "team", "cat", "status", "flag"].reduce((n, k) => n + fv(k).length, 0) + (F.urgent ? 1 : 0);
   const fl = [["Overdue", "Overdue"], ["today", "Due today"], ["Due soon", "Due in 10 days"], ["No due date", "No due date"], ["On track", "On track"], ["Awaiting validation", "Awaiting validation"], ["blocked", "Blocked"], ["dropreq", "Drop requested"], ["repeat", "Repeating"], ["stale", `No update ${STALE_DAYS}+ days`], ["missing", "Missing details"], ["closed7", "Closed this week"], ["Done", "Done and validated"], ["Dropped", "Dropped"]];
-  let h = scopeBar() + `<label class="search m"><input type="search" id="q2" placeholder="Search tasks" value="${esc(F.q)}"></label>
+  let h = scopeBar() + `<label class="search m">${ic("search")}<input type="search" id="q2" placeholder="Search tasks" value="${esc(F.q)}"></label>
   <div class="toolbar"><div class="seg">${[["open", "Open"], ["closed", "Closed"], ["all", "All"]].map(([k, l]) => `<button class="${F.view === k ? "on" : ""}" data-view="${k}">${l}<span>${vc[k]}</span></button>`).join("")}</div>
   ${laySeg("tasks", [["list", "List", "list"], ["board", "Board", "board"]])}
   <button class="btn" data-act="ftog">${ic("list")} Filters${nf ? ` (${nf})` : ""}</button>
