@@ -618,6 +618,7 @@ function vQuick() {
     return `<div class="pd-qc" data-qrow="${r.p.id}"><div class="pd-qh"><div class="grow"><b>${esc(r.j.code)}</b><div class="sub">${[r.p.line || r.j.line, r.p.in_charge, r.j.customer].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</div></div>${cmBtn(r.p, d)}</div>
       <div class="pd-qg">${step(r, "Produced", "ap", pp)}${step(r, "Dispatched", "ad", dp)}</div>
       <div class="pd-qf"><input class="pd-in pd-qinv" data-pdt="${r.p.id}:${d}:inv" value="${esc(r.x.inv || "")}" placeholder="Invoice / DC no." aria-label="Invoice for ${esc(r.j.code)}"${ok ? "" : " disabled"}>${fg.qty > 0 ? `<span class="pd-qfg" title="Finished goods in the plant">FG ${fmt(fg.qty)}</span>` : ""}</div>
+      ${qPlanNote(r, d, iso, pp, dp)}
       <label class="pd-qbn"><span>Problem today</span><input data-pdt="${r.p.id}:${d}:b" value="${esc(r.x.b || "")}" placeholder="What is stopping production? Leave empty if nothing" maxlength="200"${canBn() ? "" : " disabled"}></label><span class="pd-qok" aria-live="polite"></span></div>`; };
   const tp = sum(L.map(r => counts(r.p) ? r.c.pplan[d] || 0 : 0)), td = sum(L.map(r => counts(r.p) && r.x.s ? r.c.plan[d] || 0 : 0));
   return `<div class="pd-quick">
@@ -628,6 +629,22 @@ function vQuick() {
     ${L.length ? `<div class="pd-qlist">${L.map(card).join("")}</div>` : `<div class="card pd-none"><b>Nothing planned${isToday ? " for today" : ""}${S.line ? " on " + esc(S.line) : ""}</b><p class="sub">Add a project below if the line worked on something else.</p></div>`}
     ${others.length && ok ? `<label class="f pd-qadd">Worked on something else?<select data-pdf="qadd"><option value="">Add a project to ${isToday ? "today" : "this day"}</option>${others.map(r => `<option value="${r.p.id}">${esc(r.j.code)}</option>`).join("")}</select></label>` : ""}
     <div class="pd-qtot" data-qtot>${qTot(L, d, tp, td)}</div></div>`;
+}
+/* "Worked on something else?": the day goes into the project's production plan, as if it was picked under Plan */
+function qAdd(id) {
+  (S.qx || (S.qx = new Set())).add(id);
+  const iso = S.qday || isoOf(now()), d = +iso.slice(8, 10), p = S.plans.find(x => x.id === id); if (!p) return;
+  if (!can("pd_days")) return;
+  const x = p.days[d] || {}; if (x.ps) return;
+  remember(`${proj(p.project_id).code} added to the production plan on ${d}`, [p]);
+  ensurePP(p); toggleCell(p, d, true, PK.pplan); queueSave(p, 100); S.stale = true;
+  toast(`${proj(p.project_id).code} added to the production plan for ${fmtD(iso)}`);
+}
+function qPlanNote(r, d, iso, pp, dp) {
+  const inPlan = counts(r.p) && (r.c.psel.includes(d) || (r.x && r.x.s));
+  const link = can("pd_view_plan") ? `<button class="linkb" type="button" data-pd="qplan" data-v="${iso}">${can("pd_days") ? "Edit in plan" : "See in plan"}</button>` : "";
+  if (inPlan) return link ? `<div class="pd-qpl">${link}</div>` : "";
+  return `<div class="pd-qpl"><span class="sub">Not in the plan for this day${can("pd_days") ? "" : ". Someone with plan rights can add it"}</span>${link}</div>`;
 }
 function qTot(L, d, tp, td) {
   const ap = sum(L.map(r => num((r.p.days[d] || {}).ap))), ad = sum(L.map(r => num((r.p.days[d] || {}).ad)));
@@ -1011,6 +1028,7 @@ document.addEventListener("click", async e => {
   else if (k === "yfill") { const fy = S.pfy || fyOf(mOf(now())); let n = 0; for (const r of yRows(fy)) { const sm = sum(r.P.map(yReq)); if (sm && tgOf(r.j.id, fy) === null) { try { await saveTarget(r.j.id, fy, sm); n++; } catch (err) { break; } } } rerender(); toast(n ? `${n} yearly target${n > 1 ? "s" : ""} filled from the months` : "Every project with months already has a target"); }
   else if (k === "dpprev" || k === "dpnext") { S.pday = addD(S.pday || isoOf(now()), k === "dpprev" ? -1 : 1); if (S.pday === isoOf(now())) S.pday = ""; rerender(); }
   else if (k === "dpnow") { S.pday = ""; rerender(); }
+  else if (k === "qplan") { const v = a.dataset.v; S.tab = "plan"; S.pl = "day"; ls.set("pd-tab", "plan"); ls.set("pd-pl", "day"); S.pday = v === isoOf(now()) ? "" : v; S.month = v.slice(0, 8) + "01"; navPush(); rerender(); scrollTo(0, 0); }
   else if (k === "reload") { S.failed = ""; load(); rerender(); }
   else if (k === "close") TT().closeModal();
   else if (k === "edit") openEdit(id);
@@ -1264,7 +1282,7 @@ document.addEventListener("change", e => {
     else if (k === "rfy") S.rp.fy = +i.value;
     else if (k === "rfrom" || k === "rto") { if (i.value) S.rp[k === "rfrom" ? "from" : "to"] = i.value; }
     else if (k === "view") { const v = i.value; i.value = ""; if (!v) return; if (v === "__save") openSaveView(); else if (v === "__manage") openViews(); else applyView(v); return; }
-    else if (k === "qadd") { if (i.value) { (S.qx || (S.qx = new Set())).add(i.value); } }
+    else if (k === "qadd") { if (i.value) qAdd(i.value); }
     else { S[k] = i.value; if (k === "sort") ls.set("pd-sort", i.value); else { saveFlt(); S.fltOpen = true; } }
     i.blur(); rerender(); return;
   }
