@@ -1,6 +1,6 @@
 /* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261216134049";
+const TT_VERSION = "20261217050308";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -354,7 +354,7 @@ addEventListener("online", () => checkUpdate(false));
 
 /* Back stays in the admin console: the page's first history entry is a guard that sends Back forward again */
 if (!window.__adGuard) { window.__adGuard = 1; try { history.replaceState({ adguard: 1 }, ""); history.pushState({ ad: 1 }, ""); } catch (e) {}
-  window.addEventListener("popstate", e => { if (e.state && e.state.adguard) { history.go(1); const t = document.querySelector("#toast"); if (t) { t.textContent = "Back stays inside the admin console. Use the switcher at the top to change."; t.style.display = "block"; clearTimeout(window.__adT); window.__adT = setTimeout(() => t.style.display = "none", 3200); } } }); }
+  window.addEventListener("popstate", e => { if (e.state && e.state.adguard) { history.go(1); } }); }
 
 /* Jelly press: every button squashes as it is pressed and wobbles back like jelly when let go. */
 (() => {

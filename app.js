@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261216134049";
+const TT_VERSION = "20261217050308";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -288,7 +288,7 @@ let fwdTree = new Map(); // your task id -> copies of it in other people's track
 let lastV = "", lastHref = "", curPart = "", guardSet = false, hintAt = 0; const skipHash = new Set();
 const PNAME = { tasks: "Task Tracker", production: "Production & Dispatch Tracker" };
 const partOf = v => v === "production" ? "production" : v === "profile" ? "" : "tasks";
-function partHint() { if (Date.now() - hintAt < 4000) return; hintAt = Date.now(); toast(`Back stays inside ${curPart === "production" ? "Production" : "the task tracker"}. Use the switcher at the top to change.`); }
+function partHint() { /* Back simply stops at the edge of a part; no message */ }
 /* the page's first history entry becomes a guard; Back from the first page lands on it and is sent forward again */
 function setGuard() {
   if (guardSet) return; guardSet = true;
