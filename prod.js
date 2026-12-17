@@ -618,7 +618,7 @@ function vQuick() {
     return `<div class="pd-qc" data-qrow="${r.p.id}"><div class="pd-qh"><div class="grow"><b>${esc(r.j.code)}</b><div class="sub">${[r.p.line || r.j.line, r.p.in_charge, r.j.customer].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</div></div>${cmBtn(r.p, d)}</div>
       <div class="pd-qg">${step(r, "Produced", "ap", pp)}${step(r, "Dispatched", "ad", dp)}</div>
       <div class="pd-qf"><input class="pd-in pd-qinv" data-pdt="${r.p.id}:${d}:inv" value="${esc(r.x.inv || "")}" placeholder="Invoice / DC no." aria-label="Invoice for ${esc(r.j.code)}"${ok ? "" : " disabled"}>${fg.qty > 0 ? `<span class="pd-qfg" title="Finished goods in the plant">FG ${fmt(fg.qty)}</span>` : ""}</div>
-      ${qPlanNote(r, d, iso, pp, dp)}
+      ${qPlanNote(r, d, iso)}
       <label class="pd-qbn"><span>Problem today</span><input data-pdt="${r.p.id}:${d}:b" value="${esc(r.x.b || "")}" placeholder="What is stopping production? Leave empty if nothing" maxlength="200"${canBn() ? "" : " disabled"}></label><span class="pd-qok" aria-live="polite"></span></div>`; };
   const tp = sum(L.map(r => counts(r.p) ? r.c.pplan[d] || 0 : 0)), td = sum(L.map(r => counts(r.p) && r.x.s ? r.c.plan[d] || 0 : 0));
   return `<div class="pd-quick">
@@ -630,21 +630,48 @@ function vQuick() {
     ${others.length && ok ? `<label class="f pd-qadd">Worked on something else?<select data-pdf="qadd"><option value="">Add a project to ${isToday ? "today" : "this day"}</option>${others.map(r => `<option value="${r.p.id}">${esc(r.j.code)}</option>`).join("")}</select></label>` : ""}
     <div class="pd-qtot" data-qtot>${qTot(L, d, tp, td)}</div></div>`;
 }
-/* "Worked on something else?": the day goes into the project's production plan, as if it was picked under Plan */
+/* "Worked on something else?" and "Change plan": the day's production plan and dispatch plan, each set on its own.
+   They are saved into the project's plan, so Plan shows them and they can be edited there too. */
 function qAdd(id) {
   (S.qx || (S.qx = new Set())).add(id);
-  const iso = S.qday || isoOf(now()), d = +iso.slice(8, 10), p = S.plans.find(x => x.id === id); if (!p) return;
-  if (!can("pd_days")) return;
-  const x = p.days[d] || {}; if (x.ps) return;
-  remember(`${proj(p.project_id).code} added to the production plan on ${d}`, [p]);
-  ensurePP(p); toggleCell(p, d, true, PK.pplan); queueSave(p, 100); S.stale = true;
-  toast(`${proj(p.project_id).code} added to the production plan for ${fmtD(iso)}`);
+  if (can("pd_days")) openQPlan(id);
 }
-function qPlanNote(r, d, iso, pp, dp) {
-  const inPlan = counts(r.p) && (r.c.psel.includes(d) || (r.x && r.x.s));
-  const link = can("pd_view_plan") ? `<button class="linkb" type="button" data-pd="qplan" data-v="${iso}">${can("pd_days") ? "Edit in plan" : "See in plan"}</button>` : "";
-  if (inPlan) return link ? `<div class="pd-qpl">${link}</div>` : "";
-  return `<div class="pd-qpl"><span class="sub">Not in the plan for this day${can("pd_days") ? "" : ". Someone with plan rights can add it"}</span>${link}</div>`;
+function qDayPlan(p, d) {
+  const c = calc(p), x = p.days[d] || {}, on = counts(p);
+  return { pp: on && c.psel.includes(d) && !(x.pf && !num(x.pq)) ? c.pplan[d] || 0 : null, dp: on && x.s ? c.plan[d] || 0 : null };
+}
+function openQPlan(id) {
+  const p = S.plans.find(x => x.id === id); if (!p) return;
+  const iso = S.qday || isoOf(now()), d = +iso.slice(8, 10), j = proj(p.project_id), cur = qDayPlan(p, d);
+  TT().openModal(`${esc(j.code)}: plan for ${fmtD(iso)}`, `<div class="pd-form2">
+      <label class="f">To produce<input id="qp-pp" inputmode="numeric" value="${cur.pp ?? ""}" placeholder="Not producing"></label>
+      <label class="f">To dispatch<input id="qp-dp" inputmode="numeric" value="${cur.dp ?? ""}" placeholder="Not dispatching"></label><span></span></div>
+    <p class="sub">Fill one or both. Leave a box empty to keep this day out of that plan. The rest of the month is split again across the other planned days.</p>`,
+    `<button class="btn pri" data-pd="qplanok" data-id="${id}">Save plan</button><button class="btn ghost" data-pd="close">Cancel</button>`);
+  setTimeout(() => { const i = document.getElementById(cur.pp == null && cur.dp != null ? "qp-dp" : "qp-pp"); if (i) { i.focus(); i.select(); } }, 60);
+}
+function saveQPlan(id) {
+  const p = S.plans.find(x => x.id === id); if (!p) return;
+  const iso = S.qday || isoOf(now()), d = +iso.slice(8, 10), j = proj(p.project_id);
+  const rd = k => { const v = (document.getElementById(k) || {}).value; return v == null || String(v).trim() === "" ? null : Math.max(0, num(v)); };
+  const pp = rd("qp-pp"), dp = rd("qp-dp");
+  TT().closeModal();
+  remember(`${j.code} plan for ${fmtD(iso)}`, [p]);
+  ensurePP(p); /* the production plan keeps its own days from here, so a dispatch change does not move it */
+  if (pp) p.days[d] = { ...(p.days[d] || {}), ps: 1, pf: 1, pq: pp }; else toggleCell(p, d, false, PK.pplan);
+  if (dp) p.days[d] = { ...(p.days[d] || {}), s: 1, l: 1, q: dp }; else toggleCell(p, d, false, PK.plan);
+  /* a production plan with no days of its own follows the dispatch plan; "dispatch only" therefore marks this day as producing 0 so it stays separate */
+  if (!pp && dp && !Object.values(p.days).some(x => x && x.ps)) p.days[d] = { ...(p.days[d] || {}), ps: 1, pf: 1, pq: 0 };
+  if (pp || dp) (S.qx || (S.qx = new Set())).add(id);
+  queueSave(p, 50); S.stale = true; rerender();
+  toast(pp || dp ? `${j.code}: ${[pp ? `produce ${fmt(pp)}` : "", dp ? `dispatch ${fmt(dp)}` : ""].filter(Boolean).join(", ")} on ${fmtD(iso)}` : `${j.code} taken out of the plan for ${fmtD(iso)}`);
+}
+function qPlanNote(r, d, iso) {
+  const cur = qDayPlan(r.p, d), inPlan = cur.pp != null || cur.dp != null;
+  const ch = can("pd_days") ? `<button class="linkb" type="button" data-pd="qpe" data-id="${r.p.id}">${inPlan ? "Change plan" : "Add to plan"}</button>` : "";
+  const op = can("pd_view_plan") ? `<button class="linkb" type="button" data-pd="qplan" data-v="${iso}">Open in Plan</button>` : "";
+  const what = !inPlan ? `Not in the plan for this day${can("pd_days") ? "" : ". Someone with plan rights can add it"}` : cur.pp == null ? "Dispatch only" : cur.dp == null ? "Production only" : "";
+  return what || ch || op ? `<div class="pd-qpl">${what ? `<span class="sub">${what}</span>` : ""}<span class="grow"></span>${ch}${op}</div>` : "";
 }
 function qTot(L, d, tp, td) {
   const ap = sum(L.map(r => num((r.p.days[d] || {}).ap))), ad = sum(L.map(r => num((r.p.days[d] || {}).ad)));
@@ -1028,6 +1055,8 @@ document.addEventListener("click", async e => {
   else if (k === "yfill") { const fy = S.pfy || fyOf(mOf(now())); let n = 0; for (const r of yRows(fy)) { const sm = sum(r.P.map(yReq)); if (sm && tgOf(r.j.id, fy) === null) { try { await saveTarget(r.j.id, fy, sm); n++; } catch (err) { break; } } } rerender(); toast(n ? `${n} yearly target${n > 1 ? "s" : ""} filled from the months` : "Every project with months already has a target"); }
   else if (k === "dpprev" || k === "dpnext") { S.pday = addD(S.pday || isoOf(now()), k === "dpprev" ? -1 : 1); if (S.pday === isoOf(now())) S.pday = ""; rerender(); }
   else if (k === "dpnow") { S.pday = ""; rerender(); }
+  else if (k === "qpe") openQPlan(a.dataset.id);
+  else if (k === "qplanok") saveQPlan(a.dataset.id);
   else if (k === "qplan") { const v = a.dataset.v; S.tab = "plan"; S.pl = "day"; ls.set("pd-tab", "plan"); ls.set("pd-pl", "day"); S.pday = v === isoOf(now()) ? "" : v; S.month = v.slice(0, 8) + "01"; navPush(); rerender(); scrollTo(0, 0); }
   else if (k === "reload") { S.failed = ""; load(); rerender(); }
   else if (k === "close") TT().closeModal();
@@ -1763,6 +1792,7 @@ document.addEventListener("click", e => { const a = e.target.closest && e.target
 const pdState = () => ({ tab: S.tab, pl: S.pl, month: S.month });
 function navPush() { const st = history.state || {}, cur = st.pd || {}; if (cur.tab === S.tab && cur.pl === S.pl && cur.month === S.month) return; if (TT().pushHist && TT().view() === "production") TT().pushHist({ pd: pdState() }); }
 function restore(pd) { if (!pd) return; if (pd.tab) { S.tab = pd.tab; ls.set("pd-tab", S.tab); } if (pd.pl) { S.pl = pd.pl; ls.set("pd-pl", S.pl); } if (pd.month) S.month = pd.month; S.edit = false; S.yedit = false; selClear(); }
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target && /^qp-(pp|dp)$/.test(e.target.id)) { e.preventDefault(); const b = document.querySelector('[data-pd="qplanok"]'); if (b) b.click(); } });
 /* a dropdown that opens near the screen edge is moved back inside the screen */
 document.addEventListener("toggle", e => {
   const d = e.target; if (!(d instanceof HTMLDetailsElement) || !d.open || !d.closest("#pd")) return;
