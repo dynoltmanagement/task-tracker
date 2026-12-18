@@ -180,44 +180,34 @@ function view() {
 }
 /* Header that stays on screen: a copy of the dates row pinned under the top bar while the grid scrolls past */
 function topOffset() { let t = 0; $$(".side, .mtop").forEach(e => { const cs = getComputedStyle(e); if (e.offsetParent !== null && cs.display !== "none" && (cs.position === "sticky" || cs.position === "fixed")) { const r = e.getBoundingClientRect(); if (r.top <= 1 && r.bottom > t) t = r.bottom; } }); return t; }
-/* Column headings stay at the top while a table scrolls under them (a copy of the heading row is pinned).
-   Works for the month grid and every table marked pd-fhw; it sits just under the card's sticky toolbar. */
+/* Frozen panes, like Excel: each table scrolls inside its own box that fits the screen under the card's pinned toolbar,
+   with its heading row (and totals row) fixed. Scrolling over the toolbar or anything above moves the page instead. */
+const boxes = () => [...document.querySelectorAll("#pd .pd-wrap, #pd .pd-fhw")].filter(w => w.offsetParent && w.querySelector("thead"));
 function floatHead() {
-  document.querySelectorAll(".pd-fh").forEach(x => x.remove()); S.fh = null;
-  const W = [...document.querySelectorAll("#pd .pd-wrap, #pd .pd-fhw")].filter(w => w.offsetParent && w.querySelector("thead"));
-  if (!W.length) return;
-  S.fh = W.map(w => {
-    const src = w.querySelector("thead"), tbl = w.querySelector("table");
-    const fh = document.createElement("div"); fh.className = "pd-fh"; fh.setAttribute("aria-hidden", "true");
-    const t = document.createElement("table"); t.className = tbl.className; t.style.width = tbl.offsetWidth + "px"; t.style.tableLayout = "fixed"; t.style.margin = "0";
-    const cl = src.cloneNode(true), a = src.rows[0].cells, b = cl.rows[0].cells;
-    for (let i = 0; i < a.length; i++) { const wd = a[i].getBoundingClientRect().width + "px"; b[i].style.width = b[i].style.minWidth = b[i].style.maxWidth = wd; }
-    cl.querySelectorAll("input,button,select").forEach(x => x.setAttribute("tabindex", "-1"));
-    t.appendChild(cl); fh.appendChild(t); w.parentNode.insertBefore(fh, w);
-    fh.addEventListener("click", e => { const th = e.target.closest("th"); if (!th) return; const i = [...th.parentNode.children].indexOf(th), real = src.rows[0].cells[i]; if (real) { const btn = real.querySelector("button,[data-pd]") || real; btn.click(); } });
-    return { w, fh };
+  document.querySelectorAll(".pd-fh").forEach(x => x.remove());
+  const t0 = topOffset(); document.querySelectorAll("#pd .pd-stick").forEach(st => { st.style.top = t0 + "px"; });
+  const tb = [...document.querySelectorAll(".tabbar")].find(e => e.offsetParent && getComputedStyle(e).position === "fixed"), bb = tb ? tb.getBoundingClientRect().height : 0;
+  const B = boxes(); S.fh = B.length ? B : null;
+  B.forEach((w, i) => {
+    const card = w.closest(".card"), st = card && card.querySelector(".pd-stick"), sh = st ? st.offsetHeight : 0;
+    /* content below the box: when it is small, the box is shortened by it so the very bottom of the page still shows the box right under the toolbar */
+    const cb = Math.max(0, document.documentElement.scrollHeight - (w.getBoundingClientRect().bottom + scrollY));
+    const h = Math.max(260, Math.round(innerHeight - t0 - sh - (cb <= 240 ? cb : bb + 14)));
+    w.style.maxHeight = h + "px"; w.style.top = (t0 + sh) + "px"; w.classList.add("pd-box");
+    const k = boxKey(i); if (S.wy && S.wy[k] != null && Math.abs(w.scrollTop - S.wy[k]) > 1) w.scrollTop = S.wy[k];
   });
-  placeHead();
 }
+const boxKey = i => `${S.tab}|${S.tab === "plan" ? S.pl : ""}|${S.month}|${i}`;
+/* when the end of the card pushes the table up, the pinned toolbar goes up with it instead of covering the headings */
 function placeHead() {
   if (!S.fh) return; const t0 = topOffset();
-  document.querySelectorAll("#pd .pd-stick").forEach(st => { st.style.top = t0 + "px"; });
-  S.fh.forEach(({ w, fh }) => {
-    if (!fh.isConnected || !w.isConnected) return;
-    const st = w.closest(".card") && w.closest(".card").querySelector(".pd-stick");
-    const sr = st && st.getBoundingClientRect(), T = sr && sr.top <= t0 + 1 ? Math.max(t0, sr.bottom) : t0, r = w.getBoundingClientRect(), hh = w.querySelector("thead").offsetHeight;
-    const show = r.top < T && r.bottom - hh * 2 > T;
-    if (!show) { if (fh.style.display !== "none") fh.style.display = "none"; return; }
-    fh.style.display = "block"; fh.style.top = T + "px"; fh.style.left = r.left + "px"; fh.style.width = w.offsetWidth + "px"; fh.scrollLeft = w.scrollLeft;
-    /* if anything on the page shifts fixed positioning (a transform, zoom, a scrolling panel), correct by what was actually drawn */
-    const a = fh.getBoundingClientRect(), dy = T - a.top, dx = r.left - a.left;
-    if (Math.abs(dy) > .5) fh.style.top = (T + dy) + "px";
-    if (Math.abs(dx) > .5) fh.style.left = (r.left + dx) + "px";
-  });
+  S.fh.forEach(w => { if (!w.isConnected) return; const card = w.closest(".card"), st = card && card.querySelector(".pd-stick"); if (!st) return;
+    const want = Math.min(t0, Math.round(w.getBoundingClientRect().top - st.offsetHeight)); if (st.style.top !== want + "px") st.style.top = want + "px"; });
 }
-let fhRaf = 0; const fhLater = () => { if (!S.fh || fhRaf) return; fhRaf = requestAnimationFrame(() => { fhRaf = 0; placeHead(); }); };
-document.addEventListener("scroll", () => { if (S.fh) placeHead(); fhLater(); }, { passive: true, capture: true });
-addEventListener("resize", () => { if (S.fh) floatHead(); });
+let fhRaf = 0;
+addEventListener("scroll", () => { if (!S.fh || fhRaf) return; fhRaf = requestAnimationFrame(() => { fhRaf = 0; placeHead(); }); }, { passive: true });
+document.addEventListener("scroll", e => { const w = e.target; if (!(w && w.classList && w.classList.contains("pd-box"))) return; const i = boxes().indexOf(w); if (i >= 0) (S.wy || (S.wy = {}))[boxKey(i)] = w.scrollTop; }, { passive: true, capture: true });
+addEventListener("resize", () => { clearTimeout(S.fhT); S.fhT = setTimeout(floatHead, 80); });
 function after() {
   setTimeout(() => { try { const st = history.state; if (st && st.tt && !st.pd && TT().view() === "production") history.replaceState({ ...st, pd: pdState() }, ""); } catch (e) {} }, 0);
   if (SEL.cells.size) setTimeout(selPaint, 0); else { const b = $("#pd-bar"); if (b) b.remove(); }
