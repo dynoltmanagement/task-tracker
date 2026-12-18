@@ -1193,6 +1193,13 @@ html:root body #nav.fl a,html:root body #nav.fl a.on{border-bottom-color:transpa
 #pd .pd-box{overflow:auto!important;overscroll-behavior-y:auto;position:sticky;z-index:1}
 /* no elastic bounce on production pages: pushing past the end stops cleanly instead of sliding rows over the frozen toolbar and headings */
 html:has(body[data-page=production]),body[data-page=production]{overscroll-behavior-y:none}
+/* the table box scrolls without a visible vertical bar (it reads like the page scrolling); the sideways bar is a thin line with no arrow buttons */
+#pd :is(.pd-box,.pd-wrap,.tw)::-webkit-scrollbar{width:0;height:8px;background:transparent}
+#pd :is(.pd-box,.pd-wrap,.tw)::-webkit-scrollbar-button{display:none;width:0;height:0}
+#pd :is(.pd-box,.pd-wrap,.tw)::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mute) 45%,transparent);border-radius:8px}
+#pd :is(.pd-box,.pd-wrap,.tw)::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--mute) 70%,transparent)}
+#pd :is(.pd-box,.pd-wrap,.tw)::-webkit-scrollbar-corner{background:transparent}
+@supports not selector(::-webkit-scrollbar){#pd :is(.pd-box,.pd-wrap,.tw){scrollbar-width:thin}}
 #pd .pd-box>table>thead th{position:sticky;top:0;z-index:3;background:var(--soft)}
 #pd .pd-box>table.pd-yp>thead th.pd-yp1,#pd .pd-box>table.pd-g>thead tr>:nth-child(-n+4){z-index:5}
 #pd .pd-box>table>tfoot :is(td,th){position:sticky;bottom:0;z-index:3;background:var(--soft)}
@@ -1666,8 +1673,8 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261218113430"></script>
-<script src="app.js?v=20261218113430"></script>
-<script src="prod.js?v=20261218113430"></script>
+<script src="pname.js?v=20261218113859"></script>
+<script src="app.js?v=20261218113859"></script>
+<script src="prod.js?v=20261218113859"></script>
 </body>
 </html>
