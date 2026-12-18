@@ -1365,6 +1365,12 @@ document.addEventListener("keydown", e => {
   const next = rows[r + (e.key === "ArrowUp" ? -1 : 1)]; if (!next) return;
   const t = next.cells[col] && next.cells[col].querySelector(".pd-in"); if (t && all.includes(t)) { e.preventDefault(); i.dispatchEvent(new Event("change", { bubbles: true })); t.focus(); t.select(); }
 });
+/* sign out waits for any change still waiting to be saved */
+async function flush() {
+  const ids = [...saveQ.keys()]; saveQ.forEach(t => clearTimeout(t));
+  await Promise.all(ids.map(id => { const p = S.plans.find(x => x.id === id); return p ? savePlan(p) : null; }));
+  for (let i = 0; i < 40 && S.saving > 0; i++) await new Promise(r => setTimeout(r, 100));
+}
 addEventListener("beforeunload", e => { if (saveQ.size || S.saving) { saveQ.forEach((t, id) => { clearTimeout(t); const p = S.plans.find(x => x.id === id); if (p) savePlan(p); }); e.preventDefault(); } });
 
 /* ---------- Excel download: pick what goes in; laid out like the Dynolt tracker workbook ---------- */
@@ -1822,6 +1828,6 @@ document.addEventListener("toggle", e => {
   requestAnimationFrame(() => { const r = m.getBoundingClientRect(), W = document.documentElement.clientWidth, pad = 12; let dx = 0;
     if (r.right > W - pad) dx = W - pad - r.right; if (r.left + dx < pad) dx = pad - r.left; if (dx) m.style.transform = `translateX(${Math.round(dx)}px)`; });
 }, true);
-window.PD = { view, after, tabs, head, busy, reload: () => S.loaded ? load(true) : null, pops, bell, bellCount, bellSeen, go, restore };
+window.PD = { view, after, tabs, head, flush, busy, reload: () => S.loaded ? load(true) : null, pops, bell, bellCount, bellSeen, go, restore };
 if (window.TT && TT().me() && TT().view() === "production") TT().render();
 }

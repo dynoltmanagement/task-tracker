@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261218111632";
+const TT_VERSION = "20261218112006";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -2819,7 +2819,7 @@ document.addEventListener("click", async e => {
       ntdelyes: async () => { const n = teamSel; try { for (const p of team().filter(p => pTeams(p).includes(n))) await api.updatePerson(p.id, { teams: pTeams(p).filter(x => x !== n) }); setExtraTeams(extraTeams().filter(x => x !== n)); teamSel = ""; await reload(); toast(`Team ${n} deleted`); } catch (err) { toast(errMsg(err)); } }, cancelp: () => fillPersonForm(null), delp: () => { $("#pcf").style.display = "flex"; }, delpno: () => { $("#pcf").style.display = "none"; },
       delpyes: async () => { try { await api.deletePerson(editP.id); editP = null; await reload(); toast("Removed"); } catch (err) { toast(errMsg(err)); } },
       savetpl: async () => { const name = $("#tp-name").value.trim(); if (!name) return toast("Give the template a name"); try { await api.addTemplate({ name, title: $("#tp-title").value.trim() || name, category: $("#tp-cat").value || null, priority: $("#tp-urg").checked ? "HIGH" : null, recurrence: $("#tp-rep").value || null, checklist: $("#tp-cl").value.split("\n").map(s => s.trim()).filter(Boolean).map(text => ({ text, done: false })) }); await reload(); toast("Template saved"); } catch (err) { toast(/duplicate/i.test(err.message || "") ? "A template with that name exists" : errMsg(err)); } },
-      signout: async () => { try { sessionStorage.removeItem("tt_preview"); } catch (e) {} preview = null; $("#pvbar").hidden = true; document.body.classList.remove("pv"); await api.signOut(); closePanel(true); reload.scoped = false; scope = "mine"; me = null; tasks = []; people = []; selected.clear(); history.replaceState(null, "", location.pathname); closePanel(); render(); },
+      signout: async () => { try { if (window.PD && PD.flush) await PD.flush(); } catch (e) {} try { sessionStorage.removeItem("tt_preview"); } catch (e) {} preview = null; $("#pvbar").hidden = true; document.body.classList.remove("pv"); await api.signOut(); closePanel(true); reload.scoped = false; scope = "mine"; me = null; tasks = []; people = []; selected.clear(); history.replaceState(null, "", location.pathname); closePanel(); render(); },
       savename: async () => { const n = $("#a-name").value.trim(); if (!n) return toast("Name cannot be empty"); try { await api.updateName(me.id, n); await reload(); toast("Name saved"); } catch (err) { toast(errMsg(err)); } },
       savepw: async () => {
         const p0 = $("#a-p0").value, p1 = $("#a-p1").value, p2 = $("#a-p2").value, b = $('[data-act="savepw"]');
