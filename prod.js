@@ -274,7 +274,6 @@ function vYearPlan() {
       ${UNDO.length ? `<button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}
       ${can("pd_plan") ? `<button class="btn sm${ed ? " pri" : ""}" data-pd="yedit" aria-pressed="${ed}">${ed ? "Done" : "Edit plan"}</button>` : ""}
       ${can("pd_plan") && S.hasTg ? `<details class="pd-more"><summary class="btn sm">More</summary><div class="pd-menu"><button data-pd="yfill">Fill empty yearly targets from the months</button></div></details>` : ""}</div>
-      ${ed ? `<p class="pd-hint">Type a month's quantity to make or change that month's plan. ${S.hasTg ? "Type a yearly target and press Split to spread it across months. " : ""}Clear a box to set the month to 0; its days and entries stay.</p>` : `<p class="pd-hint">Each box is that month's required quantity${S.hasTg ? "; the year adds them up against the yearly target" : ""}. Click a month name to open its monthly plan.</p>`}
       </div><div class="tw pd-ywrap pd-fhw"><table class="t pd-yp"><thead><tr><th class="pd-yp1">Project</th>${S.hasTg ? `<th class="n">Yearly target</th>` : ""}<th class="n">Planned</th><th class="n">Dispatched</th>${M.map(m => `<th class="n pd-ymh${m === curM ? " td" : ""}"><button class="linkb" data-pd="gomonth" data-v="${m}">${MON[mParts(m)[1]]} ${m.slice(2, 4)}</button></th>`).join("")}</tr></thead>
       <tbody>${body || `<tr><td colspan="${16}" class="pd-none">No projects match the search or filters.</td></tr>`}</tbody><tfoot>${totRow("Total", T, "pd-ytot")}</tfoot></table></div></div>`;
 }
@@ -282,7 +281,6 @@ function openSplit(pid) {
   const fy = S.pfy || fyOf(mOf(now())), M = fyMonths(fy), j = proj(pid), tg = tgOf(pid, fy), curM = mOf(now()), cur = M.map(m => yReq(planFor(pid, m)));
   const def = M.map(m => m >= curM || fy > fyOf(curM));
   TT().openModal(`Split across months: ${j.code}, ${fyLab(fy)}`, `<div class="pd-form2"><label class="f">Yearly quantity<input id="ys-tot" inputmode="numeric" value="${tg ?? sum(cur) ?? ""}"></label><span></span><span></span></div>
-    <p class="sub">Ticked months share what is left after the unticked months, equally. Unticked months keep their numbers.</p>
     <div class="pd-ysm">${M.map((m, i) => `<label class="pd-pk"><input type="checkbox" data-ysm="${m}"${def[i] ? " checked" : ""}><b>${MON[mParts(m)[1]]} ${m.slice(2, 4)}</b><span class="sub">${cur[i] ? fmt(cur[i]) : "-"}</span></label>`).join("")}</div>
     <p class="sub" id="ys-prev"></p>${S.hasTg ? `<label class="chk"><input type="checkbox" id="ys-keep" checked> Save this as the yearly target</label>` : ""}`,
     `<button class="btn pri" data-pd="ysplitok" data-id="${pid}">Split</button><button class="btn ghost" data-pd="close">Cancel</button>`);
@@ -337,7 +335,6 @@ function vDayPlan() {
       <div class="pd-mon"><button class="btn sm icon" data-pd="dpprev" aria-label="Previous day">${TT().ic("chevl")}</button><input type="date" data-pdf="pday" value="${iso}" aria-label="Date"><button class="btn sm icon" data-pd="dpnext" aria-label="Next day">${TT().ic("chevr")}</button>${isToday ? "" : `<button class="btn sm" data-pd="dpnow">Today</button>`}</div>
       <button class="btn sm" data-pd="printfloor" data-v="${iso}">${TT().ic("print")} Print</button></div>
     <div class="pd-tools pd-tf">${fltBar(false)}${UNDO.length ? `<span class="grow"></span><button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}</div></div>
-    <p class="pd-hint">${ed ? "Type a number to fix this day's quantity; the rest of the month is split again across the other days. Clear a box to take the day out of the plan." : "Your admin has not given you permission to change the plan."}</p>
     ${A.length ? `<div class="tw pd-fhw"><table class="t pd-dt pd-dp"><thead><tr><th>Project</th><th class="n">Month required</th><th class="n">Production plan</th><th class="n">Dispatch plan</th><th>Bottleneck</th></tr></thead><tbody>${body}</tbody><tfoot><tr><td><b>Total</b></td><td></td><td class="n"><b>${fmt(TP)}</b></td><td class="n"><b>${fmt(TD)}</b></td><td></td></tr></tfoot></table></div>`
       : `<div class="pd-none"><b>No open projects in ${mName(m)}</b><p class="sub">Add them in the monthly or yearly plan first.</p></div>`}</div>`;
 }
@@ -431,7 +428,7 @@ function vPlan() {
     : `<tr><th class="pd-pj">Project</th><th class="n">Total</th><th class="n" title="${pr ? "Production" : "Dispatch"} days picked">Days</th><th class="n" title="${pr ? "Production" : "Dispatch"} per day: total split across the picked days">Per day</th>${Array.from({ length: n }, (_, i) => dh(i + 1)).join("")}</tr>`;
   const hid = secHidden(), SG = sections(R);
   const body = SG.map(g => { const cl = hid.has(g.r[0]); return `<tr class="pd-sec${cl ? " closed" : ""}" data-sec="${g.r[0]}">${secInner(g, n, off, t, cl)}</tr>` + (cl ? "" : g.rows.map(x => rowHtml(x.p, x.j, n, off, t)).join("")); }).join("");
-  return kpis(m) + `<div class="card pd-card${S.edit ? " editing" : ""}${S.dense ? " pd-dense" : ""}"><div class="pd-stick">${tools}${hint || base ? `<p class="pd-hint">${base}${hint}</p>` : ""}</div><div class="pd-wrap" tabindex="-1" data-mode="${S.mode}"${S.edit ? ' data-edit="1"' : ""}><table class="pd-g"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${footRow(R, m, n, off, t)}</tfoot></table></div>
+  return kpis(m) + `<div class="card pd-card${S.edit ? " editing" : ""}${S.dense ? " pd-dense" : ""}"><div class="pd-stick">${tools}${base ? `<div class="pd-baserow">${base}</div>` : ""}</div><div class="pd-wrap" tabindex="-1" data-mode="${S.mode}"${S.edit ? ' data-edit="1"' : ""}><table class="pd-g"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${footRow(R, m, n, off, t)}</tfoot></table></div>
     <div class="pd-legend">${actK() ? `<span><i class="lg st-met"></i>Met the plan</span><span><i class="lg st-short"></i>Less than planned</span><span><i class="lg st-miss"></i>Missed (nothing entered)</span><span><i class="lg st-extra"></i>${S.mode === "ap" ? "Produced" : "Dispatched"} without a plan</span><span><i class="lg st-due"></i>Planned, still to come</span><span><i class="lg off"></i>Leave</span><span><i class="lg bn"></i>Bottleneck</span>`
       : `<span><i class="lg sel"></i>${S.mode === "pplan" ? "Production" : "Dispatch"} day</span>${S.mode === "pplan" ? `<span><i class="lg sel auto"></i>Follows dispatch plan</span>` : ""}<span><i class="lg lk"></i>Fixed number</span><span><i class="lg off"></i>Leave</span><span><i class="lg bn"></i>Bottleneck</span><span><i class="dotk short"></i>Days short of required</span>`}</div></div>${bnList(m, R, t)}`;
 }
@@ -588,7 +585,7 @@ function vToday() {
     <div class="card"><h2>Production${isToday ? " today" : ""}</h2>${L.length ? `<div class="tw"><table class="t pd-tt"><thead><tr><th>Project</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">vs plan</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th class="n">vs plan</th><th>Bottleneck / critical points / comments</th></tr></thead><tbody>${rows}</tbody>
       <tfoot><tr><td><b>Total</b></td><td class="n"><b>${fmt(pp)}</b></td><td class="n"><b>${fmt(ap)}</b></td><td class="n">${gap(ap, pp, L.some(r => r.x.ap !== undefined))}</td><td class="n"><b>${fmt(pl)}</b></td><td class="n"><b>${fmt(ad)}</b></td><td class="n">${gap(ad, pl, L.some(r => r.x.ad !== undefined))}</td><td></td></tr></tfoot></table></div>`
       : `<div class="pd-none"><b>Nothing planned${isToday ? " for today" : ""}</b><p class="sub">${lv ? "It is a leave day." : S.q || nFlt() ? "Nothing matches the search or filters." : "No production or dispatch days are picked for this date in Month plan."}</p></div>`}
-      ${can("pd_actual") && (can("pd_view_quick") || can("pd_view_day")) ? `<p class="sub" style="margin:10px 0 0">Enter the numbers in <button class="linkb" data-pd="${can("pd_view_quick") ? "goquick" : "goday"}" data-v="${iso}">${can("pd_view_quick") ? "Quick entry" : "Daily entry"}</button>.</p>` : ""}</div>
+      </div>
     <div class="card"><h2>Bottlenecks, today and the next 7 days</h2>${ahead.length ? `<div class="pd-bns">${ahead.map(x => `<button class="pd-bnrow${x.k === 0 ? " now" : ""}" data-pd="edit" data-id="${x.p.id}"><span class="pd-bnd">${x.k === 0 ? (isToday ? "Today" : fmtD(x.di).slice(0, -5)) : x.k === 1 && isToday ? "Tomorrow" : fmtD(x.di).slice(0, -5)}<small>${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dOf(x.di).getDay()]}${x.q ? ` · plan ${fmt(x.q)}` : ""}</small></span><b>${esc(x.j.code)}</b><span>${esc(x.b)}</span></button>`).join("")}</div>` : `<p class="sub">No bottlenecks logged for this week.</p>`}</div>
     ${fgCard(isToday ? isoOf(now()) : iso, isToday, A)}
   </div>`;
@@ -666,8 +663,7 @@ function openQPlan(id) {
   const iso = S.qday || isoOf(now()), d = +iso.slice(8, 10), j = proj(p.project_id), cur = qDayPlan(p, d);
   TT().openModal(`${esc(j.code)}: plan for ${fmtD(iso)}`, `<div class="pd-form2">
       <label class="f">To produce<input id="qp-pp" inputmode="numeric" value="${cur.pp ?? ""}" placeholder="Not producing"></label>
-      <label class="f">To dispatch<input id="qp-dp" inputmode="numeric" value="${cur.dp ?? ""}" placeholder="Not dispatching"></label><span></span></div>
-    <p class="sub">Fill one or both. Leave a box empty to keep this day out of that plan. The rest of the month is split again across the other planned days.</p>`,
+      <label class="f">To dispatch<input id="qp-dp" inputmode="numeric" value="${cur.dp ?? ""}" placeholder="Not dispatching"></label><span></span></div>`,
     `<button class="btn pri" data-pd="qplanok" data-id="${id}">Save plan</button><button class="btn ghost" data-pd="close">Cancel</button>`);
   setTimeout(() => { const i = document.getElementById(cur.pp == null && cur.dp != null ? "qp-dp" : "qp-pp"); if (i) { i.focus(); i.select(); } }, 60);
 }
@@ -714,9 +710,9 @@ function vDay() {
       <button class="btn sm" data-pd="dprev">Previous day</button><button class="btn sm" data-pd="dnext">Next day</button><span class="grow"></span>
       <span class="pd-dsum" data-pdday-sum>${daySum(L, d)}</span></div>
     <div class="pd-tools pd-tf">${fltBar(false)}${UNDO.length ? `<span class="grow"></span><button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}</div></div>
-    ${lv ? `<p class="pd-leave">${lv === "Leave" ? "Marked as leave" : esc(lv)}. Entries still count if the plant worked.</p>` : ""}
+    ${lv ? `<p class="pd-leave">${lv === "Leave" ? "Leave day" : esc(lv)}</p>` : ""}
     ${L.length ? `<div class="tw pd-fhw"><table class="t pd-dt"><thead><tr><th>Project</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th>Invoice / DC</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="pd-none"><b>${plansOf(m).length ? "Nothing matches the search or filters" : `No open projects in ${mName(m)}`}</b><p class="sub">${plansOf(m).length ? `<button class="linkb" data-pd="fclear">Clear the search and filters</button>` : "Add them in Month plan first."}</p></div>`}
-    <p class="sub" style="margin-top:10px">${can("pd_actual") ? "Each number saves as you leave the box. The month plan updates with it." : "Your admin has not given you permission to enter quantities."}</p></div>`;
+</div>`;
 }
 
 function daySum(L, d) {
@@ -908,8 +904,8 @@ function daysSec(p, c, k) {
   const fixed = sl.map(d => `<label class="pd-fx${p.days[d][K.l] ? " lk" : ""}${offOf(p.month).includes(d) ? " ot" : ""}" title="${p.days[d][K.l] ? "Fixed number" : "Split automatically"}"><span>${d}<small>${DOW[dow(p.month, d)]}</small></span><input inputmode="numeric" data-pdq="${k}:${d}" value="${pl[d]}" data-was="${pl[d]}" aria-label="${d} ${M}"${ed ? "" : " disabled"}></label>`).join("");
   const btn = (a2, l) => ed ? `<button class="btn sm" type="button" data-pd="${a2}" data-k="${k}" data-id="${p.id}">${l}</button>` : "";
   return `<div class="pd-msec"><div class="row" style="gap:6px;flex-wrap:wrap"><b class="grow">${k === "pplan" ? "Production plan days" : "Dispatch plan days"}</b>${btn("pickall", "All working days")}${btn("pickrest", "Working days from today")}${btn("pickclear", k === "pplan" ? "Follow dispatch plan" : "Clear days")}</div>
-    ${sl.length ? `<p class="sub">Change a day's number to fix it. The rest is split again across the other days.${sl.some(d => p.days[d][K.l]) && ed ? ` <button class="linkb" type="button" data-pd="unfix" data-k="${k}" data-id="${p.id}">Clear fixed numbers</button>` : ""}</p><div class="pd-fxs">${fixed}</div>`
-      : k === "pplan" ? `<p class="sub">No production days of its own: production follows the dispatch plan${c.sel.length ? ` (${c.sel.length} days)` : ""}. Pick days here or in the Production plan view when production must run ahead.</p>` : `<p class="sub">No days picked yet. Use the buttons above, or click the boxes in the month grid.</p>`}</div>`;
+    ${sl.length ? `<p class="sub">${sl.some(d => p.days[d][K.l]) && ed ? `<button class="linkb" type="button" data-pd="unfix" data-k="${k}" data-id="${p.id}">Clear fixed numbers</button>` : ""}</p><div class="pd-fxs">${fixed}</div>`
+      : k === "pplan" ? `<p class="sub">Follows the dispatch plan</p>` : `<p class="sub">No days picked yet</p>`}</div>`;
 }
 function openEdit(id) {
   const p = S.plans.find(x => x.id === id); if (!p) return; const j = proj(p.project_id), c = calc(p), prev = planFor(p.project_id, mShift(p.month, -1)), pb = prev ? calc(prev).bal : 0, M = MON[mParts(p.month)[1]];
@@ -947,7 +943,7 @@ function readDays(p) {
 }
 function openAdd() {
   const m = S.month, inM = new Set(plansOf(m).map(p => p.project_id)), A = S.projects.filter(j => j.active !== false && !inM.has(j.id)).sort(byRating);
-  TT().openModal(`Add to ${mName(m)}`, `${A.length ? `<p class="sub" style="margin-top:0">Tick projects and type this month's required quantity.</p><div class="pd-pick">${A.map(j => `<label class="pd-pk"><input type="checkbox" data-pka="${j.id}"><b>${esc(j.code)}</b><input inputmode="numeric" data-pkq="${j.id}" placeholder="Qty" aria-label="Quantity for ${esc(j.code)}"></label>`).join("")}</div>` : ""}
+  TT().openModal(`Add to ${mName(m)}`, `${A.length ? `<div class="pd-pick">${A.map(j => `<label class="pd-pk"><input type="checkbox" data-pka="${j.id}"><b>${esc(j.code)}</b><input inputmode="numeric" data-pkq="${j.id}" placeholder="Qty" aria-label="Quantity for ${esc(j.code)}"></label>`).join("")}</div>` : ""}
     <div class="pd-msec"><b>${A.length ? "Or a new project" : "New project"}</b><div class="pd-form2"><label class="f">Project code<input id="pa-code" placeholder="e.g. 3KW IP65 BO" maxlength="80"></label><label class="f">Customer<input id="pa-cust"></label><label class="f">Required this month<input id="pa-qty" inputmode="numeric"></label><label class="f">Plan type${sel("pa-type", ["Planned", "Unplanned"], todayD(m) > 1 && todayD(m) < 99 ? "Unplanned" : "Planned")}</label></div></div>`,
     `<button class="btn pri" data-pd="saveadd">Add</button><button class="btn ghost" data-pd="close">Cancel</button>`);
 }
@@ -958,8 +954,7 @@ function openPaste() {
 function openCopy() {
   const m = S.month, pm = mShift(m, -1), inM = new Set(plansOf(m).map(p => p.project_id)), L = plansOf(pm).filter(p => p.status !== "Cancelled" && p.status !== "Closed" && !inM.has(p.project_id)).sort((a, b) => byRating(proj(a.project_id), proj(b.project_id)));
   if (!L.length) { toast(plansOf(pm).length ? `Every open project from ${mName(pm)} is already in ${mName(m)}` : `Nothing planned in ${mName(pm)}`); return; }
-  TT().openModal(`Copy from ${mName(pm)}`, `<p class="sub" style="margin-top:0">Brings the projects across with their priority and line. Type the new required quantity in Month plan after.</p>
-    <div class="pd-pick">${L.map(p => { const c = calc(p); return `<label class="pd-pk"><input type="checkbox" data-pcc="${p.id}" checked><b>${esc(proj(p.project_id).code)}</b><span class="sub">balance ${fmt(c.bal)}</span></label>`; }).join("")}</div>
+  TT().openModal(`Copy from ${mName(pm)}`, `    <div class="pd-pick">${L.map(p => { const c = calc(p); return `<label class="pd-pk"><input type="checkbox" data-pcc="${p.id}" checked><b>${esc(proj(p.project_id).code)}</b><span class="sub">balance ${fmt(c.bal)}</span></label>`; }).join("")}</div>
     <label class="chk" style="margin-top:12px"><input type="checkbox" id="pc-carry"> Carry each project's balance as pending</label>`, `<button class="btn pri" data-pd="savecopy">Copy ${L.length}</button><button class="btn ghost" data-pd="close">Cancel</button>`);
 }
 
@@ -1392,11 +1387,9 @@ const XCOLS = [
 const XDEF = { s: ["summary", "projects", "daywise", "gprod", "gdisp", "attain", "fg", "invoices", "bottlenecks"], c: ["priority", "pend", "tm", "tgt", "pplanq", "ap", "ad", "rplan", "rprod", "bal", "patt", "datt", "fg", "pct", "need", "status", "line", "incharge", "material", "remark", "critical"], closed: true };
 function openExport(g) {
   XG = g; let o = XDEF; try { o = { ...XDEF, ...JSON.parse(ls.get("pd-xl") || "{}") }; } catch (e) {}
-  TT().openModal(`Download Excel: ${g.label}`, `<p class="sub" style="margin-top:0">Pick what goes into the file. Your choice is remembered for next time.</p>
-    <div class="row" style="gap:8px"><b class="grow">Sheets</b><button class="linkb" type="button" data-pd="xlall" data-v="sheets">All</button><button class="linkb" type="button" data-pd="xlnone" data-v="sheets">None</button></div>
+  TT().openModal(`Download Excel: ${g.label}`, `    <div class="row" style="gap:8px"><b class="grow">Sheets</b><button class="linkb" type="button" data-pd="xlall" data-v="sheets">All</button><button class="linkb" type="button" data-pd="xlnone" data-v="sheets">None</button></div>
     <div class="pd-xs">${XSECT.map(([k, l, d]) => `<label class="pd-xo"><input type="checkbox" data-xls="${k}"${o.s.includes(k) ? " checked" : ""}><span><b>${l}</b><small>${d}</small></span></label>`).join("")}</div>
     <div class="pd-msec"><div class="row" style="gap:8px"><b class="grow">Project-wise columns</b><button class="linkb" type="button" data-pd="xlall" data-v="cols">All</button><button class="linkb" type="button" data-pd="xlnone" data-v="cols">None</button></div>
-    <p class="sub" style="margin:4px 0 8px">Sl. No. and Project Code are always included.</p>
     <div class="pd-xc">${XCOLS.map(([k, l]) => `<label class="chk"><input type="checkbox" data-xlc="${k}"${o.c.includes(k) ? " checked" : ""}> ${l}</label>`).join("")}</div>
     <label class="chk" style="margin-top:14px"><input type="checkbox" id="xl-closed"${o.closed ? " checked" : ""}> Include closed and cancelled projects (shown in grey, not counted in totals)</label></div>`,
     `<button class="btn pri" data-pd="xlgo">${TT().ic("xls")} Download</button><button class="btn ghost" data-pd="close">Cancel</button>`);
@@ -1631,7 +1624,7 @@ document.addEventListener("input", e => {
 /* ---------- baseline: a frozen copy of the month's plan to measure against ---------- */
 function askFreeze() {
   const k = monthTotals(S.month);
-  TT().openModal(`Freeze the ${mName(S.month)} plan`, `<p style="margin-top:0">This keeps a copy of today's dispatch and production plans for every project in ${mName(S.month)}. Reports then show actuals against the plan as it is now, and against this frozen copy, so later changes to the plan cannot hide a slip.</p>${k.baseAt ? `<p class="sub">A baseline was frozen on ${fmtD(k.baseAt.slice(0, 10))}${k.baseBy ? " by " + esc(k.baseBy) : ""}. Freezing again replaces it.</p>` : ""}`,
+  TT().openModal(`Freeze the ${mName(S.month)} plan`, `<p style="margin-top:0">Freeze today's production and dispatch plans for ${mName(S.month)} as the baseline for reports.</p>${k.baseAt ? `<p class="sub">A baseline was frozen on ${fmtD(k.baseAt.slice(0, 10))}${k.baseBy ? " by " + esc(k.baseBy) : ""}. Freezing again replaces it.</p>` : ""}`,
     `<button class="btn pri" data-pd="freezeok">Freeze plan</button><button class="btn ghost" data-pd="close">Cancel</button>`);
 }
 async function freezeMonth() {
@@ -1652,7 +1645,7 @@ function applyView(v) {
   saveFlt(); rerender();
 }
 function openSaveView() {
-  TT().openModal("Save this view", `<label class="f">Name<input id="pd-vname" maxlength="60" placeholder="e.g. River projects on L3"></label><p class="sub">Keeps the search, filters and sort. Only you see your views, on every device.</p>`, `<button class="btn pri" data-pd="viewsave">Save view</button><button class="btn ghost" data-pd="close">Cancel</button>`);
+  TT().openModal("Save this view", `<label class="f">Name<input id="pd-vname" maxlength="60" placeholder="e.g. River projects on L3"></label>`, `<button class="btn pri" data-pd="viewsave">Save view</button><button class="btn ghost" data-pd="close">Cancel</button>`);
   setTimeout(() => { const i = $("#pd-vname"); if (i) i.focus(); }, 50);
 }
 function openViews() {
@@ -1662,8 +1655,7 @@ function openViews() {
 /* ---------- print the floor plan ---------- */
 function openPrint(iso) {
   TT().openModal("Print the floor plan", `<div class="pd-form2"><label class="f">From<input type="date" id="pp-day" value="${iso || isoOf(now())}"></label><label class="f">Days<select id="pp-span"><option value="1">That day</option><option value="3">That day and the next two working days</option><option value="6">Six working days</option></select></label><span></span>
-    <label class="chk w"><input type="checkbox" id="pp-blank" checked> Add empty boxes to write what was produced and dispatched</label><label class="chk w"><input type="checkbox" id="pp-line" checked> Start each line on its own section</label></div>
-    <p class="sub">Uses the search and filters you have on. Opens your printer; choose "Save as PDF" to keep a file.</p>`, `<button class="btn pri" data-pd="printgo">${TT().ic("print")} Print</button><button class="btn ghost" data-pd="close">Cancel</button>`);
+    <label class="chk w"><input type="checkbox" id="pp-blank" checked> Add empty boxes to write what was produced and dispatched</label><label class="chk w"><input type="checkbox" id="pp-line" checked> Start each line on its own section</label></div>`, `<button class="btn pri" data-pd="printgo">${TT().ic("print")} Print</button><button class="btn ghost" data-pd="close">Cancel</button>`);
 }
 function printFloor(iso, span, blank, byLine) {
   const D = []; for (let x = iso, k = 0; D.length < span && k < 40; x = addD(x, 1), k++) { const m = x.slice(0, 8) + "01", d = +x.slice(8, 10); if (D.length && offOf(m).includes(d)) continue; D.push(x); }
@@ -1713,7 +1705,7 @@ function dayText(iso) {
 }
 function openShare(iso) {
   const txt = dayText(iso);
-  TT().openModal(`Share the day report, ${fmtD(iso)}`, `<p class="sub" style="margin-top:0">The PDF has every project's plan and actuals, bottlenecks and finished goods. The summary below is for a quick WhatsApp or email message.</p>
+  TT().openModal(`Share the day report, ${fmtD(iso)}`, `
     <div class="pd-share"><button class="btn pri" data-pd="sharepdf" data-v="${iso}">${TT().ic("share")} Share PDF</button><button class="btn" data-pd="dlpdf" data-v="${iso}">${TT().ic("dl")} Download PDF</button></div>
     <pre class="pd-sumtxt">${esc(txt)}</pre>
     <div class="pd-share"><a class="btn" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Send summary on WhatsApp</a><a class="btn" href="mailto:?subject=${encodeURIComponent("Dynolt production " + fmtD(iso))}&body=${encodeURIComponent(txt.replace(/\*/g, ""))}">Email summary</a><button class="btn" data-pd="copysum" data-v="${iso}">Copy summary</button></div>`,
