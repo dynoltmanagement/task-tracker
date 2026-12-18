@@ -1191,6 +1191,8 @@ html:root body #nav.fl a,html:root body #nav.fl a.on{border-bottom-color:transpa
 #pd .pd-fh{position:fixed;z-index:6;overflow:hidden;display:none;border:1px solid var(--line);border-bottom:0;border-radius:0 0 10px 10px;background:var(--soft);box-shadow:0 6px 12px -8px rgba(14,21,19,.25)}
 /* frozen panes: the table box scrolls on its own; headings stick to its top, totals to its bottom */
 #pd .pd-box{overflow:auto!important;overscroll-behavior-y:auto;position:sticky;z-index:1}
+/* no elastic bounce on production pages: pushing past the end stops cleanly instead of sliding rows over the frozen toolbar and headings */
+html:has(body[data-page=production]),body[data-page=production]{overscroll-behavior-y:none}
 #pd .pd-box>table>thead th{position:sticky;top:0;z-index:3;background:var(--soft)}
 #pd .pd-box>table.pd-yp>thead th.pd-yp1,#pd .pd-box>table.pd-g>thead tr>:nth-child(-n+4){z-index:5}
 #pd .pd-box>table>tfoot :is(td,th){position:sticky;bottom:0;z-index:3;background:var(--soft)}
@@ -1664,8 +1666,8 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261218112921"></script>
-<script src="app.js?v=20261218112921"></script>
-<script src="prod.js?v=20261218112921"></script>
+<script src="pname.js?v=20261218113430"></script>
+<script src="app.js?v=20261218113430"></script>
+<script src="prod.js?v=20261218113430"></script>
 </body>
 </html>
