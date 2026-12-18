@@ -180,37 +180,51 @@ function view() {
 }
 /* Header that stays on screen: a copy of the dates row pinned under the top bar while the grid scrolls past */
 function topOffset() { let t = 0; $$(".side, .mtop").forEach(e => { const cs = getComputedStyle(e); if (e.offsetParent !== null && cs.display !== "none" && (cs.position === "sticky" || cs.position === "fixed")) { const r = e.getBoundingClientRect(); if (r.top <= 1 && r.bottom > t) t = r.bottom; } }); return t; }
+/* Column headings stay at the top while a table scrolls under them (a copy of the heading row is pinned).
+   Works for the month grid and every table marked pd-fhw; it sits just under the card's sticky toolbar. */
 function floatHead() {
-  const old = $(".pd-fh"); if (old) old.remove(); S.fh = null;
-  const w = $(".pd-wrap"); if (!w) return;
-  const src = w.querySelector("thead"), tbl = w.querySelector("table"); if (!src) return;
-  const fh = document.createElement("div"); fh.className = "pd-fh"; fh.setAttribute("aria-hidden", "true");
-  const t = document.createElement("table"); t.className = "pd-g"; t.style.width = tbl.offsetWidth + "px"; t.style.tableLayout = "fixed";
-  const cl = src.cloneNode(true), a = src.rows[0].cells, b = cl.rows[0].cells;
-  for (let i = 0; i < a.length; i++) { const wd = a[i].getBoundingClientRect().width + "px"; b[i].style.width = b[i].style.minWidth = b[i].style.maxWidth = wd; }
-  t.appendChild(cl); fh.appendChild(t); w.parentNode.insertBefore(fh, w); S.fh = fh; placeHead();
+  document.querySelectorAll(".pd-fh").forEach(x => x.remove()); S.fh = null;
+  const W = [...document.querySelectorAll("#pd .pd-wrap, #pd .pd-fhw")].filter(w => w.offsetParent && w.querySelector("thead"));
+  if (!W.length) return;
+  S.fh = W.map(w => {
+    const src = w.querySelector("thead"), tbl = w.querySelector("table");
+    const fh = document.createElement("div"); fh.className = "pd-fh"; fh.setAttribute("aria-hidden", "true");
+    const t = document.createElement("table"); t.className = tbl.className; t.style.width = tbl.offsetWidth + "px"; t.style.tableLayout = "fixed"; t.style.margin = "0";
+    const cl = src.cloneNode(true), a = src.rows[0].cells, b = cl.rows[0].cells;
+    for (let i = 0; i < a.length; i++) { const wd = a[i].getBoundingClientRect().width + "px"; b[i].style.width = b[i].style.minWidth = b[i].style.maxWidth = wd; }
+    cl.querySelectorAll("input,button,select").forEach(x => x.setAttribute("tabindex", "-1"));
+    t.appendChild(cl); fh.appendChild(t); w.parentNode.insertBefore(fh, w);
+    fh.addEventListener("click", e => { const th = e.target.closest("th"); if (!th) return; const i = [...th.parentNode.children].indexOf(th), real = src.rows[0].cells[i]; if (real) { const btn = real.querySelector("button,[data-pd]") || real; btn.click(); } });
+    return { w, fh };
+  });
+  placeHead();
 }
 function placeHead() {
-  const fh = S.fh, w = $(".pd-wrap"); if (!fh || !w || !fh.isConnected) return;
-  const st = $(".pd-stick"), t0 = topOffset(); if (st) st.style.top = t0 + "px";
-  const sr = st && st.getBoundingClientRect(), T = sr && sr.top <= t0 + 1 ? Math.max(t0, sr.bottom) : t0, r = w.getBoundingClientRect(), hh = w.querySelector("thead").offsetHeight;
-  const show = r.top < T && r.bottom - hh * 2 > T;
-  if (!show) { if (fh.style.display !== "none") fh.style.display = "none"; return; }
-  fh.style.display = "block"; fh.style.top = T + "px"; fh.style.left = r.left + "px"; fh.style.width = w.offsetWidth + "px"; fh.scrollLeft = w.scrollLeft;
+  if (!S.fh) return; const t0 = topOffset();
+  document.querySelectorAll("#pd .pd-stick").forEach(st => { st.style.top = t0 + "px"; });
+  S.fh.forEach(({ w, fh }) => {
+    if (!fh.isConnected || !w.isConnected) return;
+    const st = w.closest(".card") && w.closest(".card").querySelector(".pd-stick");
+    const sr = st && st.getBoundingClientRect(), T = sr && sr.top <= t0 + 1 ? Math.max(t0, sr.bottom) : t0, r = w.getBoundingClientRect(), hh = w.querySelector("thead").offsetHeight;
+    const show = r.top < T && r.bottom - hh * 2 > T;
+    if (!show) { if (fh.style.display !== "none") fh.style.display = "none"; return; }
+    fh.style.display = "block"; fh.style.top = T + "px"; fh.style.left = r.left + "px"; fh.style.width = w.offsetWidth + "px"; fh.scrollLeft = w.scrollLeft;
+  });
 }
+document.addEventListener("scroll", e => { if (S.fh && e.target && e.target.classList && (e.target.classList.contains("pd-fhw") || e.target.classList.contains("pd-wrap"))) placeHead(); }, { passive: true, capture: true });
 addEventListener("scroll", () => { if (S.fh) placeHead(); }, { passive: true });
 addEventListener("resize", () => { if (S.fh) floatHead(); });
 function after() {
   setTimeout(() => { try { const st = history.state; if (st && st.tt && !st.pd && TT().view() === "production") history.replaceState({ ...st, pd: pdState() }, ""); } catch (e) {} }, 0);
   if (SEL.cells.size) setTimeout(selPaint, 0); else { const b = $("#pd-bar"); if (b) b.remove(); }
-  const w = $(".pd-wrap"); if (!w) { const o = $(".pd-fh"); if (o) o.remove(); S.fh = null; return; }
   setTimeout(floatHead, 0);
+  const w = $(".pd-wrap"); if (!w) return;
   if (S.x !== null && S.xm === S.month) { w.scrollLeft = S.x; return; }
   const t = todayD(S.month), th = t > 0 && t < 99 && w.querySelector(`th[data-pdday="${t}"]`);
   w.scrollLeft = th ? Math.max(0, th.offsetLeft - w.clientWidth / 2) : 0; S.x = w.scrollLeft; S.xm = S.month;
 }
 function rerender() { const y = scrollY; TT().render(); scrollTo(0, y); }
-document.addEventListener("scroll", e => { if (e.target.classList && e.target.classList.contains("pd-wrap")) { S.x = e.target.scrollLeft; S.xm = S.month; if (S.fh && S.fh.style.display !== "none") S.fh.scrollLeft = S.x; } }, true);
+document.addEventListener("scroll", e => { if (e.target.classList && e.target.classList.contains("pd-wrap")) { S.x = e.target.scrollLeft; S.xm = S.month; } }, true);
 
 /* ---------- Plan: yearly (project x month), monthly (project x day) and daily (one day) ---------- */
 const PLS = [["year", "Yearly plan"], ["month", "Monthly plan"], ["day", "Daily plan"]];
@@ -252,12 +266,12 @@ function vYearPlan() {
   const box = (l, v, s) => `<div><span>${l}</span><b>${v}</b>${s ? `<small>${s}</small>` : ""}</div>`;
   const done = M.filter(m => m < curM), ydisp = T.disp;
   return `<div class="pd-rsum pd-ysum-top">${S.hasTg ? box("Yearly target", fmt(T.tg), T.tg ? (() => { const W = R.filter(x => tgOf(x.j.id, fy) !== null), g = sum(W.map(x => sum(x.P.map(yReq)))); return `${pctTxt(g, T.tg)} given to months · ${W.length} project${W.length === 1 ? "" : "s"}`; })() : "Not set yet") : ""}${box("Planned in months", fmt(T.req), `${R.filter(x => x.P.some(Boolean)).length} projects`)}${box("Dispatched", fmt(ydisp), `${pctTxt(ydisp, T.req)} of planned`)}${box("Months done", `${done.length} of 12`, fyLab(fy))}</div>
-    <div class="card pd-card"><div class="pd-tools"><div class="pd-mon"><button class="btn sm icon" data-pd="yprev" aria-label="Previous year">${TT().ic("chevl")}</button><b>${fyLab(fy)}</b><button class="btn sm icon" data-pd="ynext" aria-label="Next year">${TT().ic("chevr")}</button>${fy !== fyOf(curM) ? `<button class="btn sm" data-pd="ynow">This year</button>` : ""}</div>${fltBar(false)}<span class="grow"></span>
+    <div class="card pd-card"><div class="pd-stick"><div class="pd-tools"><div class="pd-mon"><button class="btn sm icon" data-pd="yprev" aria-label="Previous year">${TT().ic("chevl")}</button><b>${fyLab(fy)}</b><button class="btn sm icon" data-pd="ynext" aria-label="Next year">${TT().ic("chevr")}</button>${fy !== fyOf(curM) ? `<button class="btn sm" data-pd="ynow">This year</button>` : ""}</div>${fltBar(false)}<span class="grow"></span>
       ${UNDO.length ? `<button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}
       ${can("pd_plan") ? `<button class="btn sm${ed ? " pri" : ""}" data-pd="yedit" aria-pressed="${ed}">${ed ? "Done" : "Edit plan"}</button>` : ""}
       ${can("pd_plan") && S.hasTg ? `<details class="pd-more"><summary class="btn sm">More</summary><div class="pd-menu"><button data-pd="yfill">Fill empty yearly targets from the months</button></div></details>` : ""}</div>
       ${ed ? `<p class="pd-hint">Type a month's quantity to make or change that month's plan. ${S.hasTg ? "Type a yearly target and press Split to spread it across months. " : ""}Clear a box to set the month to 0; its days and entries stay.</p>` : `<p class="pd-hint">Each box is that month's required quantity${S.hasTg ? "; the year adds them up against the yearly target" : ""}. Click a month name to open its monthly plan.</p>`}
-      <div class="tw pd-ywrap"><table class="t pd-yp"><thead><tr><th class="pd-yp1">Project</th>${S.hasTg ? `<th class="n">Yearly target</th>` : ""}<th class="n">Planned</th><th class="n">Dispatched</th>${M.map(m => `<th class="n pd-ymh${m === curM ? " td" : ""}"><button class="linkb" data-pd="gomonth" data-v="${m}">${MON[mParts(m)[1]]} ${m.slice(2, 4)}</button></th>`).join("")}</tr></thead>
+      </div><div class="tw pd-ywrap pd-fhw"><table class="t pd-yp"><thead><tr><th class="pd-yp1">Project</th>${S.hasTg ? `<th class="n">Yearly target</th>` : ""}<th class="n">Planned</th><th class="n">Dispatched</th>${M.map(m => `<th class="n pd-ymh${m === curM ? " td" : ""}"><button class="linkb" data-pd="gomonth" data-v="${m}">${MON[mParts(m)[1]]} ${m.slice(2, 4)}</button></th>`).join("")}</tr></thead>
       <tbody>${body || `<tr><td colspan="${16}" class="pd-none">No projects match the search or filters.</td></tr>`}</tbody><tfoot>${totRow("Total", T, "pd-ytot")}</tfoot></table></div></div>`;
 }
 function openSplit(pid) {
@@ -315,12 +329,12 @@ function vDayPlan() {
   const body = lines.map(l => { const L = A.filter(r => (r.p.line || r.j.line || "No line") === l), tp = sum(L.map(pq)), td = sum(L.map(dq));
     return `<tr class="pd-dpsec"><th colspan="2">${esc(l)} <span class="sub">${L.filter(r => pq(r) || dq(r)).length} of ${L.length} planned</span></th><td class="n"><b>${fmt(tp)}</b></td><td class="n"><b>${fmt(td)}</b></td><td></td></tr>${L.map(row).join("")}`; }).join("");
   const TP = sum(A.map(pq)), TD = sum(A.map(dq));
-  return `<div class="card"><div class="pd-tools"><div><h2 style="margin:0">Daily plan, ${wd} ${fmtD(iso)}</h2><p class="sub" style="margin:4px 0 0">${lv ? `${lv === "Leave" ? "Marked as leave" : esc(lv)}. ` : ""}Production ${fmt(TP)} · dispatch ${fmt(TD)} planned.</p></div><span class="grow"></span>
+  return `<div class="card pd-card"><div class="pd-stick"><div class="pd-tools"><div><h2 style="margin:0">Daily plan, ${wd} ${fmtD(iso)}</h2><p class="sub" style="margin:4px 0 0">${lv ? `${lv === "Leave" ? "Marked as leave" : esc(lv)}. ` : ""}Production ${fmt(TP)} · dispatch ${fmt(TD)} planned.</p></div><span class="grow"></span>
       <div class="pd-mon"><button class="btn sm icon" data-pd="dpprev" aria-label="Previous day">${TT().ic("chevl")}</button><input type="date" data-pdf="pday" value="${iso}" aria-label="Date"><button class="btn sm icon" data-pd="dpnext" aria-label="Next day">${TT().ic("chevr")}</button>${isToday ? "" : `<button class="btn sm" data-pd="dpnow">Today</button>`}</div>
       <button class="btn sm" data-pd="printfloor" data-v="${iso}">${TT().ic("print")} Print</button></div>
-    <div class="pd-tools pd-tf">${fltBar(false)}${UNDO.length ? `<span class="grow"></span><button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}</div>
+    <div class="pd-tools pd-tf">${fltBar(false)}${UNDO.length ? `<span class="grow"></span><button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}</div></div>
     <p class="pd-hint">${ed ? "Type a number to fix this day's quantity; the rest of the month is split again across the other days. Clear a box to take the day out of the plan." : "Your admin has not given you permission to change the plan."}</p>
-    ${A.length ? `<div class="tw"><table class="t pd-dt pd-dp"><thead><tr><th>Project</th><th class="n">Month required</th><th class="n">Production plan</th><th class="n">Dispatch plan</th><th>Bottleneck</th></tr></thead><tbody>${body}</tbody><tfoot><tr><td><b>Total</b></td><td></td><td class="n"><b>${fmt(TP)}</b></td><td class="n"><b>${fmt(TD)}</b></td><td></td></tr></tfoot></table></div>`
+    ${A.length ? `<div class="tw pd-fhw"><table class="t pd-dt pd-dp"><thead><tr><th>Project</th><th class="n">Month required</th><th class="n">Production plan</th><th class="n">Dispatch plan</th><th>Bottleneck</th></tr></thead><tbody>${body}</tbody><tfoot><tr><td><b>Total</b></td><td></td><td class="n"><b>${fmt(TP)}</b></td><td class="n"><b>${fmt(TD)}</b></td><td></td></tr></tfoot></table></div>`
       : `<div class="pd-none"><b>No open projects in ${mName(m)}</b><p class="sub">Add them in the monthly or yearly plan first.</p></div>`}</div>`;
 }
 
@@ -692,12 +706,12 @@ function vDay() {
       <td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ad" value="${x.ad ?? ""}" placeholder="${dp || ""}" aria-label="Dispatched ${esc(j.code)}"></td>
       <td><input class="pd-in pd-inv" data-pdt="${p.id}:${d}:inv" value="${esc(x.inv || "")}" placeholder="Invoice / DC" aria-label="Invoice for ${esc(j.code)}"></td>` : `<td class="n">${x.ap ? fmt(x.ap) : "-"}</td><td class="n">${dp ? fmt(dp) : "-"}</td><td class="n">${x.ad ? fmt(x.ad) : "-"}</td><td>${esc(x.inv || "-")}</td>`}
 </tr>`; }).join("");
-  return `<div class="card"><div class="pd-tools pd-dtools"><label class="f pd-date">Date<input type="date" data-pdf="day" value="${dateOf(m, d)}" min="${dateOf(m, 1)}" max="${dateOf(m, n)}"></label>
+  return `<div class="card pd-card"><div class="pd-stick"><div class="pd-tools pd-dtools"><label class="f pd-date">Date<input type="date" data-pdf="day" value="${dateOf(m, d)}" min="${dateOf(m, 1)}" max="${dateOf(m, n)}"></label>
       <button class="btn sm" data-pd="dprev">Previous day</button><button class="btn sm" data-pd="dnext">Next day</button><span class="grow"></span>
       <span class="pd-dsum" data-pdday-sum>${daySum(L, d)}</span></div>
-    <div class="pd-tools pd-tf">${fltBar(false)}${UNDO.length ? `<span class="grow"></span><button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}</div>
+    <div class="pd-tools pd-tf">${fltBar(false)}${UNDO.length ? `<span class="grow"></span><button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}</div></div>
     ${lv ? `<p class="pd-leave">${lv === "Leave" ? "Marked as leave" : esc(lv)}. Entries still count if the plant worked.</p>` : ""}
-    ${L.length ? `<div class="tw"><table class="t pd-dt"><thead><tr><th>Project</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th>Invoice / DC</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="pd-none"><b>${plansOf(m).length ? "Nothing matches the search or filters" : `No open projects in ${mName(m)}`}</b><p class="sub">${plansOf(m).length ? `<button class="linkb" data-pd="fclear">Clear the search and filters</button>` : "Add them in Month plan first."}</p></div>`}
+    ${L.length ? `<div class="tw pd-fhw"><table class="t pd-dt"><thead><tr><th>Project</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th>Invoice / DC</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="pd-none"><b>${plansOf(m).length ? "Nothing matches the search or filters" : `No open projects in ${mName(m)}`}</b><p class="sub">${plansOf(m).length ? `<button class="linkb" data-pd="fclear">Clear the search and filters</button>` : "Add them in Month plan first."}</p></div>`}
     <p class="sub" style="margin-top:10px">${can("pd_actual") ? "Each number saves as you leave the box. The month plan updates with it." : "Your admin has not given you permission to enter quantities."}</p></div>`;
 }
 
@@ -735,7 +749,7 @@ function vReportMonth() {
       <div><span>FG in plant</span><b>${fmt(sum(D.R.filter(r => r.fg > 0).map(r => r.fg)))}</b><small>on ${fmtD(D.upto).slice(0, -5)}</small></div>
       <div><span>Avg produced</span><b>${fmt(wdDone ? Math.round(k.prod / wdDone) : 0)}</b><small>per working day</small></div><div><span>Avg dispatched</span><b>${fmt(wdDone ? Math.round(k.disp / wdDone) : 0)}</b><small>per working day</small></div></div>
     <h3 class="pd-h3">Project-wise</h3>
-    <div class="tw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Pending</th><th class="n">This month</th><th class="n">Revision</th><th class="n">Total required</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">To plan</th><th class="n">To produce</th><th class="n">To dispatch</th><th class="n">Dispatched %</th><th class="n" title="To yesterday">Production vs plan</th><th class="n" title="To yesterday">Dispatch vs plan</th><th class="n">FG stock</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
+    <div class="tw pd-fhw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Pending</th><th class="n">This month</th><th class="n">Revision</th><th class="n">Total required</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">To plan</th><th class="n">To produce</th><th class="n">To dispatch</th><th class="n">Dispatched %</th><th class="n" title="To yesterday">Production vs plan</th><th class="n" title="To yesterday">Dispatch vs plan</th><th class="n">FG stock</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
     ${R.map(x => `<tr class="click${counts(x.p) ? "" : " dim"}" data-pd="edit" data-id="${x.p.id}"><td><b>${esc(x.j.code)}</b>${x.j.customer ? `<div class="sub">${esc(x.j.customer)}</div>` : ""}</td><td>${x.p.priority ? `<span class="pd-pri ${esc(x.p.priority)}">${esc(x.p.priority)}</span> ` : ""}${esc(x.p.status)}</td>
       <td class="n">${num(x.p.pending) ? fmt(x.p.pending) : "-"}</td><td class="n">${fmt(x.p.required)}</td><td class="n${x.rev < 0 ? " neg" : ""}">${x.rev ? (x.rev > 0 ? "+" : "") + fmt(x.rev) : "-"}</td><td class="n"><b>${fmt(x.c.target)}</b></td>
       <td class="n">${counts(x.p) ? fmt(x.c.pplanned) : "-"}</td><td class="n">${fmt(x.c.prod)}</td><td class="n">${fmt(x.c.disp)}</td>${(() => { const r = remOf(x.p, x.c); return r ? `<td class="n">${fmt(x.c.ptoPlan)}</td><td class="n">${fmt(r.pr)}</td><td class="n"><b>${fmt(r.di)}</b></td>` : `<td class="n">-</td><td class="n">-</td><td class="n">-</td>`; })()}
@@ -844,7 +858,7 @@ function vReportRange(g) {
       <div><span>FG in plant</span><b>${fmt(sum(R.filter(r => r.fg > 0).map(r => r.fg)))}</b><small>on ${fmtD(D.upto).slice(0, -5)}</small></div>
       <div><span>Avg produced</span><b>${fmt(wdDone ? Math.round(tot("ap") / wdDone) : 0)}</b><small>per working day</small></div><div><span>Avg dispatched</span><b>${fmt(wdDone ? Math.round(tot("ad") / wdDone) : 0)}</b><small>per working day</small></div></div>
     <h3 class="pd-h3">Project-wise</h3>
-    <div class="tw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Production plan</th><th class="n">Dispatch plan</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">Dispatched of ${bLab}</th><th class="n">Required${multi ? " (months)" : ""}</th><th class="n">To plan</th><th class="n">To produce</th><th class="n">To dispatch</th><th class="n" title="Days done">Production vs plan</th><th class="n" title="Days done">Dispatch vs plan</th><th class="n">FG stock</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
+    <div class="tw pd-fhw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Production plan</th><th class="n">Dispatch plan</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">Dispatched of ${bLab}</th><th class="n">Required${multi ? " (months)" : ""}</th><th class="n">To plan</th><th class="n">To produce</th><th class="n">To dispatch</th><th class="n" title="Days done">Production vs plan</th><th class="n" title="Days done">Dispatch vs plan</th><th class="n">FG stock</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
     ${R.map(r => { const sts = Object.keys(r.st), pc = r[basis] ? Math.round(r.ad * 100 / r[basis]) : null; return `<tr${counts(r.p) ? "" : ' class="dim"'}><td><b>${esc(r.j.code || "?")}</b>${r.j.customer ? `<div class="sub">${esc(r.j.customer)}</div>` : ""}</td><td>${esc(sts.length > 1 ? sts.join(", ") : sts[0])}</td>
       <td class="n">${r.pplan ? fmt(r.pplan) : "-"}</td><td class="n">${r.plan ? fmt(r.plan) : "-"}</td><td class="n">${fmt(r.ap)}</td><td class="n">${fmt(r.ad)}</td><td class="n"><span class="pd-pct" style="--p:${Math.min(100, pc || 0)}%">${pc === null ? "-" : pc + "%"}</span></td>
       <td class="n">${r.req ? fmt(r.req) : "-"}</td><td class="n">${r.req ? fmt(r.rplan || 0) : "-"}</td><td class="n">${r.req ? fmt(r.rprod || 0) : "-"}</td><td class="n">${r.req ? `<b>${fmt(r.bal)}</b>` : "-"}</td><td class="n">${pctTxt(r.apDue, r.dueP)}</td><td class="n">${pctTxt(r.adDue, r.dueD)}</td><td class="n${r.fg < 0 ? " neg" : ""}">${r.fg ? fmt(r.fg) : "-"}</td><td class="n">${r.last ? fmtD(r.last).slice(0, -5) : "-"}</td><td class="pd-rc">${esc([r.p.critical, r.p.remark].filter(Boolean).join(" · ") || "-")}</td></tr>`; }).join("")}</tbody>
@@ -880,7 +894,7 @@ function vProjects() {
   const P = [...S.projects].sort(byRating), used = id => S.plans.filter(p => p.project_id === id).length;
   const ep = can("pd_projects"), dis = ep ? "" : " disabled";
   return `${ep ? "" : "<!--"}<div class="card"><h2>Add a project</h2><div class="pd-form"><label class="f">Project code<input id="pd-ncode" placeholder="e.g. 750W IP67 G3 RR" maxlength="80"></label><label class="f">Customer<input id="pd-ncust" placeholder="e.g. River Mobility"></label><label class="f">Line<select id="pd-nline"><option value="">None</option>${LINES.map(l => `<option>${l}</option>`).join("")}</select></label><button class="btn pri" data-pd="newproj">Add project</button></div></div>${ep ? "" : "-->"}
-    <div class="card"><h2>Your projects <span class="sub">${P.length}</span></h2>${P.length ? `<div class="tw"><table class="t"><thead><tr><th>Project code</th><th>Full name</th><th>Customer</th><th>Line</th><th class="n" title="Finished goods on hand before the first tracked month">Opening FG</th><th class="n">FG now</th><th class="n">Months planned</th><th>In use</th><th></th></tr></thead><tbody>${P.map(j => `<tr data-pj="${j.id}"><td><input data-pjf="code" value="${esc(j.code)}" maxlength="80" aria-label="Code"${dis}></td><td><input data-pjf="name" value="${esc(j.name || "")}" aria-label="Full name"${dis}></td><td><input data-pjf="customer" value="${esc(j.customer || "")}" aria-label="Customer"${dis}></td><td><select data-pjf="line" aria-label="Line"${dis}><option value="">None</option>${LINES.map(l => `<option${j.line === l ? " selected" : ""}>${l}</option>`).join("")}</select></td><td class="n"><input class="pd-fgin" data-pjf="opening_fg" inputmode="numeric" value="${j.opening_fg ?? ""}" placeholder="0" aria-label="Opening FG for ${esc(j.code)}"${dis}></td><td class="n">${(() => { const f = fgOf(j.id, isoOf(now())); return f.qty ? `<span class="${f.qty < 0 ? "pd-neg" : ""}">${fmt(f.qty)}</span>` : "-"; })()}</td><td class="n">${used(j.id)}</td><td><label class="chk"><input type="checkbox" data-pjf="active"${j.active !== false ? " checked" : ""}${dis}> Active</label></td><td>${ep ? "" : "<!--"}<button class="btn sm ghost" data-pd="delproj" data-id="${j.id}"${used(j.id) ? ` title="Used in ${used(j.id)} month plans. Deleting removes those plans too."` : ""}>Delete</button>${ep ? "" : "-->"}</td></tr>`).join("")}</tbody></table></div><p class="sub" style="margin-top:8px">${ep ? `Changes save as you leave a box. Inactive projects stay in old months but are not offered when adding. Opening FG is the finished goods on hand before the first tracked month (${(() => { const f = S.plans.map(p => p.month).sort()[0]; return f ? mName(f) : "the first month"; })()}); FG now adds what was produced and takes off what was dispatched since.` : "Your admin has not given you permission to change projects."}</p>` : `<p class="sub">No projects yet.</p>`}</div>`;
+    <div class="card"><h2>Your projects <span class="sub">${P.length}</span></h2>${P.length ? `<div class="tw pd-fhw"><table class="t"><thead><tr><th>Project code</th><th>Full name</th><th>Customer</th><th>Line</th><th class="n" title="Finished goods on hand before the first tracked month">Opening FG</th><th class="n">FG now</th><th class="n">Months planned</th><th>In use</th><th></th></tr></thead><tbody>${P.map(j => `<tr data-pj="${j.id}"><td><input data-pjf="code" value="${esc(j.code)}" maxlength="80" aria-label="Code"${dis}></td><td><input data-pjf="name" value="${esc(j.name || "")}" aria-label="Full name"${dis}></td><td><input data-pjf="customer" value="${esc(j.customer || "")}" aria-label="Customer"${dis}></td><td><select data-pjf="line" aria-label="Line"${dis}><option value="">None</option>${LINES.map(l => `<option${j.line === l ? " selected" : ""}>${l}</option>`).join("")}</select></td><td class="n"><input class="pd-fgin" data-pjf="opening_fg" inputmode="numeric" value="${j.opening_fg ?? ""}" placeholder="0" aria-label="Opening FG for ${esc(j.code)}"${dis}></td><td class="n">${(() => { const f = fgOf(j.id, isoOf(now())); return f.qty ? `<span class="${f.qty < 0 ? "pd-neg" : ""}">${fmt(f.qty)}</span>` : "-"; })()}</td><td class="n">${used(j.id)}</td><td><label class="chk"><input type="checkbox" data-pjf="active"${j.active !== false ? " checked" : ""}${dis}> Active</label></td><td>${ep ? "" : "<!--"}<button class="btn sm ghost" data-pd="delproj" data-id="${j.id}"${used(j.id) ? ` title="Used in ${used(j.id)} month plans. Deleting removes those plans too."` : ""}>Delete</button>${ep ? "" : "-->"}</td></tr>`).join("")}</tbody></table></div><p class="sub" style="margin-top:8px">${ep ? `Changes save as you leave a box. Inactive projects stay in old months but are not offered when adding. Opening FG is the finished goods on hand before the first tracked month (${(() => { const f = S.plans.map(p => p.month).sort()[0]; return f ? mName(f) : "the first month"; })()}); FG now adds what was produced and takes off what was dispatched since.` : "Your admin has not given you permission to change projects."}</p>` : `<p class="sub">No projects yet.</p>`}</div>`;
 }
 
 /* ---------- modals ---------- */
