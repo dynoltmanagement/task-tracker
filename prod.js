@@ -209,10 +209,14 @@ function placeHead() {
     const show = r.top < T && r.bottom - hh * 2 > T;
     if (!show) { if (fh.style.display !== "none") fh.style.display = "none"; return; }
     fh.style.display = "block"; fh.style.top = T + "px"; fh.style.left = r.left + "px"; fh.style.width = w.offsetWidth + "px"; fh.scrollLeft = w.scrollLeft;
+    /* if anything on the page shifts fixed positioning (a transform, zoom, a scrolling panel), correct by what was actually drawn */
+    const a = fh.getBoundingClientRect(), dy = T - a.top, dx = r.left - a.left;
+    if (Math.abs(dy) > .5) fh.style.top = (T + dy) + "px";
+    if (Math.abs(dx) > .5) fh.style.left = (r.left + dx) + "px";
   });
 }
-document.addEventListener("scroll", e => { if (S.fh && e.target && e.target.classList && (e.target.classList.contains("pd-fhw") || e.target.classList.contains("pd-wrap"))) placeHead(); }, { passive: true, capture: true });
-addEventListener("scroll", () => { if (S.fh) placeHead(); }, { passive: true });
+let fhRaf = 0; const fhLater = () => { if (!S.fh || fhRaf) return; fhRaf = requestAnimationFrame(() => { fhRaf = 0; placeHead(); }); };
+document.addEventListener("scroll", () => { if (S.fh) placeHead(); fhLater(); }, { passive: true, capture: true });
 addEventListener("resize", () => { if (S.fh) floatHead(); });
 function after() {
   setTimeout(() => { try { const st = history.state; if (st && st.tt && !st.pd && TT().view() === "production") history.replaceState({ ...st, pd: pdState() }, ""); } catch (e) {} }, 0);
