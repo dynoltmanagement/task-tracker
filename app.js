@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261221100254";
+const TT_VERSION = "20261221145802";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -296,8 +296,17 @@ function fitNav() {
   n.classList.remove("nv-c"); n.classList.add("nv-i");
 }
 { let t = 0; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(fitNav, 80); }); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitNav()); }
-const PNAME = { tasks: "Task Tracker", production: "Production & Dispatch Tracker" };
-const partOf = v => v === "production" ? "production" : v === "profile" ? "" : "tasks";
+/* The parts of Dynolt Tracker. Each is switched on or off per person in the admin console (same keys there).
+   A new tracker is one more entry here, with its pages; the switcher, the name under the logo and access all follow. */
+const PARTS = [
+  { key: "tasks", name: "Task Tracker", label: "Task tracker", icon: "tasks", views: null, home: v => "#" + (partOf(v) === "tasks" ? v : (ls.get("tt-lastv") || "today")) },
+  { key: "production", name: "Production & Dispatch Tracker", label: "Production", icon: "factory", views: ["production"], home: () => "#production" },
+];
+const PNAME = Object.fromEntries(PARTS.map(x => [x.key, x.name]));
+/* which part a page belongs to: a part that lists the page, else the task tracker; My profile belongs to none */
+const partOf = v => v === "profile" ? "" : (PARTS.find(x => x.views && x.views.includes(v)) || PARTS[0]).key;
+const partOn = k => allow(k);
+const firstPart = () => PARTS.find(x => partOn(x.key));
 function partHint() { /* Back simply stops at the edge of a part; no message */ }
 /* the page's first history entry becomes a guard; Back from the first page lands on it and is sent forward again */
 function setGuard() {
@@ -495,12 +504,16 @@ const undoTo = t => () => api.updateTask(t.id, { status: t.status, validated: !!
 
 /* =========================================================== shell */
 const VIEWS = { profile: ["My profile", "team"], today: ["Dashboard", "home"], tasks: ["Tasks", "tasks"], calendar: ["Calendar", "cal"], reports: ["Reports", "chart"], production: ["Production", "factory"], team: ["Team", "team"], templates: ["Templates", "tpl"], settings: ["Settings", "gear"], accounts: ["Accounts", "invite"], more: ["More", "more"] };
-function view() { const v = (location.hash || "#today").slice(1); if (v === "accounts") return "today"; if (PAGE_PERM[v] && !allow(v)) return "today"; return VIEWS[v] ? v : "today"; }
+function view() {
+  let v = (location.hash || "#today").slice(1); if (v === "accounts") v = "today"; if (PAGE_PERM[v] && !allow(v)) v = "today"; if (!VIEWS[v]) v = "today";
+  /* a part switched off for this person sends them to the first part they have, or to My profile when they have none */
+  const pt = partOf(v); if (me && pt && !partOn(pt)) { const f = firstPart(); return f ? (f.views ? f.views[0] : "today") : "profile"; }
+  return v;
+}
 function attention() { const T = tasks.filter(mine); return T.filter(dropReq).length + T.filter(t => flag(t) === "Overdue").length + T.filter(dueToday).length + T.filter(awaiting).length; }
 function appsHtml(v) {
   const part = partOf(v);
-  const A = [["tasks", "Task tracker", "#" + (partOf(v) === "tasks" ? v : (ls.get("tt-lastv") || "today")), "tasks", part === "tasks"]];
-  if (allow("production")) A.push(["production", "Production", "#production", "factory", part === "production"]);
+  const A = PARTS.filter(x => partOn(x.key)).map(x => [x.key, x.label, x.home(v), x.icon, part === x.key]);
   if (isAdmin()) A.push(["admin", "Admin console", "admin.html", "shield", false]);
   if (A.length < 2) return "";
   return A.map(([k, l, h, i, on]) => `<a href="${h}" class="app${on ? " on" : ""}" data-app="${k}" title="${l}" aria-label="${l}"${on ? ' aria-current="page"' : ""}>${ic(i)}<span class="al">${l}</span></a>`).join("");
@@ -512,7 +525,7 @@ function renderShell() {
   /* Production shows its own tabs in the same places: the top bar on wide screens, the bottom bar on phones */
   const pt = v === "production" && window.PD && PD.tabs ? PD.tabs() : null;
   document.body.classList.toggle("pd-solo", !!pt && pt.length < 2);
-  $$("[data-pname]").forEach(e => { const n = PNAME[partOf(v) || curPart] || PNAME.tasks; if (window.PNFIT) PNFIT.set(e, n); else e.textContent = n; });
+  $$("[data-pname]").forEach(e => { const n = PNAME[partOf(v) || curPart] || (firstPart() || {}).name || ""; if (window.PNFIT) PNFIT.set(e, n); else e.textContent = n; });
   if (pt) {
     $("#nav").innerHTML = pt.length > 1 ? pt.map(([k, l, i, on]) => `<a href="#production" data-pd="tab" data-v="${k}" class="${on ? "on" : ""}" title="${l}">${ic(i)}<span class="nl">${l}</span></a>`).join("") : "";
     const tb = $("#tabbar"); tb.innerHTML = pt.length > 1 ? pt.map(([k, l, i, on]) => `<a href="#production" data-pd="tab" data-v="${k}" class="${on ? "on" : ""}">${ic(i)}${l}</a>`).join("") : ""; tb.style.gridTemplateColumns = `repeat(${Math.max(pt.length, 1)},1fr)`;
@@ -532,7 +545,7 @@ function renderShell() {
   const mini = $(".shell").classList.contains("mini"), sb = $(".sbtn");
   sb.innerHTML = ic(mini ? "chevr" : "chevl"); sb.title = sb.ariaLabel = mini ? "Expand sidebar" : "Collapse sidebar";
   let pdn = 0; try { pdn = window.PD && PD.bellCount ? PD.bellCount() : 0; } catch (e) {}
-  const n = attention() + newOthers().length + noteSugg().length + frToDecide().length + pdn;
+  const n = (partOn("tasks") ? attention() + newOthers().length + noteSugg().length + frToDecide().length : 0) + pdn;
   $$("[data-badge]").forEach(b => { b.hidden = !n; b.textContent = n > 99 ? "99+" : n; });
   $$('[data-act="bell"]').forEach(b => b.innerHTML = ic("bell"));
   $("#add").innerHTML = `${ic("plus")} New task`; $("#fab").innerHTML = ic("plus");
@@ -548,6 +561,7 @@ function render() {
   renderShell();
   const T = tasks.filter(inScope);
   const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. They sign in only if you let them."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""], production: (window.PD && PD.head ? PD.head() : ["", ""]).map((x, i) => i || x ? x : greeting()) };
+  if (v === "profile" && !firstPart()) titles.profile = ["Nothing is open to you yet", "Ask your admin to give you the Task tracker, Production or both."];
   $("#ptitle").textContent = titles[v][0]; $("#psub").textContent = titles[v][1];
   const ae = document.activeElement, keep = ae && ae.id === "q2" ? ae.selectionStart : null;
   if (v === "production") { if (!window.PD) { $("#page").innerHTML = ""; setTimeout(() => { if (window.PD && view() === "production") render(); }, 60); } else if (!PD.busy()) { $("#page").innerHTML = PD.view(); PD.after(); } paintTitleGate(); return; }
@@ -669,17 +683,17 @@ const lastSeen = () => ls.get("tt-seen-" + me.id) || "1970-01-01";
 const byOther = a => a.author_id ? a.author_id !== me.id : !!a.author_name && a.author_name !== me.full_name;
 const newOthers = () => activity.filter(a => byOther(a) && a.created_at > lastSeen() && tById(a.task_id));
 function bellPop() {
-  const T = tasks.filter(mine), od = T.filter(t => flag(t) === "Overdue"), td = T.filter(dueToday), aw = T.filter(awaiting), bl = T.filter(blockedT), no = newOthers();
+  const TO = partOn("tasks"), T = TO ? tasks.filter(mine) : [], od = T.filter(t => flag(t) === "Overdue"), td = T.filter(dueToday), aw = T.filter(awaiting), bl = T.filter(blockedT), no = TO ? newOthers() : [];
   const row = (icon, txt, sub, attrs) => `<a href="#tasks" ${attrs}>${ic(icon)}<span><b>${txt}</b><br><span class="sub">${sub}</span></span></a>`;
   let h = `<div class="pop">`;
   if (od.length) h += row("flag", pl(od.length, "task") + " overdue", "Oldest: " + esc(od.sort((a, b) => left(a) - left(b))[0].title), 'data-pf="Overdue"');
   if (td.length) h += row("cal", pl(td.length, "task") + " due today", esc(td.map(t => t.title + (t.due_time ? " (" + hm(t.due_time) + ")" : "")).slice(0, 2).join(", ")), 'data-pf="today"');
   const dr = T.filter(dropReq); if (dr.length) h += row("flag", pl(dr.length, "drop request") + " to confirm", esc(dr.map(t => "#" + t.no + " " + t.title).slice(0, 2).join(", ")), 'data-pf="dropreq"');
-  const fq = frToDecide(); if (fq.length) h += `<h4>Forward requests to approve</h4>` + fq.slice(0, 6).map(r => { const t = tById(r.task_id); return `<a href="#tasks" data-open="${t.id}">${ic("up")}<span><b>#${t.no} ${esc(t.title)}</b><br><span class="sub">${esc(r.by_name || "Someone")} asks to pass it to ${esc(r.to_name)} · ${ago(r.created_at)}</span></span></a>`; }).join("");
+  const fq = TO ? frToDecide() : []; if (fq.length) h += `<h4>Forward requests to approve</h4>` + fq.slice(0, 6).map(r => { const t = tById(r.task_id); return `<a href="#tasks" data-open="${t.id}">${ic("up")}<span><b>#${t.no} ${esc(t.title)}</b><br><span class="sub">${esc(r.by_name || "Someone")} asks to pass it to ${esc(r.to_name)} · ${ago(r.created_at)}</span></span></a>`; }).join("");
   if (aw.length) h += row("check", pl(aw.length, "task") + " awaiting your validation", "Check the work, then press Validate & close", 'data-pf="Awaiting validation"');
   if (bl.length) h += row("lock", pl(bl.length, "task") + " blocked", "Waiting for another task to finish", 'data-pf="blocked"');
   if (no.length) h += `<h4>New from others</h4>` + no.slice(0, 6).map(a => { const t = tById(a.task_id); return `<a href="#today" data-open="${t.id}">${av(a.author_name, 1)}<span><b>#${t.no} ${esc(t.title)}</b><br><span class="sub">${esc(a.author_name)}: ${esc(a.body)} · ${ago(a.created_at)}</span></span></a>`; }).join("");
-  const ns = noteSugg(); if (ns.length) h += `<h4>New colleagues</h4><div class="sglist pops">${ns.slice(0, 6).map(a => sgRow(a, true)).join("")}</div>${ns.length > 6 ? `<a href="#team" data-gocol="1"><span class="sub">See all ${ns.length} under Colleagues</span></a>` : ""}`;
+  const ns = TO ? noteSugg() : []; if (ns.length) h += `<h4>New colleagues</h4><div class="sglist pops">${ns.slice(0, 6).map(a => sgRow(a, true)).join("")}</div>${ns.length > 6 ? `<a href="#team" data-gocol="1"><span class="sub">See all ${ns.length} under Colleagues</span></a>` : ""}`;
   let pdb = ""; try { pdb = window.PD && PD.bell ? PD.bell() : ""; } catch (e) { console.error(e); } h += pdb;
   if (!od.length && !td.length && !aw.length && !bl.length && !no.length && !ns.length && !fq.length && !pdb) h += `<div class="empty">All clear. Nothing needs you right now.</div>`;
   return h + `</div>`;
@@ -699,6 +713,7 @@ function toggleBell(btn) {
 const alertKey = () => "tt-alerts-" + me.id;
 const popsOn = () => ls.get("tt-pops") !== "off" && allow("notifications");
 function alertCandidates() {
+  if (!partOn("tasks")) return { fr: [], frd: [], od: [], asg: [], its: [] };
   const od = tasks.filter(t => isOpen(t) && flag(t) === "Overdue" && (mine(t) || isAssignee(t)));
   const asg = tasks.filter(t => !mine(t) && isOpen(t) && isAssignee(t));
   const its = []; tasks.filter(t => !mine(t) && isOpen(t)).forEach(t => cl(t).forEach(x => { if (!x.done && myItem(t, x)) its.push({ t, x }); }));

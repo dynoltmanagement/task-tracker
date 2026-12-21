@@ -1,6 +1,6 @@
 /* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261221100254";
+const TT_VERSION = "20261221145802";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -11,17 +11,21 @@ const initials = n => String(n || "?").trim().split(/\s+/).slice(0, 2).map(w => 
 function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 3200); }
 
 /* Same keys the tracker uses. Unticked means that person cannot use it. */
-const PERMS = [
-  ["Pages", [["calendar", "Calendar"], ["reports", "Reports"], ["team", "Team"], ["templates", "Templates"]]],
-  ["Tasks", [["create_tasks", "Create and duplicate tasks"], ["delete_tasks", "Delete tasks"], ["subtasks", "Subtasks and splitting a task"], ["bulk", "Select many tasks at once"], ["board", "Board view"],
-    ["recurring", "Repeating tasks"], ["blocked_by", "\"Blocked by\" links"], ["attachments", "Attachments"], ["assign_others", "Give tasks to other people"], ["forward", "Forward and split shared tasks"], ["forward_free", "Forward without the assigner's approval"], ["email", "Email tasks"]]],
-  ["Team and data", [["share_tracker", "Let team members sign in to see their tasks"], ["categories", "Add and remove categories"], ["import_export", "Import, export, backup and restore"]]],
-  ["App", [["notifications", "Notifications bell"], ["install", "Download the app"], ["dark_mode", "Switch light and dark mode"]]],
-  ["Production tracker (off unless ticked)", [["production", "Open the production tracker"], ["pd_view_today", "See Today (today's production and bottlenecks)"], ["pd_view_quick", "See Quick entry (supervisor screen to log the day)"], ["pd_view_plan", "See Month plan"], ["pd_view_day", "See Daily entry"], ["pd_view_report", "See Report"], ["pd_view_projects", "See Projects list"],
-    ["pd_plan", "Edit the monthly plan: quantities, status, priority, add or remove projects"], ["pd_days", "Plan production days, day quantities, leave days and bottlenecks"], ["pd_actual", "Enter produced and dispatched quantities, invoices and problems of the day"], ["pd_projects", "Add and edit projects"], ["pd_export", "Download Excel"]]],
-  ["Own account", [["change_name", "Change own name"], ["change_picture", "Change profile picture"], ["change_username", "Change own username"], ["change_password", "Change own password"], ["change_email", "Request an email change"], ["delete_account", "Delete own account"]]],
+/* Two parts, each switched on or off for a person, with its own features underneath; then settings that apply to both. */
+const PARTS = [
+  ["tasks", "Task tracker", "Dashboard, Tasks and Settings come with it.", [
+    ["Pages", [["calendar", "Calendar"], ["reports", "Reports"], ["team", "Team"], ["templates", "Templates"]]],
+    ["Tasks", [["create_tasks", "Create and duplicate tasks"], ["delete_tasks", "Delete tasks"], ["subtasks", "Subtasks and splitting a task"], ["bulk", "Select many tasks at once"], ["board", "Board view"],
+      ["recurring", "Repeating tasks"], ["blocked_by", "\"Blocked by\" links"], ["attachments", "Attachments"], ["assign_others", "Give tasks to other people"], ["forward", "Forward and split shared tasks"], ["forward_free", "Forward without the assigner's approval"], ["email", "Email tasks"]]],
+    ["Team and data", [["share_tracker", "Let team members sign in to see their tasks"], ["categories", "Add and remove categories"], ["import_export", "Import, export, backup and restore"]]]]],
+  ["production", "Production & Dispatch Tracker", "", [
+    ["Pages", [["pd_view_today", "Dashboard"], ["pd_view_quick", "Quick entry"], ["pd_view_plan", "Plan (yearly, monthly and daily)"], ["pd_view_day", "Daily entry"], ["pd_view_report", "Report"], ["pd_view_projects", "Projects"]]],
+    ["What they can change", [["pd_plan", "Plans: quantities, status, priority, add or remove projects"], ["pd_days", "Plan days, day quantities, leave days and bottlenecks"], ["pd_actual", "Produced and dispatched quantities, invoices and problems of the day"], ["pd_projects", "Add and edit projects"], ["pd_export", "Download Excel"]]]]],
 ];
-const ALLKEYS = PERMS.flatMap(g => g[1].map(x => x[0]));
+const COMMON = [["App", [["notifications", "Notifications bell"], ["install", "Download the app"], ["dark_mode", "Switch light and dark mode"]]],
+  ["Own account", [["change_name", "Change own name"], ["change_picture", "Change profile picture"], ["change_username", "Change own username"], ["change_password", "Change own password"], ["change_email", "Request an email change"], ["delete_account", "Delete own account"]]]];
+const PERMS = [...PARTS.flatMap(x => x[3]), ...COMMON];
+const ALLKEYS = [...PARTS.map(x => x[0]), ...PERMS.flatMap(g => g[1].map(x => x[0]))];
 /* opt-in keys are off unless set to true; every other key is on unless set to false */
 const OPTIN = new Set(["production", "pd_view_today", "pd_view_quick", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
 const isOn = (P, k) => OPTIN.has(k) ? (P || {})[k] === true : (P || {})[k] !== false;
@@ -64,7 +68,10 @@ const titleOf = id => (titles || []).find(t => t.id === id) || null;
 const titleName = p => (titleOf(p.job_title_id) || {}).name || "";
 /* what a person can use: their title's switches, then anything set for that one person */
 const effPerms = p => ({ ...((titleOf(p.job_title_id) || {}).perms || {}), ...(p.perms || {}) });
-const offCount = P => Object.entries(P || {}).filter(([k, v]) => v === false && !OPTIN.has(k)).length;
+/* short names of the parts a person can open (admins get every part) */
+const PART_SHORT = { tasks: "Tasks", production: "Production" };
+const partsOf = p => PARTS.filter(([k]) => p.is_admin || isOn(effPerms(p), k)).map(([k, l]) => PART_SHORT[k] || l);
+const offCount = P => Object.entries(P || {}).filter(([k, v]) => v === false && !OPTIN.has(k) && !PARTS.some(x => x[0] === k)).length;
 const titleList = (id, value) => `<input type="text" id="${id}" list="${id}-dl" value="${esc(value || "")}" placeholder="e.g. Quality Engineer" maxlength="60"><datalist id="${id}-dl">${(titles || []).map(t => `<option value="${esc(t.name)}"></option>`).join("")}</datalist>`;
 
 const errMsg = e => { const m = (e && e.message) || String(e); const k = m.match(/^TT_[A-Z_]+:\s*(.*)$/s); if (k) return k[1][0].toUpperCase() + k[1].slice(1); if (/invalid login/i.test(m)) return "Wrong email, username or password."; if (/jwt|expired/i.test(m)) return "Your sign-in has expired. Sign in again."; return m; };
@@ -120,15 +127,21 @@ function vAccounts() {
   const list = profiles.filter(p => !s || `${p.full_name} ${p.email} ${p.username || ""} ${titleName(p)}`.toLowerCase().includes(s));
   return `<div class="card glass"><div class="row" style="margin-bottom:12px"><div><h2>Accounts <span class="sub">${profiles.length}</span></h2><div class="sub">Click an account to change its name, email, password, permissions, admin rights or access.</div></div><span class="grow"></span>
     <input type="search" id="aq" placeholder="Search name, email, username or title" value="${esc(q)}" style="max-width:280px" aria-label="Search accounts"></div>
-    <div class="tw"><table><thead><tr><th>Name</th><th>Email</th>${titles ? "<th>Job title</th>" : ""}<th>Status</th><th class="hide-sm">Joined</th><th class="hide-sm">Last sign-in</th></tr></thead><tbody>
+    <div class="tw"><table><thead><tr><th>Name</th><th>Email</th>${titles ? "<th>Job title</th>" : ""}<th>Parts</th><th>Status</th><th class="hide-sm">Joined</th><th class="hide-sm">Last sign-in</th></tr></thead><tbody>
     ${list.map(p => { const u = users.get(p.id), off = offCount(effPerms(p));
       return `<tr class="click" data-user="${p.id}"><td><div class="row" style="gap:10px;flex-wrap:nowrap">${avatar(p)}<b>${esc(p.full_name || "(no name)")}</b></div></td><td>${esc(p.email)}${p.username ? `<div class="sub">${esc(p.username)}</div>` : ""}</td>${titles ? `<td>${titleName(p) ? esc(titleName(p)) : `<span class="chip amber">Not set</span>`}</td>` : ""}
+      <td><div class="row" style="gap:5px">${partsOf(p).map(l => `<span class="chip">${l}</span>`).join("") || `<span class="chip amber">None</span>`}</div></td>
       <td><div class="row" style="gap:5px">${p.is_admin ? `<span class="chip ok">Admin</span>` : ""}${isDisabled(p.id) ? `<span class="chip red">Disabled</span>` : `<span class="chip">Active</span>`}${off ? `<span class="chip amber">${off} limited</span>` : ""}${p.id === me.id ? `<span class="chip">You</span>` : ""}</div></td>
-      <td class="hide-sm">${esc(fmt(p.created_at))}</td><td class="hide-sm">${esc(u ? ago(u.last_sign_in_at) : "")}</td></tr>`; }).join("") || `<tr><td colspan="${titles ? 6 : 5}" class="empty">No account matches.</td></tr>`}
+      <td class="hide-sm">${esc(fmt(p.created_at))}</td><td class="hide-sm">${esc(u ? ago(u.last_sign_in_at) : "")}</td></tr>`; }).join("") || `<tr><td colspan="${titles ? 7 : 6}" class="empty">No account matches.</td></tr>`}
     </tbody></table></div></div>`;
 }
-const permBoxes = (prefix, perms) => `<div class="row" style="gap:6px;margin-top:6px"><span class="sub grow">Ticked means they can use it. Today, Tasks, Settings and My profile are always available. Admins always have everything.</span><button class="btn sm" type="button" data-pall="${prefix}" data-v="1">Tick all</button><button class="btn sm" type="button" data-pall="${prefix}" data-v="0">Untick all</button></div>`
-  + PERMS.map(([g, items], gi) => `<div class="ptitle row" style="gap:8px;margin-top:16px"><span class="grow">${g}</span><button class="linkb" type="button" data-pgrp="${prefix}:${gi}" data-v="1">All</button><button class="linkb" type="button" data-pgrp="${prefix}:${gi}" data-v="0">None</button></div><div class="perms">${items.map(([k, l]) => `<label class="chk"><input type="checkbox" data-${prefix}="${k}" data-g="${gi}"${isOn(perms, k) ? " checked" : ""}> ${l}</label>`).join("")}</div>`).join("");
+const permBoxes = (prefix, perms) => {
+  let gi = 0;
+  const grp = ([g, items]) => { const i = gi++; return `<div class="ptitle row" style="gap:8px"><span class="grow">${g}</span><button class="linkb" type="button" data-pgrp="${prefix}:${i}" data-v="1">All</button><button class="linkb" type="button" data-pgrp="${prefix}:${i}" data-v="0">None</button></div><div class="perms">${items.map(([k, l]) => `<label class="chk"><input type="checkbox" data-${prefix}="${k}" data-g="${i}"${isOn(perms, k) ? " checked" : ""}> ${l}</label>`).join("")}</div>`; };
+  return `<div class="row" style="gap:6px;margin-top:6px"><span class="sub grow">Tick the parts this person gets, then what they can use in each. My profile is always available. Admins always have everything.</span><button class="btn sm" type="button" data-pall="${prefix}" data-v="1">Tick all</button><button class="btn sm" type="button" data-pall="${prefix}" data-v="0">Untick all</button></div>`
+    + PARTS.map(([k, l, note, G]) => { const on = isOn(perms, k); return `<div class="ppart${on ? "" : " off"}" data-ppart="${prefix}:${k}"><label class="ppart-h"><input type="checkbox" data-${prefix}="${k}" data-part="1"${on ? " checked" : ""}><span><b>${l}</b>${note ? `<small>${note}</small>` : ""}</span></label><div class="ppart-b">${G.map(grp).join("")}</div></div>`; }).join("")
+    + `<div class="ppart common"><div class="ppart-h"><span><b>For both parts</b></span></div><div class="ppart-b">${COMMON.map(grp).join("")}</div></div>`;
+};
 const genPw = () => { const c = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; const a = new Uint32Array(12); crypto.getRandomValues(a); return [...a].map(n => c[n % c.length]).join("") + "!7"; };
 function vTitles() {
   if (titles === null) return `<div class="card glass"><h2>Job titles</h2><div class="empty">Job titles need the latest database update (update_16.sql). Run it in Supabase, then reload.</div></div>`;
@@ -224,9 +237,11 @@ async function act(fn, okMsg, btn) {
   try { await fn(); await load(); render(); if (okMsg) toast(okMsg); return true; }
   catch (e) { toast(errMsg(e)); return false; } finally { if (btn) btn.disabled = false; }
 }
+function syncParts() { $$("[data-ppart]").forEach(b => { const [pre, k] = b.dataset.ppart.split(":"), c = b.querySelector(`[data-${pre}="${k}"]`); if (c) b.classList.toggle("off", !c.checked); }); }
+document.addEventListener("change", e => { if (e.target.matches("[data-part]")) syncParts(); });
 document.addEventListener("click", async e => {
   const pa = e.target.closest("[data-pall],[data-pgrp]");
-  if (pa) { const on = pa.dataset.v === "1"; if (pa.dataset.pall) $$(`[data-${pa.dataset.pall}]`).forEach(c => { if (!OPTIN.has(c.dataset[pa.dataset.pall])) c.checked = on; }); else { const [pre, gi] = pa.dataset.pgrp.split(":"); $$(`[data-${pre}][data-g="${gi}"]`).forEach(c => c.checked = on); } return; }
+  if (pa) { const on = pa.dataset.v === "1"; if (pa.dataset.pall) { $$(`[data-${pa.dataset.pall}]`).forEach(c => { c.checked = on; }); syncParts(); } else { const [pre, gi] = pa.dataset.pgrp.split(":"); $$(`[data-${pre}][data-g="${gi}"]`).forEach(c => c.checked = on); } return; }
   const t = e.target.closest("[data-tab],[data-user],[data-title],[data-act],[data-approve],[data-reject]"); if (!t) return;
   if (t.dataset.tab) { tab = t.dataset.tab; closeDrawer(); render(); return; }
   if (t.dataset.user) { openTitle = null; openId = t.dataset.user; drawUser(openId); return; }
