@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261218120602";
+const TT_VERSION = "20261221100254";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
