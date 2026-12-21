@@ -1,6 +1,6 @@
 /* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261221145915";
+const TT_VERSION = "20261221150836";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -69,7 +69,8 @@ const titleName = p => (titleOf(p.job_title_id) || {}).name || "";
 /* what a person can use: their title's switches, then anything set for that one person */
 const effPerms = p => ({ ...((titleOf(p.job_title_id) || {}).perms || {}), ...(p.perms || {}) });
 /* short names of the parts a person can open (admins get every part) */
-const PART_SHORT = { tasks: "Tasks", production: "Production" };
+const PART_SHORT = { tasks: "TT", production: "PDT" };
+const PART_ABBR = { tasks: "TT", production: "PDT" };
 const partsOf = p => PARTS.filter(([k]) => p.is_admin || isOn(effPerms(p), k)).map(([k, l]) => PART_SHORT[k] || l);
 const offCount = P => Object.entries(P || {}).filter(([k, v]) => v === false && !OPTIN.has(k) && !PARTS.some(x => x[0] === k)).length;
 const titleList = (id, value) => `<input type="text" id="${id}" list="${id}-dl" value="${esc(value || "")}" placeholder="e.g. Quality Engineer" maxlength="60"><datalist id="${id}-dl">${(titles || []).map(t => `<option value="${esc(t.name)}"></option>`).join("")}</datalist>`;
@@ -135,12 +136,22 @@ function vAccounts() {
       <td class="hide-sm">${esc(fmt(p.created_at))}</td><td class="hide-sm">${esc(u ? ago(u.last_sign_in_at) : "")}</td></tr>`; }).join("") || `<tr><td colspan="${titles ? 7 : 6}" class="empty">No account matches.</td></tr>`}
     </tbody></table></div></div>`;
 }
+/* One row per part (TT, PDT, and any tracker added later) plus a row for settings shared by all parts.
+   The tick box says whether the person gets the part; the arrow on the right opens its features. */
+const PEXP = new Set();
+const CHEV = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
+const featCount = (perms, G) => { const K = G.flatMap(g => g[1].map(x => x[0])); return [K.filter(k => isOn(perms, k)).length, K.length]; };
 const permBoxes = (prefix, perms) => {
   let gi = 0;
   const grp = ([g, items]) => { const i = gi++; return `<div class="ptitle row" style="gap:8px"><span class="grow">${g}</span><button class="linkb" type="button" data-pgrp="${prefix}:${i}" data-v="1">All</button><button class="linkb" type="button" data-pgrp="${prefix}:${i}" data-v="0">None</button></div><div class="perms">${items.map(([k, l]) => `<label class="chk"><input type="checkbox" data-${prefix}="${k}" data-g="${i}"${isOn(perms, k) ? " checked" : ""}> ${l}</label>`).join("")}</div>`; };
-  return `<div class="row" style="gap:6px;margin-top:6px"><span class="sub grow">Tick the parts this person gets, then what they can use in each. My profile is always available. Admins always have everything.</span><button class="btn sm" type="button" data-pall="${prefix}" data-v="1">Tick all</button><button class="btn sm" type="button" data-pall="${prefix}" data-v="0">Untick all</button></div>`
-    + PARTS.map(([k, l, note, G]) => { const on = isOn(perms, k); return `<div class="ppart${on ? "" : " off"}" data-ppart="${prefix}:${k}"><label class="ppart-h"><input type="checkbox" data-${prefix}="${k}" data-part="1"${on ? " checked" : ""}><span><b>${l}</b>${note ? `<small>${note}</small>` : ""}</span></label><div class="ppart-b">${G.map(grp).join("")}</div></div>`; }).join("")
-    + `<div class="ppart common"><div class="ppart-h"><span><b>For both parts</b></span></div><div class="ppart-b">${COMMON.map(grp).join("")}</div></div>`;
+  const row = (id, name, short, G, tick) => { const open = PEXP.has(prefix + ":" + id), [n, of] = featCount(perms, G), on = tick === null || isOn(perms, id);
+    return `<div class="ppart${on ? "" : " off"}${open ? " open" : ""}${tick === null ? " common" : ""}" data-ppart="${prefix}:${id}">
+      <div class="ppart-h">${tick === null ? `<span class="ppart-sp"></span>` : `<input type="checkbox" data-${prefix}="${id}" data-part="1" aria-label="${esc(name)}"${on ? " checked" : ""}>`}
+        <button type="button" class="ppart-t" data-pexp="${prefix}:${id}" aria-expanded="${open}"><span class="grow"><b>${short ? `${short} <span class="ppart-full">${esc(name)}</span>` : esc(name)}</b><small data-pcount>${tick !== null && !on ? "Not given" : `${n} of ${of} features on`}</small></span><span class="ppart-x">${CHEV}</span></button></div>
+      <div class="ppart-b">${G.map(grp).join("")}</div></div>`; };
+  return `<div class="row" style="gap:6px;margin-top:6px"><span class="sub grow">Tick the parts this person gets. Use the arrow to choose what they can use in each. Admins always have everything.</span><button class="btn sm" type="button" data-pall="${prefix}" data-v="1">Tick all</button><button class="btn sm" type="button" data-pall="${prefix}" data-v="0">Untick all</button></div>`
+    + PARTS.map(([k, l, , G]) => row(k, l, PART_ABBR[k] || "", G, true)).join("")
+    + row("common", "Settings for all parts", "", COMMON, null);
 };
 const genPw = () => { const c = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; const a = new Uint32Array(12); crypto.getRandomValues(a); return [...a].map(n => c[n % c.length]).join("") + "!7"; };
 function vTitles() {
@@ -237,11 +248,16 @@ async function act(fn, okMsg, btn) {
   try { await fn(); await load(); render(); if (okMsg) toast(okMsg); return true; }
   catch (e) { toast(errMsg(e)); return false; } finally { if (btn) btn.disabled = false; }
 }
-function syncParts() { $$("[data-ppart]").forEach(b => { const [pre, k] = b.dataset.ppart.split(":"), c = b.querySelector(`[data-${pre}="${k}"]`); if (c) b.classList.toggle("off", !c.checked); }); }
-document.addEventListener("change", e => { if (e.target.matches("[data-part]")) syncParts(); });
+function syncParts() { $$("[data-ppart]").forEach(b => { const [pre, k] = b.dataset.ppart.split(":"), c = b.querySelector(`.ppart-h [data-${pre}="${k}"]`);
+  if (c) b.classList.toggle("off", !c.checked);
+  const F = [...b.querySelectorAll(`.ppart-b [data-${pre}]`)], n = F.filter(x => x.checked).length, el = b.querySelector("[data-pcount]");
+  if (el) el.textContent = c && !c.checked ? "Not given" : `${n} of ${F.length} features on`; }); }
+document.addEventListener("change", e => { if (e.target.closest("[data-ppart]")) syncParts(); });
 document.addEventListener("click", async e => {
+  const px = e.target.closest("[data-pexp]");
+  if (px) { const id = px.dataset.pexp, b = px.closest(".ppart"), open = !b.classList.contains("open"); b.classList.toggle("open", open); px.setAttribute("aria-expanded", open); if (open) PEXP.add(id); else PEXP.delete(id); return; }
   const pa = e.target.closest("[data-pall],[data-pgrp]");
-  if (pa) { const on = pa.dataset.v === "1"; if (pa.dataset.pall) { $$(`[data-${pa.dataset.pall}]`).forEach(c => { c.checked = on; }); syncParts(); } else { const [pre, gi] = pa.dataset.pgrp.split(":"); $$(`[data-${pre}][data-g="${gi}"]`).forEach(c => c.checked = on); } return; }
+  if (pa) { const on = pa.dataset.v === "1"; if (pa.dataset.pall) { $$(`[data-${pa.dataset.pall}]`).forEach(c => { c.checked = on; }); syncParts(); } else { const [pre, gi] = pa.dataset.pgrp.split(":"); $$(`[data-${pre}][data-g="${gi}"]`).forEach(c => c.checked = on); syncParts(); } return; }
   const t = e.target.closest("[data-tab],[data-user],[data-title],[data-act],[data-approve],[data-reject]"); if (!t) return;
   if (t.dataset.tab) { tab = t.dataset.tab; closeDrawer(); render(); return; }
   if (t.dataset.user) { openTitle = null; openId = t.dataset.user; drawUser(openId); return; }

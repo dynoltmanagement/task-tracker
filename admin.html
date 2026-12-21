@@ -61,15 +61,23 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.45)}
 .fg{display:grid;gap:12px}
 .perms{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px 18px;margin-top:8px}
 .ptitle{font-size:12px;font-weight:700;color:var(--mute);margin:14px 0 2px}
-/* the two parts: a tick box per part, its features underneath (greyed out while the part is off) */
-.ppart{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:14px;background:var(--surface,transparent)}
-.ppart-h{display:flex;gap:12px;align-items:flex-start;cursor:pointer}
-.ppart-h input{width:20px;height:20px;margin-top:1px;accent-color:var(--brand)}
-.ppart-h b{display:block;font-size:15px}.ppart-h small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
-.ppart-b{margin-top:4px;padding-left:32px;transition:opacity .2s}
+/* parts: one row each (tick box, name, features count, arrow); the arrow opens the part's features */
+.ppart{border:1px solid var(--line);border-radius:14px;margin-top:10px;background:var(--surface,transparent);overflow:hidden}
+.ppart-h{display:flex;gap:12px;align-items:center;padding:4px 6px 4px 16px}
+.ppart-h input{width:20px;height:20px;flex:none;accent-color:var(--brand);cursor:pointer}
+.ppart-sp{width:20px;flex:none}
+.ppart-t{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;flex:1;min-width:0;padding:10px 6px;cursor:pointer;border-radius:10px}
+.ppart-t:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.ppart-t b{display:block;font-size:15px}.ppart-full{font-weight:500;color:var(--mute);font-size:13px;margin-left:4px}
+.ppart-t small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
+.ppart-x{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;color:var(--mute);transition:transform .2s,background .2s;flex:none}
+.ppart-t:hover .ppart-x{background:var(--soft,rgba(0,0,0,.05));color:var(--ink)}
+.ppart.open .ppart-x{transform:rotate(90deg);color:var(--ink)}
+.ppart-b{display:none;padding:2px 16px 14px 48px;border-top:1px solid var(--line)}
+.ppart.open .ppart-b{display:block}
 .ppart.off .ppart-b{opacity:.4;pointer-events:none}
-.ppart.common .ppart-b{padding-left:0}
-@media(max-width:700px){.ppart-b{padding-left:0}}
+.ppart.off .ppart-t b{color:var(--mute)}
+@media(max-width:700px){.ppart-b{padding-left:16px}.ppart-full{display:block;margin:2px 0 0}}
 .linkb{border:0;background:none;color:var(--brand-ink);font-weight:600;font-size:12px;cursor:pointer;padding:2px 4px}.linkb:hover{text-decoration:underline}
 /* drawer */
 .shade{position:fixed;inset:0;background:rgba(20,28,26,.25);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);z-index:20;display:none}
@@ -204,7 +212,7 @@ tr.click:hover td{background:var(--soft)}
 <div class="toast" id="toast" role="status"></div>
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261221145915"></script>
-<script src="admin.js?v=20261221145915"></script>
+<script src="pname.js?v=20261221150836"></script>
+<script src="admin.js?v=20261221150836"></script>
 </body>
 </html>
