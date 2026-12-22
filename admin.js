@@ -1,6 +1,6 @@
 /* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261222164034";
+const TT_VERSION = "20261222175546";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -22,14 +22,16 @@ const PARTS = [
     ["Pages", [["pd_view_today", "Dashboard"], ["pd_view_quick", "Quick entry"], ["pd_view_plan", "Plan (yearly, monthly and daily)"], ["pd_view_day", "Daily entry"], ["pd_view_report", "Report"], ["pd_view_projects", "Projects"]]],
     ["What they can change", [["pd_plan", "Plans: quantities, status, priority, add or remove projects"], ["pd_days", "Plan days, day quantities, leave days and bottlenecks"], ["pd_actual", "Produced and dispatched quantities, invoices and problems of the day"], ["pd_projects", "Add and edit projects"], ["pd_export", "Download Excel"]]]]],
 ];
-PARTS.push(["projects", "Project Tracker", "Each person sees the projects they manage or are on the team of. Production numbers show only to people with PDT.", [
-  ["What they see and change", [["pj_all", "See all projects (management view). Without it, people see only projects they manage or are on the team of"], ["pj_edit", "Add projects and choose their managers (also sees all projects)"]]]]]);
+PARTS.push(["projects", "Project Tracker", "Projects comes with it. Each person sees the projects they manage or are on the team of.", [
+  ["Pages", [["pj_v_dash", "Dashboard"], ["pj_v_timeline", "Timeline"], ["pj_v_ms", "Milestones"], ["pj_v_risks", "Risks and issues"], ["pj_v_load", "Workload"]]],
+  ["What they can do", [["pj_manage", "Run the projects they manage: details, team, phases and milestones"], ["pj_risks", "Raise and update risks and issues"], ["pj_tasks", "Add tasks to projects and link their TT tasks"], ["pj_numbers", "See production and dispatch numbers (also needs PDT)"]]],
+  ["What they see", [["pj_all", "See all projects (management view)"], ["pj_edit", "Add projects and choose their managers (also sees all projects)"]]]]]);
 const COMMON = [["App", [["notifications", "Notifications bell"], ["install", "Download the app"], ["dark_mode", "Switch light and dark mode"]]],
   ["Own account", [["change_name", "Change own name"], ["change_picture", "Change profile picture"], ["change_username", "Change own username"], ["change_password", "Change own password"], ["change_email", "Request an email change"], ["delete_account", "Delete own account"]]]];
 const PERMS = [...PARTS.flatMap(x => x[3]), ...COMMON];
 const ALLKEYS = [...PARTS.map(x => x[0]), ...PERMS.flatMap(g => g[1].map(x => x[0]))];
 /* opt-in keys are off unless set to true; every other key is on unless set to false */
-const OPTIN = new Set(["projects", "pj_all", "pj_edit", "production", "pd_view_today", "pd_view_quick", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
+const OPTIN = new Set(["projects", "pj_v_dash", "pj_v_timeline", "pj_v_ms", "pj_v_risks", "pj_v_load", "pj_manage", "pj_risks", "pj_tasks", "pj_numbers", "pj_all", "pj_edit", "production", "pd_view_today", "pd_view_quick", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
 const isOn = (P, k) => OPTIN.has(k) ? (P || {})[k] === true : (P || {})[k] !== false;
 
 function makeApi() {

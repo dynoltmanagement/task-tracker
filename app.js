@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261222164034";
+const TT_VERSION = "20261222175546";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -1627,7 +1627,7 @@ async function save(extra) {
     if (can(t, "priority")) patch.priority = d.priority || null;
     if (can(t, "due")) { patch.due_date = d.due_date || null; patch.due_time = dueT; }
     if (own) {
-      Object.assign(patch, { title: d.title.trim(), person_id: d.person_id || null, recurrence: d.recurrence || null, blocked_by: d.blocked_by || null, ...(window.PJ && PJ.ready() && allow("projects") ? { pj_id: d.pj_id || null, pj_phase_id: d.pj_id ? d.pj_phase_id || null : null } : {}), assignee_can_see: d.assignee_can_see !== false, assignee_can: d.assignee_can || canArr0(t) });
+      Object.assign(patch, { title: d.title.trim(), person_id: d.person_id || null, recurrence: d.recurrence || null, blocked_by: d.blocked_by || null, ...(window.PJ && PJ.ready() && allow("projects") && allow("pj_tasks") ? { pj_id: d.pj_id || null, pj_phase_id: d.pj_id ? d.pj_phase_id || null : null } : {}), assignee_can_see: d.assignee_can_see !== false, assignee_can: d.assignee_can || canArr0(t) });
       if ($("#e-validated")) patch.validated = $("#e-validated").checked;
       if (Array.isArray(t.co_people)) { const co = [...new Set((d.co_people || []).filter(id => id !== patch.person_id))].sort((a, b) => a - b); if (JSON.stringify(co) !== JSON.stringify(coP(t).sort((a, b) => a - b))) patch.co_people = co; }
       if (!patch.title) { toast("The task cannot be empty"); return; }
