@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261222162214";
+const TT_VERSION = "20261222163028";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -530,6 +530,8 @@ function appsHtml(v) {
   if (A.length < 2) return "";
   return A.map(([k, l, h, i, on]) => `<a href="${h}" class="app${on ? " on" : ""}" data-app="${k}" title="${l}" aria-label="${l}"${on ? ' aria-current="page"' : ""}>${ic(i)}<span class="al">${l}</span></a>`).join("");
 }
+/* the phone's status bar follows the part's colour */
+function paintThemeColor() { const m = document.querySelector('meta[name="theme-color"]'); if (!m) return; const c = getComputedStyle(document.body).getPropertyValue("--brand").trim(); if (c && m.content !== c) m.content = c; }
 function renderShell() {
   const v = view(), T = tasks.filter(t => mine(t) || (!canAssign() && forMe(t)));
   const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["calendar"], ["reports"], ["team", team().length], ["templates", templates.length || ""], ["settings"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
@@ -570,7 +572,7 @@ function render() {
   if (!me) { showLogin(); return; }
   $("#login").hidden = true; $("#app").hidden = false;
   const v = view(); lastV = v; lastHref = location.href; if (partOf(v)) curPart = partOf(v); if (me) setGuard();
-  document.body.dataset.page = v; setTimeout(paintInstall, 0); setTimeout(saveState, 0);
+  document.body.dataset.page = v; document.body.dataset.part = partOf(v) || curPart || "tasks"; paintThemeColor(); setTimeout(paintInstall, 0); setTimeout(saveState, 0);
   renderShell();
   const T = tasks.filter(inScope);
   const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. They sign in only if you let them."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""], production: (window.PD && PD.head ? PD.head() : ["", ""]).map((x, i) => i || x ? x : greeting()) };

@@ -1,6 +1,6 @@
 /* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261222162214";
+const TT_VERSION = "20261222163028";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -114,11 +114,12 @@ $("#lform").addEventListener("submit", async e => {
 const TABS = [["accounts", "Accounts"], ["titles", "Job titles"], ["create", "Create account"], ["requests", "Email requests"], ["settings", "Site settings"], ["mine", "My admin account"]];
 function render() {
   $("#who").textContent = `${me.full_name || ""} · ${me.email}`;
-  /* switch between the task tracker, production and the admin console */
+  /* switch between the parts (TT, PDT, PJT) and the admin console */
   { let last = "today"; try { last = localStorage.getItem("tt-lastv") || "today"; } catch (e) {}
     const sv = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
     const A = [["./#" + last, "Task tracker", sv('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>'), false],
       ["./#production", "Production", sv('<path d="M3 21V10l5 3V10l5 3V10l5 3V4h3v17z"/><path d="M7 17h2M12 17h2M17 17h2"/>'), false],
+      ["./#projects", "Projects", sv('<path d="M4 4v16h16"/><path d="M7 8h7M10 12h8M8 16h5" stroke-width="2.4"/>'), false],
       ["admin.html", "Admin console", sv('<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6L12 3z"/><path d="m9 12 2 2 4-4"/>'), true]];
     const ap = $("#apps"); if (ap) ap.innerHTML = A.map(([h, l, i, on]) => `<a class="app${on ? " on" : ""}" href="${h}" title="${l}" aria-label="${l}"${on ? ' aria-current="page"' : ""}>${i}<span>${l}</span></a>`).join(""); }
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<button class="tab${tab === k ? " on" : ""}" data-tab="${k}"><span class="tl">${l}</span>${k === "requests" && pendingN() ? `<span class="n">${pendingN()}</span>` : ""}</button>`).join("");

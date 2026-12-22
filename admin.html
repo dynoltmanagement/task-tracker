@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Admin console · Dynolt Tracker</title>
-<meta name="theme-color" content="#1ec79a">
+<meta name="theme-color" content="#151922">
 <link rel="icon" type="image/png" href="favicon.png">
 <style>
 :root{--ink:#1f2a33;--ink2:#3d4a55;--mute:#6b7782;--line:rgba(31,42,51,.09);--brand:#1ec79a;--brand-ink:#0f8a6b;--brand-soft:rgba(47,196,160,.14);
@@ -143,7 +143,7 @@ tr.click:hover td{background:var(--soft)}
 .top .tab{padding:21px 10px 18px}
 .top #who{display:none}
 .top .apps{margin-left:auto}
-@media(max-width:1400px){.top .apps .app span{display:none}.top .apps .app{padding:0 10px}}
+@media(max-width:1560px){.top .apps .app span{display:none}.top .apps .app{padding:0 10px}}
 @media(max-width:1180px){
   .top{flex-wrap:wrap;height:auto!important;row-gap:0;position:sticky}
   .top .tabs{order:9;flex:0 0 calc(100% + 64px);margin:0 -32px;padding:0 32px;border-top:1px solid var(--line)}
@@ -180,6 +180,30 @@ tr.click:hover td{background:var(--soft)}
 .tt-jp{transform:scale(.9)!important;transition:transform .09s ease-out!important}
 .tt-jr{animation:ttJelly .55s cubic-bezier(.25,.9,.35,1)}
 @media(prefers-reduced-motion:reduce){.tt-jp{transform:none!important}.tt-jr{animation:none}}
+
+/* AC: the control room. A dark bar across the top and a violet accent, so the console is never mistaken for a
+   tracker; flat, compact tables for scanning many accounts. */
+:root{--brand:#7B6CF6;--brand-ink:#5140C8;--brand-soft:#ECE9FE;--bg:#F1F1F5;--soft:#F4F4F8;--line:#DEDEE8;--bar:#151922;--bar2:#232836;--bar-ink:#E9EBF2;--bar-mute:#A0A7B8}
+input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px rgba(123,108,246,.22)!important}
+.top{background:var(--bar)!important;border-bottom:0!important;color:var(--bar-ink)}
+.top .pname{color:#B8AEFF}
+.top .tab{color:var(--bar-mute)}.top .tab:hover{color:#fff}
+.top .tab.on{color:#fff}
+.top .tab .n{background:#F0574C}
+#tabs .flbar{background:var(--brand)}
+.top .apps{background:var(--bar2)}
+.top .apps .app{color:var(--bar-mute)}.top .apps .app:hover{color:#fff;background:rgba(255,255,255,.06)}
+.top .apps .app.on,.top .apps .flp{background:#343B4D!important;color:#fff!important;box-shadow:none!important}
+.top .apps.fl>.app.on{color:#fff!important}
+.top .apps .app.on svg{color:#B8AEFF}
+.top .btn{background:transparent;border-color:#3A4152;color:var(--bar-ink)}.top .btn:hover{background:var(--bar2)}
+@media(max-width:1180px){.top .tabs{border-top:1px solid #2A3040!important}}
+.glass{border-radius:12px!important}
+.btn,input,select,textarea{border-radius:8px}
+th{background:var(--soft);color:var(--ink2)!important;font-size:11.5px!important;padding:9px 10px!important}
+td{padding-top:9px;padding-bottom:9px}
+.chip.ok{background:#DDF4EB;color:#0B7A5E}
+.btn.pri{background:var(--bar);border-color:var(--bar)}.btn.pri:hover{background:#000}
 </style>
 </head>
 <body>
@@ -199,7 +223,7 @@ tr.click:hover td{background:var(--soft)}
 </section>
 <section id="app" hidden>
   <header class="top">
-    <span class="brand" data-tab="accounts" title="Accounts"><img class="logo" src="logo.png" alt="Dynolt"><span class="pname" data-pname-static>Tracker Admin Console</span></span>
+    <span class="brand" data-tab="accounts" title="Accounts"><img class="logo" src="logo-dark.png" alt="Dynolt"><span class="pname" data-pname-static>Tracker Admin Console</span></span>
     <nav class="tabs" id="tabs"></nav>
     <span class="sub hide-sm" id="who"></span>
     <nav class="apps" id="apps" aria-label="Switch part"></nav>
@@ -212,7 +236,7 @@ tr.click:hover td{background:var(--soft)}
 <div class="toast" id="toast" role="status"></div>
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261222162214"></script>
-<script src="admin.js?v=20261222162214"></script>
+<script src="pname.js?v=20261222163028"></script>
+<script src="admin.js?v=20261222163028"></script>
 </body>
 </html>

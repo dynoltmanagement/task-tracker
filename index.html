@@ -997,7 +997,7 @@ html:root body h1,html:root body h2{letter-spacing:-.01em}
   html:root body .side .nav.nv-i a .nl{display:none!important}
   html:root body .side .nav.nv-i a .i{display:block!important;width:20px;height:20px}
   html:root body .side .nav.nv-i a .cnt{position:absolute;top:12px;right:0;min-width:16px;height:16px;padding:0 4px;font-size:10px;line-height:16px;border-radius:8px}
-  html:root body .nav a.on{color:var(--ink)!important;border-bottom-color:#1EC79A!important}
+  html:root body .nav a.on{color:var(--ink)!important;border-bottom-color:var(--brand)!important}
   html:root body .nav a .cnt{background:var(--soft)!important;color:var(--mute)!important}
   html:root body .nav a .cnt.hot{background:var(--od-s)!important;color:var(--od)!important}
   html:root body .side .me{position:static!important;margin:0!important;padding:0!important;border:0!important;display:flex!important;align-items:center!important;gap:6px!important;flex:none}
@@ -1011,7 +1011,7 @@ html:root body h1,html:root body h2{letter-spacing:-.01em}
 @media(max-width:860px){
   html:root body :is(.mtop,.tabbar){background:var(--surface)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;border-color:var(--line)!important;box-shadow:none!important}
   html:root body .tabbar a.on{color:var(--ink)!important}
-  html:root body .fab{background:#1EC79A!important;color:#06261F!important}
+  html:root body .fab{background:var(--brand)!important;color:var(--on-brand,#06261F)!important}
 }
 /* five-block progress bar on every task */
 .chgb{display:inline-flex;gap:3px;vertical-align:middle}
@@ -1019,7 +1019,7 @@ html:root body h1,html:root body h2{letter-spacing:-.01em}
 .chgb.od i.on{background:var(--f-od)}.chgb.soon i.on{background:var(--f-soon)}.chgb.aw i.on{background:var(--f-aw)}.chgb.ok i.on{background:var(--f-ok)}.chgb.nd i.on{background:var(--mute)}
 /* quick add */
 .qa{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 16px;background:var(--surface);border:1px solid var(--line);border-radius:16px}
-.qa:focus-within{border-color:#1EC79A}
+.qa:focus-within{border-color:var(--brand)}
 .qa input[type=text]{flex:1;min-width:0;height:40px;border:0!important;outline:0;background:transparent!important;font-size:15px;padding:0!important}
 .qa .qa-more{color:var(--mute);font-size:13px;padding:0 8px;white-space:nowrap;text-decoration:none}
 .qa-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
@@ -1052,7 +1052,7 @@ html:root body h1,html:root body h2{letter-spacing:-.01em}
 .dpill.od{color:var(--od);background:var(--od-s)}.dpill.soon{color:var(--soon);background:var(--soon-s)}.dpill.aw{color:var(--aw);background:var(--aw-s)}.dpill.ok{color:var(--ok);background:var(--ok-s)}.dpill.nd{color:var(--mute);background:var(--soft)}
 .tz-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
 .tz-day{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:10px;min-height:130px}
-.tz-day.today{background:var(--brand-soft);border-color:#1EC79A}
+.tz-day.today{background:var(--brand-soft);border-color:var(--brand)}
 .tz-day .dh{display:flex;align-items:baseline;justify-content:space-between;font-size:12px;color:var(--mute);font-weight:600}
 .tz-day .dh b{font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums}
 .tz-day.today .dh b{color:var(--brand-ink)}
@@ -1068,7 +1068,7 @@ html:root body h1,html:root body h2{letter-spacing:-.01em}
 .tz-wi .ti{display:block;font-size:15px;font-weight:600;margin:4px 0 12px;color:inherit;text-decoration:none}
 .tz-wi .row2{display:flex;gap:8px}
 .tz-wi .row2 button{height:40px;border-radius:10px;font:inherit;cursor:pointer}
-.tz-wi .go{flex:1;border:0;background:#1EC79A;color:#06261F;font-weight:600}
+.tz-wi .go{flex:1;border:0;background:var(--brand);color:var(--on-brand,#06261F);font-weight:600}
 .tz-wi .no{padding:0 14px;border:1px solid rgba(255,255,255,.3);background:transparent;color:inherit}
 :root[data-mode=dark] .tz-wi .no{border-color:rgba(0,0,0,.35)}
 .tz-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px}
@@ -1113,12 +1113,12 @@ html:root body .seg.flov{border-color:transparent!important;background:transpare
 html:root body .seg.flov>button,html:root body .seg.flov>a,html:root body .seg.fl>button,html:root body .seg.fl>a{white-space:nowrap;flex-shrink:0}
 html:root.flon body .seg.flov,html:root.flon body .seg.flov *,html:root.flon body .seg.flov>button.on{color:var(--bg)!important;background:transparent!important;background-image:none!important;box-shadow:none!important;opacity:1!important}
 html:root body #nav{position:relative}
-html:root body #nav .flbar{position:absolute;bottom:0;height:3px;border-radius:3px;background:#1EC79A;pointer-events:none;z-index:1}
+html:root body #nav .flbar{position:absolute;bottom:0;height:3px;border-radius:3px;background:var(--brand);pointer-events:none;z-index:1}
 html:root body #nav.fl a,html:root body #nav.fl a.on{border-bottom-color:transparent!important}
 /* refresh button: a green dot while live updates are connected */
 .refbtn{position:relative}
 .refbtn::after{content:"";position:absolute;top:7px;right:7px;width:7px;height:7px;border-radius:50%;background:var(--mute);opacity:.5}
-.refbtn.live::after{background:#1EC79A;opacity:1}
+.refbtn.live::after{background:var(--brand);opacity:1}
 .refbtn.spin svg{animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.refbtn.spin svg{animation:none}}
@@ -1718,6 +1718,44 @@ body[data-page=projects] .tabbar a{font-size:10px;white-space:nowrap}
 .gt-ms.done{background:#1f9d55}.gt-ms.late{background:#d64545}
 @media(max-width:900px){.pj-lr .nil{display:none}.pj-tml{display:inline}.pj-lh{display:none}.pj-lr,.pj-lr.pd{grid-template-columns:1fr auto;gap:6px 12px;padding:12px 16px}.pj-lr .pj-pg{grid-column:1/-1}.pj-lr .pj-dt,.pj-lr .pj-nx,.pj-lr .pj-tm{font-size:12px;color:var(--mute);text-align:left}.pj-lr .pj-nx,.pj-lr .pj-tm{grid-column:1/-1}.pj-lr .pj-dt{grid-column:1/-1}}
 @media(max-width:700px){.pj-kpis,.pj-kpis.five{grid-template-columns:repeat(2,minmax(0,1fr))}.pj-kpis.five .kpi:last-child{grid-column:1/-1}.gt{--lw:132px}.gt-l{padding:6px 8px 6px 12px}.gt-row.sm .gt-l{padding-left:18px}.pj-q{max-width:none;order:3;flex-basis:100%}.pj-pg.sm{width:84px}.pj-gh{padding:0 14px 10px}}
+
+/* ===== One look per part. TT keeps Dynolt green. PDT is the shop floor: safety amber, tighter rows, squarer
+   shapes, numbers that line up. PJT is planning: blueprint blue, more air, a drafting grid behind the timeline.
+   The admin console (admin.html) has its own dark control bar and violet accent. */
+html:root body[data-part]{--on-brand:#06261F}
+html:root body[data-part=production]{--brand:#F2A900!important;--brand-ink:#8A5A00!important;--brand-soft:#FFF1CF!important;--on-brand:#2B1D00;
+  --bg:#ECEEF0!important;--soft:#F3F4F6!important;--line:#D8DCE1!important;--r:10px!important;--rc:6px}
+html:root[data-mode=dark] body[data-part=production]{--brand:#FFB81F!important;--brand-ink:#FFCB5C!important;--brand-soft:#3A2C0B!important;
+  --bg:#0D0F12!important;--surface:#15181C!important;--soft:#1C2026!important;--line:#2A2F37!important}
+html:root body[data-part=projects]{--brand:#3D6FE5!important;--brand-ink:#2449B3!important;--brand-soft:#E3EBFD!important;--on-brand:#fff;
+  --bg:#EFF2F8!important;--soft:#F2F5FB!important;--line:#DAE1EE!important}
+html:root[data-mode=dark] body[data-part=projects]{--brand:#6F95F7!important;--brand-ink:#9DB7FF!important;--brand-soft:#17223F!important;
+  --bg:#0C0F16!important;--surface:#131826!important;--soft:#1A2030!important;--line:#263048!important}
+/* the part's name under the logo takes its colour, so you always know where you are */
+html:root body[data-part=production] .pname,html:root body[data-part=projects] .pname{color:var(--brand-ink)!important}
+/* PDT: amber stripe across the top, squarer shapes, dense rows, aligned numbers, filled table heads */
+@media(min-width:861px){html:root body[data-part=production] .side{box-shadow:inset 0 3px 0 var(--brand)!important}}
+@media(max-width:860px){html:root body[data-part=production] .mtop{box-shadow:inset 0 3px 0 var(--brand)!important}}
+html:root body[data-part=production] :is(.card,.kpis,.kpi,.pcard,.panel,.mbox){border-radius:10px!important}
+html:root body[data-part=production] :is(.btn,.seg,.seg button,label.search,input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea){border-radius:6px!important}
+html:root body[data-part=production] :is(.chip,.tag,.cnt,.badge){border-radius:4px!important}
+html:root body[data-part=production] #pd{font-variant-numeric:tabular-nums}
+html:root body[data-part=production] #pd table.t th{background:var(--soft);color:var(--ink2);font-size:11.5px;padding:8px}
+html:root body[data-part=production] #pd table.t td{padding:7px 8px;border-bottom-color:var(--line)}
+html:root body[data-part=production] .kpi b{letter-spacing:-.02em}
+html:root body[data-part=production] .seg button.on{background:var(--ink)!important;color:var(--bg)!important;box-shadow:inset 0 -2px 0 var(--brand)}
+/* PJT: rounder, more air, timeline on a drafting grid */
+html:root body[data-part=projects] :is(.card,.kpis,.kpi,.pcard,.panel,.mbox){border-radius:18px!important}
+html:root body[data-part=projects] #pj .card{padding:22px 24px}
+html:root body[data-part=projects] #pj :is(.pj-gcard,.pj-tbl){padding-left:0;padding-right:0}
+html:root body[data-part=projects] #pj .pj-gcard{padding-top:18px}
+html:root body[data-part=projects] .gt-body{background-image:linear-gradient(color-mix(in srgb,var(--brand) 7%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--brand) 7%,transparent) 1px,transparent 1px);background-size:22px 22px;background-position:var(--lw) 0}
+html:root body[data-part=projects] .gt-l{background:var(--surface)}
+html:root body[data-part=projects] .seg button.on{background:var(--brand)!important;color:var(--on-brand)!important}
+html:root body[data-part=projects] .btn.pri{background:var(--brand-ink)!important;border-color:var(--brand-ink)!important;color:#fff!important}
+html:root[data-mode=dark] body[data-part=projects] .btn.pri{background:var(--brand)!important;border-color:var(--brand)!important;color:#0C0F16!important}
+html:root body[data-part=projects] .pj-lr{padding-top:13px;padding-bottom:13px}
+html:root body[data-part=projects] .prog i{background:var(--brand)}
 </style>
 </head>
 <body>
@@ -1777,9 +1815,9 @@ body[data-page=projects] .tabbar a{font-size:10px;white-space:nowrap}
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261222162214"></script>
-<script src="app.js?v=20261222162214"></script>
-<script src="pjt.js?v=20261222162214"></script>
-<script src="prod.js?v=20261222162214"></script>
+<script src="pname.js?v=20261222163028"></script>
+<script src="app.js?v=20261222163028"></script>
+<script src="pjt.js?v=20261222163028"></script>
+<script src="prod.js?v=20261222163028"></script>
 </body>
 </html>
