@@ -1,6 +1,6 @@
 /* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261221150836";
+const TT_VERSION = "20261222144429";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -14,7 +14,7 @@ function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = 
 /* Two parts, each switched on or off for a person, with its own features underneath; then settings that apply to both. */
 const PARTS = [
   ["tasks", "Task tracker", "Dashboard, Tasks and Settings come with it.", [
-    ["Pages", [["calendar", "Calendar"], ["reports", "Reports"], ["team", "Team"], ["templates", "Templates"]]],
+    ["Pages", [["initiatives", "Initiatives"], ["calendar", "Calendar"], ["reports", "Reports"], ["team", "Team"], ["templates", "Templates"]]],
     ["Tasks", [["create_tasks", "Create and duplicate tasks"], ["delete_tasks", "Delete tasks"], ["subtasks", "Subtasks and splitting a task"], ["bulk", "Select many tasks at once"], ["board", "Board view"],
       ["recurring", "Repeating tasks"], ["blocked_by", "\"Blocked by\" links"], ["attachments", "Attachments"], ["assign_others", "Give tasks to other people"], ["forward", "Forward and split shared tasks"], ["forward_free", "Forward without the assigner's approval"], ["email", "Email tasks"]]],
     ["Team and data", [["share_tracker", "Let team members sign in to see their tasks"], ["categories", "Add and remove categories"], ["import_export", "Import, export, backup and restore"]]]]],

@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261221150836";
+const TT_VERSION = "20261222144429";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -151,6 +151,10 @@ function makeApi() {
       for (let i = 0; i < ids.length; i += 150) out.push(...ok(await sb.from("task_updates").select("task_id,author_name,body,kind,created_at").in("task_id", ids.slice(i, i + 150)).order("created_at")));
       return out;
     },
+    async initiatives() { const r = await sb.from("initiatives").select("*").order("target_date", { nullsFirst: false }); return r.error ? null : r.data; },
+    async addInitiative(row) { return ok(await sb.from("initiatives").insert(row).select().single()); },
+    async updInitiative(id, patch) { return ok(await sb.from("initiatives").update(patch).eq("id", id).select().single()); },
+    async delInitiative(id) { ok(await sb.from("initiatives").delete().eq("id", id)); },
     async insertTask(row) { return ok(await sb.from("tasks").insert(row).select().single()); },
     async updateTask(id, patch) { return ok(await sb.from("tasks").update(patch).eq("id", id).select().single()); },
     async updateMany(ids, patch) { ok(await sb.from("tasks").update(patch).in("id", ids)); },
@@ -202,6 +206,7 @@ function makeApi() {
         .on("postgres_changes", { event: "*", schema: "public", table: "task_updates" }, cb)
         .on("postgres_changes", { event: "*", schema: "public", table: "forward_requests" }, cb)
         .on("postgres_changes", { event: "*", schema: "public", table: "people" }, cb)
+        .on("postgres_changes", { event: "*", schema: "public", table: "initiatives" }, cb)
         .subscribe(st => onState && onState(st));
     }
   };
@@ -260,7 +265,7 @@ let preview = null;
 const isAdmin = () => !!(me && me.is_admin && !preview);
 /* Admin-controlled access. A key set to false in the person's perms switches that page or feature off.
    Site-wide switches (app_settings) can also turn off password and email changes for everyone. */
-const PAGE_PERM = { calendar: 1, reports: 1, team: 1, templates: 1, production: 1 };
+const PAGE_PERM = { initiatives: 1, calendar: 1, reports: 1, team: 1, templates: 1, production: 1 };
 /* A person's switches = their job title's switches, then anything the admin set for that one person. */
 const titleOf = id => (jobTitles || []).find(x => x.id === id) || null;
 const effPerms = p => ({ ...((titleOf(p && p.job_title_id) || {}).perms || {}), ...((p && p.perms) || {}) });
@@ -503,7 +508,7 @@ function errMsg(e) {
 const undoTo = t => () => api.updateTask(t.id, { status: t.status, validated: !!t.validated && t.status === "Completed" });
 
 /* =========================================================== shell */
-const VIEWS = { profile: ["My profile", "team"], today: ["Dashboard", "home"], tasks: ["Tasks", "tasks"], calendar: ["Calendar", "cal"], reports: ["Reports", "chart"], production: ["Production", "factory"], team: ["Team", "team"], templates: ["Templates", "tpl"], settings: ["Settings", "gear"], accounts: ["Accounts", "invite"], more: ["More", "more"] };
+const VIEWS = { profile: ["My profile", "team"], today: ["Dashboard", "home"], tasks: ["Tasks", "tasks"], initiatives: ["Initiatives", "flag"], calendar: ["Calendar", "cal"], reports: ["Reports", "chart"], production: ["Production", "factory"], team: ["Team", "team"], templates: ["Templates", "tpl"], settings: ["Settings", "gear"], accounts: ["Accounts", "invite"], more: ["More", "more"] };
 function view() {
   let v = (location.hash || "#today").slice(1); if (v === "accounts") v = "today"; if (PAGE_PERM[v] && !allow(v)) v = "today"; if (!VIEWS[v]) v = "today";
   /* a part switched off for this person sends them to the first part they have, or to My profile when they have none */
@@ -520,7 +525,7 @@ function appsHtml(v) {
 }
 function renderShell() {
   const v = view(), T = tasks.filter(t => mine(t) || (!canAssign() && forMe(t)));
-  const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["calendar"], ["reports"], ["team", team().length], ["templates", templates.length || ""], ["settings"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
+  const nav = [["today", attention()], ["tasks", T.filter(needsAction).length], ["initiatives", inits.filter(i => iMine(i) && i.status === "Active").length || ""], ["calendar"], ["reports"], ["team", team().length], ["templates", templates.length || ""], ["settings"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
   const mi = nav.findIndex(([k]) => ["team", "templates", "settings"].includes(k));
   /* Production shows its own tabs in the same places: the top bar on wide screens, the bottom bar on phones */
   const pt = v === "production" && window.PD && PD.tabs ? PD.tabs() : null;
@@ -536,7 +541,7 @@ function renderShell() {
   if (partOf(v) === "tasks") ls.set("tt-lastv", v);
   const ah = appsHtml(v); ["#apps", "#apps2"].forEach(sel => { const e = $(sel); if (e) { e.innerHTML = ah; e.hidden = !ah; } }); document.body.classList.toggle("has-apps", !!ah);
   paintPerms();
-  if (!pt) { $("#tabbar").style.gridTemplateColumns = ""; $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["team", "templates", "settings", "accounts", "profile"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join(""); }
+  if (!pt) { $("#tabbar").style.gridTemplateColumns = ""; $("#tabbar").innerHTML = ["today", "tasks", "calendar", "reports", "more"].filter(k => !PAGE_PERM[k] || allow(k)).map(k => `<a href="#${k}" class="${v === k || (k === "more" && ["initiatives", "team", "templates", "settings", "accounts", "profile"].includes(v)) ? "on" : ""}">${ic(VIEWS[k][1])}${VIEWS[k][0]}</a>`).join(""); }
   const nm = me.full_name || me.email;
   $("#meav").innerHTML = meAv(); const mav = $("#mav"); if (mav) mav.innerHTML = meAv("sm");
   $$("a.melink, a#mav").forEach(x => { const on = v === "profile"; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); x.title = on ? "Close my profile" : "My profile"; x.setAttribute("aria-label", x.title); });
@@ -556,16 +561,16 @@ function render() {
   if (!api) { showLogin(); $("#lerr").textContent = "This copy is not connected to a database yet. Fill in config.js (see README)."; return; }
   if (!me) { showLogin(); return; }
   $("#login").hidden = true; $("#app").hidden = false;
-  const v = view(); lastV = v; lastHref = location.href; if (partOf(v)) curPart = partOf(v); if (me) setGuard();
+  const v = view(); if (v !== "initiatives") iniSel = null; lastV = v; lastHref = location.href; if (partOf(v)) curPart = partOf(v); if (me) setGuard();
   document.body.dataset.page = v; setTimeout(paintInstall, 0); setTimeout(saveState, 0);
   renderShell();
   const T = tasks.filter(inScope);
-  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. They sign in only if you let them."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""], production: (window.PD && PD.head ? PD.head() : ["", ""]).map((x, i) => i || x ? x : greeting()) };
+  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], initiatives: ["Initiatives", "Goals you are driving and the tasks behind them"], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. They sign in only if you let them."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""], production: (window.PD && PD.head ? PD.head() : ["", ""]).map((x, i) => i || x ? x : greeting()) };
   if (v === "profile" && !firstPart()) titles.profile = ["Nothing is open to you yet", "Ask your admin to give you the Task tracker, Production or both."];
   $("#ptitle").textContent = titles[v][0]; $("#psub").textContent = titles[v][1];
   const ae = document.activeElement, keep = ae && ae.id === "q2" ? ae.selectionStart : null;
   if (v === "production") { if (!window.PD) { $("#page").innerHTML = ""; setTimeout(() => { if (window.PD && view() === "production") render(); }, 60); } else if (!PD.busy()) { $("#page").innerHTML = PD.view(); PD.after(); } paintTitleGate(); return; }
-  $("#page").innerHTML = { today: viewToday, tasks: viewTasks, calendar: viewCalendar, reports: viewReports, team: viewTeam, templates: viewTemplates, settings: viewSettings, more: viewMore, profile: viewProfile }[v]();
+  $("#page").innerHTML = { today: viewToday, tasks: viewTasks, initiatives: viewInitiatives, calendar: viewCalendar, reports: viewReports, team: viewTeam, templates: viewTemplates, settings: viewSettings, more: viewMore, profile: viewProfile }[v]();
   if (keep !== null && $("#q2")) { const i = $("#q2"); i.focus(); i.setSelectionRange(keep, keep); }
   paintTitleGate();
 }
@@ -988,7 +993,7 @@ function taskRow(t) {
     <span class="ckc">${true ? `<input type="checkbox" data-sel="${t.id}" aria-label="Select task ${t.no}"${selected.has(t.id) ? " checked" : ""}>` : ""}</span>
     <span class="no">#${t.no}</span>
     <div class="mn"><div class="tt">${urgentT(t) ? `<span class="flag-urgent">${ic("flag")} Urgent</span> ` : ""}${esc(t.title)}</div>
-      <div class="meta">${who}${t.parent_id && !tById(t.parent_id) && parentInfo.has(t.parent_id) ? `<span class="tag ptag" title="Part of ${esc(parentInfo.get(t.parent_id).title)}">&#8627; ${esc(parentInfo.get(t.parent_id).title)}</span>` : ""}${t.category ? `<span class="tag">${esc(t.category)}</span>` : ""}${c.length ? `<button type="button" class="clchip${openCl.has(t.id) ? " on" : ""}" data-clrow="${t.id}" title="Show checklist">${ic("check")} ${cd}/${c.length}</button>` : ""}${dropReq(t) ? `<span class="chip c-over">Drop requested</span>` : ""}${(() => { const s = subInfo(t); return s ? `<span class="chip c-blue" title="Subtasks done">${ic("tasks")} ${s.done}/${s.total} subtasks</span>` : ""; })()}${mine(t) && cl(t).some(x => x.share || x.seen) ? `<span class="tag" title="Checklist items shared with: ${esc([...new Set(cl(t).filter(x => x.share).map(x => pName(x.person_id)))].join(", "))}">${ic("team")} shared items</span>` : ""}${t.parent_id && !parentInfo.has(t.parent_id) ? `<span class="sub" title="Subtask">&#8627; ${parentOf(t) ? "part of #" + parentOf(t).no + (parentOf(t).owner_id !== t.owner_id ? " (shared with you)" : "") : "part of another task"}</span>` : ""}${mine(t) && t.person_id && personOf(t) && personOf(t).shared ? (t.assignee_can_see === false ? `<span class="tag" title="Hidden from ${esc(pName(t.person_id))}">${ic("lock")} hidden</span>` : !canArr(t).length ? `<span class="tag">view only</span>` : !sameSet(canArr(t), DEF_CAN) ? `<span class="tag" title="${esc(pName(t.person_id))} may change: ${esc(rightsText(canArr(t)))}">custom rights</span>` : "") : ""}${!mine(t) && isMember(t) ? `<span class="chip c-blue">checklist item for you</span>` : !mine(t) && !canArr(t).length ? `<span class="tag">view only</span>` : ""}${t.recurrence ? `<span title="Repeats">${ic("repeat")} ${esc(REPEAT.find(r => r[0] === t.recurrence)[1])}</span>` : ""}${b ? `<span class="chip c-blue">${ic("lock")} Blocked by #${b.no}</span>` : ""}${t.waiting_on ? `<span>Waiting on: ${esc(t.waiting_on)}</span>` : ""}${missing(t) ? `<span class="miss" title="Fill these in so the task can be tracked">Missing: ${missingList(t).join(", ")}</span>` : ""}</div>
+      <div class="meta">${who}${t.parent_id && !tById(t.parent_id) && parentInfo.has(t.parent_id) ? `<span class="tag ptag" title="Part of ${esc(parentInfo.get(t.parent_id).title)}">&#8627; ${esc(parentInfo.get(t.parent_id).title)}</span>` : ""}${t.initiative_id && iById(t.initiative_id) ? iniChip(iById(t.initiative_id)) : ""}${t.category ? `<span class="tag">${esc(t.category)}</span>` : ""}${c.length ? `<button type="button" class="clchip${openCl.has(t.id) ? " on" : ""}" data-clrow="${t.id}" title="Show checklist">${ic("check")} ${cd}/${c.length}</button>` : ""}${dropReq(t) ? `<span class="chip c-over">Drop requested</span>` : ""}${(() => { const s = subInfo(t); return s ? `<span class="chip c-blue" title="Subtasks done">${ic("tasks")} ${s.done}/${s.total} subtasks</span>` : ""; })()}${mine(t) && cl(t).some(x => x.share || x.seen) ? `<span class="tag" title="Checklist items shared with: ${esc([...new Set(cl(t).filter(x => x.share).map(x => pName(x.person_id)))].join(", "))}">${ic("team")} shared items</span>` : ""}${t.parent_id && !parentInfo.has(t.parent_id) ? `<span class="sub" title="Subtask">&#8627; ${parentOf(t) ? "part of #" + parentOf(t).no + (parentOf(t).owner_id !== t.owner_id ? " (shared with you)" : "") : "part of another task"}</span>` : ""}${mine(t) && t.person_id && personOf(t) && personOf(t).shared ? (t.assignee_can_see === false ? `<span class="tag" title="Hidden from ${esc(pName(t.person_id))}">${ic("lock")} hidden</span>` : !canArr(t).length ? `<span class="tag">view only</span>` : !sameSet(canArr(t), DEF_CAN) ? `<span class="tag" title="${esc(pName(t.person_id))} may change: ${esc(rightsText(canArr(t)))}">custom rights</span>` : "") : ""}${!mine(t) && isMember(t) ? `<span class="chip c-blue">checklist item for you</span>` : !mine(t) && !canArr(t).length ? `<span class="tag">view only</span>` : ""}${t.recurrence ? `<span title="Repeats">${ic("repeat")} ${esc(REPEAT.find(r => r[0] === t.recurrence)[1])}</span>` : ""}${b ? `<span class="chip c-blue">${ic("lock")} Blocked by #${b.no}</span>` : ""}${t.waiting_on ? `<span>Waiting on: ${esc(t.waiting_on)}</span>` : ""}${missing(t) ? `<span class="miss" title="Fill these in so the task can be tracked">Missing: ${missingList(t).join(", ")}</span>` : ""}</div>
       ${openCl.has(t.id) && c.length ? `<div class="rowcl">${c.map((x, i) => `<label class="chk"><input type="checkbox" data-rcl="${t.id}:${i}"${x.done ? " checked" : ""}${can(t, "checklist") || myItem(t, x) ? "" : " disabled"}> <span${x.done ? ' class="dn"' : ""}>${esc(x.text)}</span>${itemWho(x) ? ` <span class="tag">${esc(itemWho(x))}</span>` : ""}</label>`).join("")}${can(t, "checklist") && cd < c.length ? `<button type="button" class="linkb" data-rclall="${t.id}">Tick all</button>` : ""}</div>` : ""}
       ${updBlock(t)}</div>
     <span class="stc"><select data-qs="${t.id}" data-st="${esc(t.status || "")}" aria-label="Status"${can(t, "status") ? "" : " disabled title=\"You cannot change the status\""}>${statOpts(t).map(s => `<option${s === t.status ? " selected" : ""}>${s}</option>`).join("")}</select>${awaiting(t) && mine(t) ? ` <button class="btn sm brand" data-val="${t.id}">Validate &amp; close</button>` : ""}</span>
@@ -1217,6 +1222,128 @@ function viewTemplates() {
   return h;
 }
 
+/* =========================================================== Initiatives (TT)
+   A goal with a status, dates and milestones. Ordinary tasks are linked to it and its progress comes from them. */
+let inits = [], iniOk = false, iniSel = null, INI = null;
+const iById = id => inits.find(x => x.id === id);
+const iMine = i => i.owner_id === me.id;
+const INI_ST = ["Active", "On hold", "Done", "Cancelled"];
+function iniStats(i) {
+  const T = tasks.filter(t => t.initiative_id === i.id && t.status !== "Dropped"), done = T.filter(t => t.status === "Completed").length;
+  const od = T.filter(t => isOpen(t) && t.due_date && t.due_date < TODAY()).length;
+  const ms = Array.isArray(i.milestones) ? i.milestones : [], mDone = ms.filter(m => m.done).length;
+  const next = ms.filter(m => !m.done).sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"))[0] || null;
+  const mLate = ms.filter(m => !m.done && m.due && m.due < TODAY()).length;
+  const pct = T.length ? Math.round(done / T.length * 100) : 0;
+  const late = i.status === "Active" && i.target_date && i.target_date < TODAY() && !(T.length && done === T.length);
+  const health = i.status !== "Active" ? i.status : late ? "Late" : od || mLate ? "At risk" : "On track";
+  return { T, done, od, ms, mDone, next, mLate, pct, health };
+}
+const iniHk = h => ({ "On track": "ok", "At risk": "warn", Late: "bad", Done: "done", "On hold": "hold", Cancelled: "hold" })[h] || "hold";
+function iniField(t, own) {
+  if (!iniOk) return "";
+  const cur = t.initiative_id ? iById(t.initiative_id) : null;
+  if (!own) return cur ? `<div class="f"><span>Initiative</span><div style="padding-top:6px">${iniChip(cur)}</div></div>` : "";
+  const L = inits.filter(i => iMine(i) && (i.status === "Active" || i.status === "On hold" || i.id === t.initiative_id));
+  if (!L.length) return "";
+  return `<label class="f">Initiative<select id="e-initiative_id">${opt(L.map(i => [i.id, i.name]), t.initiative_id || "", "None")}</select></label>`;
+}
+const iniChip = i => i ? `<span class="tag ini-tag" title="Initiative: ${esc(i.name)}">${ic("flag")} ${esc(i.name)}</span>` : "";
+function iniCard(i) {
+  const s = iniStats(i);
+  return `<button class="pcard ini-card" data-iopen="${i.id}">
+    <div class="ini-top"><b>${esc(i.name)}</b><span class="ini-h ${iniHk(s.health)}">${s.health}</span></div>
+    ${i.goal ? `<div class="ini-goal">${esc(i.goal)}</div>` : ""}
+    <div><div class="prog"><i style="width:${s.pct}%"></i></div><div class="ini-meta"><span>${s.T.length ? `${s.done} of ${pl(s.T.length, "task")} done` : "No tasks linked yet"}</span><b>${s.pct}%</b></div></div>
+    <div class="ini-facts">${i.target_date ? `<span>Target ${fmt(i.target_date)}</span>` : ""}${s.od ? `<span class="bad">${s.od} overdue</span>` : ""}${s.ms.length ? `<span>Milestones ${s.mDone}/${s.ms.length}</span>` : ""}${s.next ? `<span>Next: ${esc(s.next.name)}${s.next.due ? ` (${fmt(s.next.due)})` : ""}</span>` : ""}</div>
+  </button>`;
+}
+function viewInitiatives() {
+  if (!iniOk) return `<div class="card"><div class="empty">Initiatives are not set up on this database yet.</div></div>`;
+  if (iniSel && iById(iniSel)) return iniDetail(iById(iniSel));
+  iniSel = null;
+  const M = inits.filter(iMine), O = inits.filter(i => !iMine(i)), st = ls.get("tt-inist") || "Active";
+  const shown = st === "All" ? M : M.filter(i => st === "Active" ? i.status === "Active" || i.status === "On hold" : i.status === st);
+  const cnt = k => k === "All" ? M.length : k === "Active" ? M.filter(i => i.status === "Active" || i.status === "On hold").length : M.filter(i => i.status === k).length;
+  const S = M.filter(i => i.status === "Active").map(iniStats);
+  let h = `<div class="kpis ini-kpis"><div class="kpi"><b>${M.filter(i => i.status === "Active").length}</b><span>Active</span></div><div class="kpi"><b>${S.filter(s => s.health === "On track").length}</b><span>On track</span></div><div class="kpi"><b>${S.filter(s => s.health === "At risk").length}</b><span>At risk</span></div><div class="kpi"><b>${S.filter(s => s.health === "Late").length}</b><span>Late</span></div></div>`;
+  h += `<div class="row ini-bar"><div class="seg">${["Active", "Done", "Cancelled", "All"].map(k => `<button data-inist="${k}" class="${st === k ? "on" : ""}">${k === "Active" ? "In progress" : k}<span>${cnt(k)}</span></button>`).join("")}</div><button class="btn pri" data-iact="new">${ic("plus")} New initiative</button></div>`;
+  h += shown.length ? `<div class="pgrid ini-grid">${shown.sort((a, b) => (a.target_date || "9999").localeCompare(b.target_date || "9999")).map(iniCard).join("")}</div>`
+    : `<div class="card"><div class="empty">${M.length ? "Nothing here." : "No initiatives yet. Make one for each goal you are driving, then link its tasks to it."}</div></div>`;
+  if (O.length) h += `<h2 class="ini-h2">Shared with you</h2><div class="pgrid ini-grid">${O.map(iniCard).join("")}</div>`;
+  return h;
+}
+function iniDetail(i) {
+  const s = iniStats(i), own = iMine(i), byNo = (a, b) => a.no - b.no;
+  const open = s.T.filter(needsAction).sort((a, b) => (a.due_date || "9999").localeCompare(b.due_date || "9999") || byNo(a, b)), closed = s.T.filter(t => !needsAction(t)).sort(byNo);
+  const owner = own ? "" : (profiles.find(p => p.id === i.owner_id) || {}).full_name || "";
+  let h = `<div class="row ini-bar"><button class="btn" data-iact="back">${ic("chevl")} All initiatives</button>${own ? `<span class="row" style="gap:8px"><button class="btn" data-iact="edit">Edit</button><button class="btn pri" data-iact="addtask">${ic("plus")} New task</button></span>` : ""}</div>`;
+  h += `<div class="card ini-head"><div class="ini-top"><h2 style="margin:0">${esc(i.name)}</h2><span class="ini-h ${iniHk(s.health)}">${s.health}</span></div>
+    ${i.goal ? `<p class="ini-goal" style="margin:8px 0 0">${esc(i.goal)}</p>` : ""}
+    <div class="ini-facts" style="margin-top:12px"><span>Status ${esc(i.status)}</span>${i.start_date ? `<span>Start ${fmt(i.start_date)}</span>` : ""}${i.target_date ? `<span>Target ${fmt(i.target_date)}</span>` : ""}${owner ? `<span>Owner ${esc(owner)}</span>` : ""}</div>
+    <div style="margin-top:14px"><div class="prog"><i style="width:${s.pct}%"></i></div><div class="ini-meta"><span>${s.T.length ? `${s.done} of ${pl(s.T.length, "task")} done${s.od ? ` · <span class="bad">${s.od} overdue</span>` : ""}` : "No tasks linked yet"}</span><b>${s.pct}%</b></div></div></div>`;
+  h += `<div class="grid2 ini-cols"><div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0">Tasks</h2>${own ? `<button class="btn sm" data-iact="link">Link tasks</button>` : ""}</div>
+    ${s.T.length ? `<div class="ini-tl">${[...open, ...closed].map(t => `<div class="ini-tr${needsAction(t) ? "" : " dn"}"><a href="#" data-open="${t.id}"><span class="no">#${t.no}</span> ${esc(t.title)}</a><span class="ini-ts">${t.person_id && mine(t) ? esc(pName(t.person_id)) + " · " : ""}${esc(t.status)}${t.due_date ? ` · ${needsAction(t) && t.due_date < TODAY() ? `<span class="bad">${fmt(t.due_date)}</span>` : fmt(t.due_date)}` : ""}</span>${own && mine(t) ? `<button class="ini-x" data-iunl="${t.id}" title="Remove from this initiative" aria-label="Remove #${t.no} from this initiative">${ic("x")}</button>` : ""}</div>`).join("")}</div>`
+      : `<div class="empty">${own ? "Link existing tasks or make a new one." : "No tasks you can see."}</div>`}</div>
+    <div class="card"><h2>Milestones</h2>${s.ms.length ? `<div class="ini-ms">${s.ms.map((m, k) => `<label class="chk${m.done ? " dn" : ""}"><input type="checkbox" data-ims="${k}"${m.done ? " checked" : ""}${own ? "" : " disabled"}> <span>${esc(m.name)}</span>${m.due ? `<em class="${!m.done && m.due < TODAY() ? "bad" : ""}">${fmt(m.due)}</em>` : ""}</label>`).join("")}</div>` : `<div class="empty">${own ? "Add milestones from Edit." : "No milestones."}</div>`}</div></div>`;
+  return h;
+}
+function iniForm() {
+  const d = INI;
+  return `<div class="fgrid">
+    <label class="f w">Name<input id="in-name" maxlength="120" value="${esc(d.name || "")}" placeholder="What you are driving"></label>
+    <label class="f w">Goal<textarea id="in-goal" rows="2" maxlength="2000" placeholder="What done looks like">${esc(d.goal || "")}</textarea></label>
+    <label class="f">Status<select id="in-status">${opt(INI_ST.map(x => [x, x]), d.status || "Active", null)}</select></label>
+    <label class="f">Start<input type="date" id="in-start" value="${esc(d.start_date || "")}"></label>
+    <label class="f">Target date<input type="date" id="in-target" value="${esc(d.target_date || "")}"></label></div>
+    <div class="ini-msf"><b>Milestones</b>${d.milestones.map((m, k) => `<div class="ini-mr"><input type="checkbox" data-inmd="${k}"${m.done ? " checked" : ""} aria-label="Done"><input data-inmn="${k}" value="${esc(m.name)}" placeholder="Milestone"><input type="date" data-inmu="${k}" value="${esc(m.due || "")}" aria-label="Due"><button class="ini-x" data-inmx="${k}" aria-label="Remove milestone">${ic("x")}</button></div>`).join("")}
+    <button class="btn sm" data-iact="addms">${ic("plus")} Add milestone</button></div>`;
+}
+function iniSync() {
+  if (!INI || !$("#in-name")) return;
+  Object.assign(INI, { name: $("#in-name").value, goal: $("#in-goal").value, status: $("#in-status").value, start_date: $("#in-start").value || null, target_date: $("#in-target").value || null });
+  INI.milestones = INI.milestones.map((m, k) => ({ name: ($(`[data-inmn="${k}"]`) || {}).value ?? m.name, due: ($(`[data-inmu="${k}"]`) || {}).value || null, done: !!($(`[data-inmd="${k}"]`) || {}).checked }));
+}
+function iniOpenForm(i) {
+  INI = i ? { ...i, milestones: (i.milestones || []).map(m => ({ ...m })) } : { name: "", goal: "", status: "Active", start_date: TODAY(), target_date: null, milestones: [] };
+  openModal(i ? "Edit initiative" : "New initiative", iniForm(), `<button class="btn pri" data-iact="save">${i ? "Save" : "Create initiative"}</button><button class="btn" data-act="mclose">Cancel</button>${i ? `<button class="btn danger" data-iact="del" style="margin-left:auto">Delete</button>` : ""}`);
+  setTimeout(() => $("#in-name") && $("#in-name").focus(), 50);
+}
+function iniLinkModal(i) {
+  const L = tasks.filter(t => mine(t) && needsAction(t) && t.initiative_id !== i.id).sort((a, b) => a.no - b.no);
+  openModal(`Link tasks to ${i.name}`, L.length ? `<input id="il-q" placeholder="Search tasks" style="width:100%;margin-bottom:10px"><div class="ini-ll">${L.map(t => `<label class="chk" data-ilrow="${esc((t.no + " " + t.title).toLowerCase())}"><input type="checkbox" data-il="${t.id}"> <span><span class="no">#${t.no}</span> ${esc(t.title)}${t.initiative_id && iById(t.initiative_id) ? ` <em>(now in ${esc(iById(t.initiative_id).name)})</em>` : ""}</span></label>`).join("")}</div>` : `<div class="empty">No open tasks to link.</div>`,
+    `${L.length ? `<button class="btn pri" data-iact="linkgo">Link</button>` : ""}<button class="btn" data-act="mclose">Cancel</button>`);
+}
+document.addEventListener("input", e => { if (e.target.id === "il-q") { const q = e.target.value.trim().toLowerCase(); $$("[data-ilrow]").forEach(r => r.hidden = q && !r.dataset.ilrow.includes(q)); } });
+document.addEventListener("click", async e => {
+  const c = s => e.target.closest && e.target.closest(s);
+  const op = c("[data-iopen]"); if (op) { const id = +op.dataset.iopen; pushHist({ ini: id }); iniSel = id; render(); scrollTo(0, 0); return; }
+  const fs = c("[data-inist]"); if (fs) { ls.set("tt-inist", fs.dataset.inist); render(); return; }
+  const mx = c("[data-inmx]"); if (mx) { iniSync(); INI.milestones.splice(+mx.dataset.inmx, 1); $("#mb").innerHTML = iniForm(); return; }
+  const ms = c("[data-ims]"); if (ms) { const i = iById(iniSel); if (!i || !iMine(i)) return; const M = (i.milestones || []).map(m => ({ ...m })), k = +ms.dataset.ims; if (!M[k]) return; M[k].done = ms.checked;
+    try { await api.updInitiative(i.id, { milestones: M }); i.milestones = M; render(); } catch (err) { toast(errMsg(err)); render(); } return; }
+  const un = c("[data-iunl]"); if (un) { const t = tById(+un.dataset.iunl); if (!t) return; try { await api.updateTask(t.id, { initiative_id: null }); await reload(); toast(`#${t.no} removed from the initiative`); } catch (err) { toast(errMsg(err)); } return; }
+  const a = c("[data-iact]"); if (!a) return;
+  const k = a.dataset.iact, cur = iById(iniSel);
+  if (k === "back") { if (history.state && history.state.ini) history.back(); else { iniSel = null; render(); } return; }
+  if (k === "new") { if (!allow("create_tasks")) return toast(OFF_MSG); iniOpenForm(null); return; }
+  if (k === "edit" && cur) { iniOpenForm(cur); return; }
+  if (k === "addms") { iniSync(); INI.milestones.push({ name: "", due: null, done: false }); $("#mb").innerHTML = iniForm(); const n = $(`[data-inmn="${INI.milestones.length - 1}"]`); if (n) n.focus(); return; }
+  if (k === "save") { iniSync(); const d = INI; if (!d.name.trim()) { toast("Give the initiative a name"); $("#in-name").focus(); return; }
+    if (d.start_date && d.target_date && d.target_date < d.start_date) { toast("The target date is before the start"); return; }
+    const row = { name: d.name.trim(), goal: (d.goal || "").trim(), status: d.status, start_date: d.start_date, target_date: d.target_date, milestones: d.milestones.filter(m => (m.name || "").trim()).map(m => ({ name: m.name.trim(), due: m.due || null, done: !!m.done })) };
+    a.disabled = true;
+    try { if (d.id) { await api.updInitiative(d.id, row); toast("Initiative saved"); } else { const n = await api.addInitiative(row); iniSel = n.id; toast("Initiative created. Link its tasks or make new ones"); }
+      closeModal(); INI = null; await reload(); } catch (err) { toast(errMsg(err)); a.disabled = false; } return; }
+  if (k === "del" && INI && INI.id) { const id = INI.id, n = tasks.filter(t => t.initiative_id === id).length; closeModal();
+    if (!(await askConfirm("Delete this initiative?", `<p style="margin-top:0">${esc(INI.name)} will be deleted. ${n ? `Its ${pl(n, "task")} stay, without an initiative.` : ""}</p>`, "Delete", true))) { iniOpenForm(iById(id)); return; }
+    try { await api.delInitiative(id); iniSel = null; INI = null; await reload(); toast("Initiative deleted"); } catch (err) { toast(errMsg(err)); } return; }
+  if (k === "addtask" && cur) { if (!allow("create_tasks")) return toast(OFF_MSG); openTask(null, { initiative_id: cur.id }); return; }
+  if (k === "link" && cur) { iniLinkModal(cur); return; }
+  if (k === "linkgo" && cur) { const ids = $$("[data-il]").filter(x => x.checked).map(x => +x.dataset.il); if (!ids.length) { toast("Tick the tasks to link"); return; }
+    a.disabled = true; try { await api.updateMany(ids, { initiative_id: cur.id }); closeModal(); await reload(); toast(`${pl(ids.length, "task")} linked to ${cur.name}`); } catch (err) { toast(errMsg(err)); a.disabled = false; } return; }
+});
+
 /* =========================================================== Settings, invites, more */
 function viewProfile() {
   const a = me.avatar || "", cur = a.startsWith("preset:") ? +a.slice(7) : -1;
@@ -1277,7 +1404,7 @@ function viewSettings() {
     <li class="kbhint">Press <b>/</b> to search and <b>N</b> for a new task.</li></ol></div></div></div>`;
 }
 function viewMore() {
-  const items = [["profile", "My profile", "Photo, account, password"], ["calendar", "Calendar", "Due dates by day"], ["reports", "Reports", "How the team is delivering"], ["production", "Production", "Production and dispatch plan, entries and reports"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
+  const items = [["profile", "My profile", "Photo, account, password"], ["initiatives", "Initiatives", "Goals you are driving and the tasks behind them"], ["calendar", "Calendar", "Due dates by day"], ["reports", "Reports", "How the team is delivering"], ["production", "Production", "Production and dispatch plan, entries and reports"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
   if (isAdmin()) items.push(["admin.html", "Admin console", "Accounts, permissions, sign-up, email requests"]);
   return `<div class="tlist">${items.map(([k, l, s]) => `<a href="${k.endsWith(".html") ? k : "#" + k}" class="trow" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--ink)">${ic(k.endsWith(".html") ? "invite" : VIEWS[k][1])}<span><b>${l}</b><br><span class="sub">${s}</span></span></a>`).join("")}
     ${allow("install") ? `<button class="trow" data-act="install" style="grid-template-columns:28px 1fr;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:inherit;cursor:pointer"${isStandalone() ? " hidden" : ""}>${ic("dl")}<span><b>Download app</b><br><span class="sub">Put the tracker on your home screen</span></span></button>` : ""}
@@ -1291,7 +1418,7 @@ function openPanel() { document.body.classList.add("p-open"); }
    Opening a task adds an entry, so Back closes the task first and then returns to exactly where you were. */
 let popIgnore = 0;
 const panelOpen = () => document.body.classList.contains("p-open");
-function snapState(extra) { return { tt: 1, v: view(), F: JSON.parse(JSON.stringify(F)), scope, teamSel, y: Math.round(window.scrollY || 0), layer: null, id: null, ...(extra || {}) }; }
+function snapState(extra) { return { tt: 1, v: view(), F: JSON.parse(JSON.stringify(F)), scope, teamSel, ini: iniSel, y: Math.round(window.scrollY || 0), layer: null, id: null, ...(extra || {}) }; }
 /* each history entry gets a rising number, so a Back can be told apart from opening a new page */
 const nextIx = () => { let n = 0; try { n = +sessionStorage.getItem("tt-ix") || 0; sessionStorage.setItem("tt-ix", ++n); } catch (e) { n = Date.now(); } return n; };
 let curIx = 0;
@@ -1342,6 +1469,7 @@ function drawPanel(preset) {
   <div class="fgrid">
     ${own && !canAssign() ? (t.person_id && !selfTask(t) ? `<label class="f">Assigned to<input value="${esc(pName(t.person_id))}" disabled></label>` : "") : `<label class="f">Assigned to${own ? `<select id="e-person_id">${opt(team().map(p => [p.id, p.name]), t.person_id || "", "Unassigned")}${newColleagues().length ? `<optgroup label="Colleagues with an account (joins your team)">${newColleagues().map(a => `<option value="acc:${esc(a.id)}">${esc(a.full_name || a.email)}</option>`).join("")}</optgroup>` : ""}</select>` : `<input value="You" disabled>`}</label>`}
     <label class="f${own && !canAssign() && !(t.person_id && !selfTask(t)) ? " w" : ""}">Category${own ? `<select id="e-category">${opt([...new Set([...allCats(), t.category].filter(Boolean))].map(x => [x, x]), t.category || "", "None")}</select>` : `<input id="e-category" value="${esc(t.category || "")}"${d_("category")}>`}</label>
+    ${iniField(t, own)}
     ${own && coReady() && canAssign() ? coField(t) : !own && coNames(t).length ? `<div class="f w"><span>Also working on it</span><div class="cochips">${coNames(t).map(n => `<span class="cochip">${esc(n)}</span>`).join("")}</div></div>` : ""}
     <label class="f w">Due<span class="dt"><input type="date" id="e-due_date" value="${esc(t.due_date || "")}"${d_("due")}><input type="time" id="e-due_time" value="${esc((t.due_time || "").slice(0, 5))}" aria-label="Due time (optional)"${d_("due")}></span>${cn("due") ? `<span class="quick"><button type="button" data-due="0">Today</button><button type="button" data-due="1">Tomorrow</button><button type="button" data-due="7">+1 week</button><button type="button" data-due="30">+1 month</button></span>` : ""}</label>
     <label class="chk w"${cn("priority") ? "" : ' style="opacity:.6"'}><input type="checkbox" id="e-urgent"${urgentT(t) ? " checked" : ""}${d_("priority")}> ${ic("flag")} Urgent</label></div>`;
@@ -1410,6 +1538,7 @@ function syncDraft() {
   const g = k => $("#e-" + k);
   if (g("title")) draft.title = g("title").value;
   ["due_date", "due_time", "category", "recurrence"].forEach(k => { if (g(k)) draft[k] = g(k).value; });
+  if (g("initiative_id")) draft.initiative_id = +g("initiative_id").value || null;
   if (g("wait")) { /* "#12 ..." picks task 12 (owner only); anything else is free text */
     const v = g("wait").value.trim(), m = v.match(/^#(\d+)\b/), cur = editing && editing.blocked_by && tById(editing.blocked_by);
     const pick = m && allow("blocked_by") && (!editing || mine(editing)) ? tasks.find(x => mine(x) && String(x.no) === m[1] && x.id !== draft.id) : null;
@@ -1579,6 +1708,7 @@ async function save(extra) {
       if (!d._force && !d.parent_id) { const m = findMatch(d.title, tasks.filter(mine)); if (m) { dupModal(m, { person_id: d.person_id, category: d.category, due_date: d.due_date, due_time: d.due_date ? d.due_time : "", waiting_on: d.waiting_on, priority: d.priority, recurrence: d.recurrence, status: d.status, checklist: d.checklist, _subs: d._subs, notes: note ? [note] : [] }); return; } }
       const row = { title: d.title.trim(), category: d.category || null, priority: d.priority || null, status: d.status || "Not Started", due_date: d.due_date || null, due_time: d.due_date && d.due_time ? d.due_time : null, waiting_on: d.waiting_on || null, person_id: d.person_id || null, owner_id: me.id, recurrence: d.recurrence || null, blocked_by: d.blocked_by || null, checklist: d.checklist, assignee_can_see: d.assignee_can_see !== false, assignee_can: d.assignee_can || DEF_CAN };
       if (d.parent_id) row.parent_id = d.parent_id;
+      if (d.initiative_id) row.initiative_id = d.initiative_id;
       const co = (d.co_people || []).filter(id => id !== d.person_id); if (co.length) row.co_people = co;
       const sightMsg = await ensureSight(d);
       const n = await api.insertTask(row);
@@ -1604,7 +1734,7 @@ async function save(extra) {
     if (can(t, "priority")) patch.priority = d.priority || null;
     if (can(t, "due")) { patch.due_date = d.due_date || null; patch.due_time = dueT; }
     if (own) {
-      Object.assign(patch, { title: d.title.trim(), person_id: d.person_id || null, recurrence: d.recurrence || null, blocked_by: d.blocked_by || null, assignee_can_see: d.assignee_can_see !== false, assignee_can: d.assignee_can || canArr0(t) });
+      Object.assign(patch, { title: d.title.trim(), person_id: d.person_id || null, recurrence: d.recurrence || null, blocked_by: d.blocked_by || null, ...(iniOk ? { initiative_id: d.initiative_id || null } : {}), assignee_can_see: d.assignee_can_see !== false, assignee_can: d.assignee_can || canArr0(t) });
       if ($("#e-validated")) patch.validated = $("#e-validated").checked;
       if (Array.isArray(t.co_people)) { const co = [...new Set((d.co_people || []).filter(id => id !== patch.person_id))].sort((a, b) => a - b); if (JSON.stringify(co) !== JSON.stringify(coP(t).sort((a, b) => a - b))) patch.co_people = co; }
       if (!patch.title) { toast("The task cannot be empty"); return; }
@@ -2572,15 +2702,15 @@ function friendly(err) { const m = (err && err.message) || String(err); const k 
 async function reload() {
   if (!me || loading) return; loading = true;
   try {
-    const [d, A, N, FW, SG, JT, FR] = await Promise.all([api.loadAll(), api.activity().catch(() => []), api.notes().catch(() => []), (api.forwarded ? api.forwarded() : Promise.resolve([])).catch(() => []), (api.suggestions ? api.suggestions() : Promise.resolve([])).catch(() => []), (api.jobTitles ? api.jobTitles() : Promise.resolve(null)).catch(() => null), (api.fwdReqs ? api.fwdReqs() : Promise.resolve(null)).catch(() => null)]);
-    jobTitles = JT; fwdReqs = FR || []; fwdOk = FR !== null; fwd = new Map((FW || []).map(r => [r.parent_id, r])); sugg = SG || [];
+    const [d, A, N, FW, SG, JT, FR, IN] = await Promise.all([api.loadAll(), api.activity().catch(() => []), api.notes().catch(() => []), (api.forwarded ? api.forwarded() : Promise.resolve([])).catch(() => []), (api.suggestions ? api.suggestions() : Promise.resolve([])).catch(() => []), (api.jobTitles ? api.jobTitles() : Promise.resolve(null)).catch(() => null), (api.fwdReqs ? api.fwdReqs() : Promise.resolve(null)).catch(() => null), (api.initiatives ? api.initiatives() : Promise.resolve(null)).catch(() => null)]);
+    jobTitles = JT; fwdReqs = FR || []; iniOk = IN !== null; inits = IN || []; fwdOk = FR !== null; fwd = new Map((FW || []).map(r => [r.parent_id, r])); sugg = SG || [];
     fwdTree = new Map(); if (api.forwardTree && (FW || []).length) { try { for (const r of await api.forwardTree()) { if (!fwdTree.has(r.root_id)) fwdTree.set(r.root_id, []); fwdTree.get(r.root_id).push(r); } } catch (e) {} }
     notesBy = new Map(); for (const n of N || []) { if (!notesBy.has(n.task_id)) notesBy.set(n.task_id, []); notesBy.get(n.task_id).push(n); }
     tasks = d.tasks; people = d.people; cats = d.categories; profiles = d.profiles; templates = d.templates || []; activity = A || [];
     const p = profiles.find(x => x.id === me.id); if (p) me = { ...me, full_name: p.full_name, email: p.email || me.email, is_admin: !!p.is_admin, weekly_email: p.weekly_email !== false, avatar: p.avatar || null, perms: p.perms || {}, username: p.username || "", has_user: "username" in p, has_weekly: "weekly_email" in p, job_title_id: p.job_title_id || null, has_title: "job_title_id" in p };
     paintPreview();
     parentInfo = new Map(); if (api.subtaskParents && tasks.some(t => t.parent_id && !tById(t.parent_id))) { try { (await api.subtaskParents()).forEach(r => parentInfo.set(r.id, r)); } catch (e) {} }
-    if (preview || (ADMIN_ONLY && me.is_admin)) { const S = sampleData(me.id); tasks = S.tasks; people = S.people; cats = S.categories; templates = S.templates; activity = []; notesBy = new Map(); fwd = new Map(); sugg = []; if (preview) me.full_name = preview.name; }
+    if (preview || (ADMIN_ONLY && me.is_admin)) { const S = sampleData(me.id); tasks = S.tasks; people = S.people; cats = S.categories; templates = S.templates; inits = []; activity = []; notesBy = new Map(); fwd = new Map(); sugg = []; if (preview) me.full_name = preview.name; }
     if (api.siteSettings) [site, emailReq] = await Promise.all([api.siteSettings().catch(() => null), api.emailRequest ? api.emailRequest().catch(() => null) : null]);
     const ids = new Set(tasks.map(t => t.id)); [...selected].forEach(id => { if (!ids.has(id)) selected.delete(id); });
     if (!tasks.some(forMe)) scope = "mine";
@@ -3009,7 +3139,7 @@ window.addEventListener("popstate", e => {
   const st = e.state;
   if (st && st.tt) {
     if (st.pd && window.PD && PD.restore) PD.restore(st.pd);
-    F = { ...blankF(), ...(st.F || {}) }; if (st.scope) scope = st.scope; teamSel = st.teamSel || "";
+    F = { ...blankF(), ...(st.F || {}) }; if (st.scope) scope = st.scope; teamSel = st.teamSel || ""; iniSel = st.ini || null;
     const keepPanel = st.layer === "panel" && st.id && panelOpen() && editing && editing.id === st.id;
     if (!keepPanel) closeOrSave(true);
     render();

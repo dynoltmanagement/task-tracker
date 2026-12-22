@@ -1611,6 +1611,51 @@ html:root:root:root body .side .me .meout:hover{background:var(--red)!important;
 /* the profile picture's ring sits on the round picture itself, so it is a circle on every screen */
 a#mav,a.melink{text-decoration:none}
 html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--brand)}
+/* Initiatives (TT) */
+.ini-bar{justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.ini-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ini-card{text-align:left;font:inherit;color:var(--ink);cursor:pointer;gap:10px}
+.ini-card:hover{border-color:var(--brand)}
+.ini-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.ini-top b{font-size:15px;line-height:1.3}
+.ini-goal{color:var(--mute);font-size:13px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ini-head .ini-goal{display:block;-webkit-line-clamp:unset}
+.ini-meta{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+.ini-meta b{color:var(--ink)}
+.ini-facts{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--mute)}
+.ini-h{flex:none;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.ini-h.ok{background:color-mix(in srgb,#1f9d55 14%,transparent);color:#1a8a4a}
+.ini-h.warn{background:color-mix(in srgb,#d98a00 16%,transparent);color:#a56700}
+.ini-h.bad{background:color-mix(in srgb,#d64545 14%,transparent);color:#c23434}
+.ini-h.done{background:color-mix(in srgb,var(--brand) 14%,transparent);color:var(--brand)}
+.ini-h.hold{background:var(--soft);color:var(--mute)}
+[data-mode=dark] .ini-h.ok{color:#4cc47e}[data-mode=dark] .ini-h.warn{color:#f0b44c}[data-mode=dark] .ini-h.bad{color:#f07a7a}
+.ini-facts .bad,.ini-meta .bad,.ini-ts .bad,.ini-ms em.bad{color:#c23434;font-weight:600}
+[data-mode=dark] :is(.ini-facts,.ini-meta,.ini-ts,.ini-ms) .bad{color:#f07a7a}
+.ini-h2{font-size:15px;margin:22px 0 10px}
+.ini-cols{margin-top:16px;align-items:start}
+.ini-tl{display:flex;flex-direction:column}
+.ini-tr{display:grid;grid-template-columns:1fr auto auto;gap:4px 10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.ini-tr:first-child{border-top:0}
+.ini-tr a{color:var(--ink);text-decoration:none;font-weight:500;min-width:0}
+.ini-tr a:hover{color:var(--brand)}
+.ini-tr .no{color:var(--mute);font-weight:500}
+.ini-tr.dn a{color:var(--mute);text-decoration:line-through}
+.ini-ts{font-size:12px;color:var(--mute);white-space:nowrap}
+.ini-x{border:0;background:none;color:var(--mute);cursor:pointer;width:28px;height:28px;border-radius:6px;display:grid;place-items:center;padding:0}
+.ini-x:hover{background:var(--soft);color:var(--ink)}
+.ini-x svg{width:15px;height:15px}
+.ini-ms{display:flex;flex-direction:column;gap:2px}
+.ini-ms .chk{display:flex;align-items:center;gap:8px;padding:7px 0}
+.ini-ms .chk span{flex:1}
+.ini-ms .chk.dn span{color:var(--mute);text-decoration:line-through}
+.ini-ms em{font-style:normal;font-size:12px;color:var(--mute)}
+.ini-msf{margin-top:16px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.ini-mr{display:grid;grid-template-columns:auto 1fr 150px auto;gap:8px;align-items:center;width:100%}
+.ini-ll{display:flex;flex-direction:column;gap:4px;max-height:50vh;overflow:auto}
+.ini-ll .chk{padding:6px 0}.ini-ll em{color:var(--mute);font-style:normal;font-size:12px}
+.ini-tag{gap:4px}.ini-tag svg{width:12px;height:12px}
+@media(max-width:700px){.ini-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ini-tr{grid-template-columns:1fr auto}.ini-ts{grid-column:1;white-space:normal}.ini-tr .ini-x{grid-row:1/span 2;grid-column:2}.ini-mr{grid-template-columns:auto 1fr auto}.ini-mr input[type=date]{grid-column:2}}
 </style>
 </head>
 <body>
@@ -1669,8 +1714,8 @@ html:root:root:root body :is(a#mav.on,.melink.on #meav) .av{box-shadow:0 0 0 2px
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261221150836"></script>
-<script src="app.js?v=20261221150836"></script>
-<script src="prod.js?v=20261221150836"></script>
+<script src="pname.js?v=20261222144429"></script>
+<script src="app.js?v=20261222144429"></script>
+<script src="prod.js?v=20261222144429"></script>
 </body>
 </html>
