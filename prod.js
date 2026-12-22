@@ -51,6 +51,7 @@ async function load(silent) {
   S.loading = false;
   if (!S.sub && api().pdSubscribe) { S.sub = true; api().pdSubscribe(() => { if (Date.now() < S.quiet || S.saving) return; clearTimeout(load.t); load.t = setTimeout(() => load(true), 500); }); }
   if (TT().view() === "production") { if (busy()) S.stale = true; else { S.stale = false; rerender(); } }
+  else if (TT().view() === "projects" && window.PJ && !PJ.busy()) TT().render();
 }
 /* everyone sees the same tracker: live updates, plus a quiet re-check every minute and when the window comes back */
 setInterval(() => { if (S.loaded && document.visibilityState === "visible" && TT() && TT().view() === "production" && !S.saving && !saveQ.size && Date.now() > S.quiet) load(true); }, 60000);
@@ -1820,6 +1821,9 @@ document.addEventListener("toggle", e => {
   requestAnimationFrame(() => { const r = m.getBoundingClientRect(), W = document.documentElement.clientWidth, pad = 12; let dx = 0;
     if (r.right > W - pad) dx = W - pad - r.right; if (r.left + dx < pad) dx = pad - r.left; if (dx) m.style.transform = `translateX(${Math.round(dx)}px)`; });
 }, true);
-window.PD = { view, after, tabs, head, flush, busy, reload: () => S.loaded ? load(true) : null, pops, bell, bellCount, bellSeen, go, restore };
+/* PJT reads production numbers from here (same rules: only people with PDT access have them) */
+function data() { return S.loaded ? { projects: S.projects, plans: S.plans, calc } : null; }
+function ensure() { if (!S.loaded && !S.loading && !S.failed) load(true); return S.loaded; }
+window.PD = { data, ensure, failed: () => S.failed, view, after, tabs, head, flush, busy, reload: () => S.loaded ? load(true) : null, pops, bell, bellCount, bellSeen, go, restore };
 if (window.TT && TT().me() && TT().view() === "production") TT().render();
 }

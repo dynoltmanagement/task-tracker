@@ -1,6 +1,6 @@
 /* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261222144429";
+const TT_VERSION = "20261222160558";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -11,10 +11,10 @@ const initials = n => String(n || "?").trim().split(/\s+/).slice(0, 2).map(w => 
 function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 3200); }
 
 /* Same keys the tracker uses. Unticked means that person cannot use it. */
-/* Two parts, each switched on or off for a person, with its own features underneath; then settings that apply to both. */
+/* Parts (TT, PDT, PJT), each switched on or off for a person, with its own features underneath; then settings that apply to both. */
 const PARTS = [
   ["tasks", "Task tracker", "Dashboard, Tasks and Settings come with it.", [
-    ["Pages", [["initiatives", "Initiatives"], ["calendar", "Calendar"], ["reports", "Reports"], ["team", "Team"], ["templates", "Templates"]]],
+    ["Pages", [["calendar", "Calendar"], ["reports", "Reports"], ["team", "Team"], ["templates", "Templates"]]],
     ["Tasks", [["create_tasks", "Create and duplicate tasks"], ["delete_tasks", "Delete tasks"], ["subtasks", "Subtasks and splitting a task"], ["bulk", "Select many tasks at once"], ["board", "Board view"],
       ["recurring", "Repeating tasks"], ["blocked_by", "\"Blocked by\" links"], ["attachments", "Attachments"], ["assign_others", "Give tasks to other people"], ["forward", "Forward and split shared tasks"], ["forward_free", "Forward without the assigner's approval"], ["email", "Email tasks"]]],
     ["Team and data", [["share_tracker", "Let team members sign in to see their tasks"], ["categories", "Add and remove categories"], ["import_export", "Import, export, backup and restore"]]]]],
@@ -22,12 +22,14 @@ const PARTS = [
     ["Pages", [["pd_view_today", "Dashboard"], ["pd_view_quick", "Quick entry"], ["pd_view_plan", "Plan (yearly, monthly and daily)"], ["pd_view_day", "Daily entry"], ["pd_view_report", "Report"], ["pd_view_projects", "Projects"]]],
     ["What they can change", [["pd_plan", "Plans: quantities, status, priority, add or remove projects"], ["pd_days", "Plan days, day quantities, leave days and bottlenecks"], ["pd_actual", "Produced and dispatched quantities, invoices and problems of the day"], ["pd_projects", "Add and edit projects"], ["pd_export", "Download Excel"]]]]],
 ];
+PARTS.push(["projects", "Project Tracker", "Projects, phases, milestones and the timeline. Production numbers show only to people with PDT.", [
+  ["What they can change", [["pj_edit", "Add and change projects, phases and milestones"]]]]]);
 const COMMON = [["App", [["notifications", "Notifications bell"], ["install", "Download the app"], ["dark_mode", "Switch light and dark mode"]]],
   ["Own account", [["change_name", "Change own name"], ["change_picture", "Change profile picture"], ["change_username", "Change own username"], ["change_password", "Change own password"], ["change_email", "Request an email change"], ["delete_account", "Delete own account"]]]];
 const PERMS = [...PARTS.flatMap(x => x[3]), ...COMMON];
 const ALLKEYS = [...PARTS.map(x => x[0]), ...PERMS.flatMap(g => g[1].map(x => x[0]))];
 /* opt-in keys are off unless set to true; every other key is on unless set to false */
-const OPTIN = new Set(["production", "pd_view_today", "pd_view_quick", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
+const OPTIN = new Set(["projects", "pj_edit", "production", "pd_view_today", "pd_view_quick", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
 const isOn = (P, k) => OPTIN.has(k) ? (P || {})[k] === true : (P || {})[k] !== false;
 
 function makeApi() {
@@ -69,8 +71,8 @@ const titleName = p => (titleOf(p.job_title_id) || {}).name || "";
 /* what a person can use: their title's switches, then anything set for that one person */
 const effPerms = p => ({ ...((titleOf(p.job_title_id) || {}).perms || {}), ...(p.perms || {}) });
 /* short names of the parts a person can open (admins get every part) */
-const PART_SHORT = { tasks: "TT", production: "PDT" };
-const PART_ABBR = { tasks: "TT", production: "PDT" };
+const PART_SHORT = { tasks: "TT", production: "PDT", projects: "PJT" };
+const PART_ABBR = { tasks: "TT", production: "PDT", projects: "PJT" };
 const partsOf = p => PARTS.filter(([k]) => p.is_admin || isOn(effPerms(p), k)).map(([k, l]) => PART_SHORT[k] || l);
 const offCount = P => Object.entries(P || {}).filter(([k, v]) => v === false && !OPTIN.has(k) && !PARTS.some(x => x[0] === k)).length;
 const titleList = (id, value) => `<input type="text" id="${id}" list="${id}-dl" value="${esc(value || "")}" placeholder="e.g. Quality Engineer" maxlength="60"><datalist id="${id}-dl">${(titles || []).map(t => `<option value="${esc(t.name)}"></option>`).join("")}</datalist>`;
