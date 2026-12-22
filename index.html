@@ -1667,6 +1667,9 @@ body[data-page=projects] .tabbar a{font-size:10px;white-space:nowrap}
 .pj-mb{display:flex;align-items:center;gap:8px}.pj-mb .prog{flex:1;margin:0}.pj-mb b{font-size:12px;min-width:36px;text-align:right}
 .pj-nod{display:flex;flex-wrap:wrap;gap:8px}.pj-nod .tag{cursor:pointer;border:0;font:inherit;font-size:12.5px}
 .pj-ll{display:flex;flex-direction:column;gap:4px;max-height:50vh;overflow:auto}.pj-ll .chk{padding:6px 0}.pj-ll em{color:var(--mute);font-style:normal;font-size:12px}
+#login .linst{width:100%;justify-content:center;gap:8px;margin-top:16px;padding:11px 14px;font-weight:600;border:1px solid var(--line);background:var(--surface);border-radius:10px}
+#login .linst:hover{border-color:var(--ink)}
+#login .linst .i{width:18px;height:18px}
 .pj-tag{gap:4px}.pj-tag svg{width:12px;height:12px}
 .pj-kpis.five{grid-template-columns:repeat(5,minmax(0,1fr))}
 .pj-lr:hover .prog{background:var(--line)}
@@ -1733,7 +1736,8 @@ body[data-page=projects] .tabbar a{font-size:10px;white-space:nowrap}
     <div class="lerr" id="lerr" role="alert"></div>
     <div class="lok" id="lok" role="status"></div>
     <button type="button" class="linkbtn" id="lswitch">New here? Create an account</button>
-    <div class="row" style="margin-top:12px;justify-content:space-between"><button type="button" class="linkbtn" data-act="install" hidden>Download the app</button><button type="button" class="btn icon ghost mode" aria-label="Dark mode"></button></div>
+    <button type="button" class="btn linst" data-act="install" hidden><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>Download the app</button>
+    <div class="row" style="margin-top:8px;justify-content:flex-end"><button type="button" class="btn icon ghost mode" aria-label="Dark mode"></button></div>
   </form>
 </section>
 
@@ -1773,9 +1777,9 @@ body[data-page=projects] .tabbar a{font-size:10px;white-space:nowrap}
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261222160558"></script>
-<script src="app.js?v=20261222160558"></script>
-<script src="pjt.js?v=20261222160558"></script>
-<script src="prod.js?v=20261222160558"></script>
+<script src="pname.js?v=20261222161208"></script>
+<script src="app.js?v=20261222161208"></script>
+<script src="pjt.js?v=20261222161208"></script>
+<script src="prod.js?v=20261222161208"></script>
 </body>
 </html>
