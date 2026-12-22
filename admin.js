@@ -1,6 +1,6 @@
 /* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261222181230";
+const TT_VERSION = "20261222182136";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -23,8 +23,8 @@ const PARTS = [
     ["What they can change", [["pd_plan", "Plans: quantities, status, priority, add or remove projects"], ["pd_days", "Plan days, day quantities, leave days and bottlenecks"], ["pd_actual", "Produced and dispatched quantities, invoices and problems of the day"], ["pd_projects", "Add and edit projects"], ["pd_export", "Download Excel"]]]]],
 ];
 PARTS.push(["projects", "Project Tracker", "Projects comes with it. Each person sees the projects they manage or are on the team of.", [
-  ["Pages", [["pj_v_dash", "Dashboard"], ["pj_v_timeline", "Timeline"], ["pj_v_ms", "Milestones"], ["pj_v_risks", "Risks and issues"], ["pj_v_load", "Workload"]]],
-  ["What they can do", [["pj_add", "Add their own projects: a new one, or an existing one with no manager"], ["pj_manage", "Run the projects they manage: details, team, phases and milestones"], ["pj_risks", "Raise and update risks and issues"], ["pj_tasks", "Add tasks to projects and link their TT tasks"], ["pj_numbers", "See production and dispatch numbers (also needs PDT)"]]],
+  ["Pages", [["pj_v_dash", "Dashboard"], ["pj_v_timeline", "Timeline"], ["pj_v_ms", "Milestones"], ["pj_v_prod", "Production"], ["pj_v_tasks", "Tasks"], ["pj_v_risks", "Risks and issues"], ["pj_v_load", "Workload"]]],
+  ["What they can do", [["pj_add", "Add their own projects: a new one, or an existing one with no manager"], ["pj_manage", "Run the projects they manage: details, team, phases and milestones"], ["pj_risks", "Raise and update risks and issues"], ["pj_tasks", "Add tasks to projects and link their TT tasks"], ["pj_numbers", "See production and dispatch numbers of their projects"]]],
   ["Beyond their own projects", [["pj_all", "See all projects (management view)"], ["pj_edit", "Add projects for anyone and choose their managers (also sees all projects)"]]]]]);
 const COMMON = [["App", [["notifications", "Notifications bell"], ["install", "Download the app"], ["dark_mode", "Switch light and dark mode"]]],
   ["Own account", [["change_name", "Change own name"], ["change_picture", "Change profile picture"], ["change_username", "Change own username"], ["change_password", "Change own password"], ["change_email", "Request an email change"], ["delete_account", "Delete own account"]]]];
@@ -145,7 +145,12 @@ function vAccounts() {
    The tick box says whether the person gets the part; the arrow on the right opens its features. */
 const PEXP = new Set();
 /* parts with a standard set: "Default" gives the part and ticks exactly that set */
-const PART_DEFAULT = { projects: { on: k => k !== "pj_all" && k !== "pj_edit" } };
+/* TT: everything except deleting, forwarding without approval, and import/export/backup.
+   PDT: every page and entering produced and dispatched quantities; planning, projects and downloads stay off. */
+const PART_DEFAULT = {
+  tasks: { on: k => !["delete_tasks", "forward_free", "import_export"].includes(k) },
+  production: { on: k => k.startsWith("pd_view_") || k === "pd_actual" },
+  projects: { on: k => k !== "pj_all" && k !== "pj_edit" } };
 const CHEV = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
 const featCount = (perms, G) => { const K = G.flatMap(g => g[1].map(x => x[0])); return [K.filter(k => isOn(perms, k)).length, K.length]; };
 const permBoxes = (prefix, perms) => {

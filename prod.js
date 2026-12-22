@@ -1824,6 +1824,6 @@ document.addEventListener("toggle", e => {
 /* PJT reads production numbers from here (same rules: only people with PDT access have them) */
 function data() { return S.loaded ? { projects: S.projects, plans: S.plans, calc } : null; }
 function ensure() { if (!S.loaded && !S.loading && !S.failed) load(true); return S.loaded; }
-window.PD = { data, ensure, failed: () => S.failed, view, after, tabs, head, flush, busy, reload: () => S.loaded ? load(true) : null, pops, bell, bellCount, bellSeen, go, restore };
+window.PD = { calc, data, ensure, failed: () => S.failed, view, after, tabs, head, flush, busy, reload: () => S.loaded ? load(true) : null, pops, bell, bellCount, bellSeen, go, restore };
 if (window.TT && TT().me() && TT().view() === "production") TT().render();
 }

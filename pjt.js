@@ -53,7 +53,7 @@ async function load(silent) {
   if (S.loading) return; S.loading = true;
   try {
     const d = await api().pjLoad();
-    S.projects = d.projects || []; S.phases = d.phases || []; S.ms = d.milestones || []; S.tasks = d.tasks || []; S.risks = d.risks || [];
+    S.projects = d.projects || []; S.phases = d.phases || []; S.ms = d.milestones || []; S.tasks = d.tasks || []; S.risks = d.risks || []; S.pdSpan = new Map((d.span || []).map(x => [x.pj_id, x])); S.pdRows = d.pdPlans || [];
     S.loaded = true; S.failed = "";
   } catch (e) { S.failed = (e && e.message) || "Could not load projects"; if (!silent) toast(S.failed); }
   S.loading = false;
@@ -62,15 +62,17 @@ async function load(silent) {
 }
 function ensure(again) { if (!S.loaded) { if (!S.loading && !S.failed) load(true); } else if (again) { clearTimeout(load.t); load.t = setTimeout(() => load(true), 300); } return S.loaded; }
 function busy() { if (S.force) return false; const a = document.activeElement; return !!(a && a.closest && a.closest("#pj") && a.matches("input, select, textarea")); }
-const pdOk = () => allow("production") && allow("pj_numbers") && window.PD && PD.data;
+/* the months PDT plans a production project in (no quantities, so it works without PDT access) */
+const pdPlan = p => { const x = S.pdSpan && S.pdSpan.get(p.id); if (!x) return null; const e = D(x.last_month); e.setMonth(e.getMonth() + 1, 0); return [x.first_month, iso(e), x.months]; };
+/* production numbers of a person's projects come with PJT itself (no PDT needed); "pj_numbers" switches them off */
+const pdOk = () => allow("pj_numbers") && !!(window.PD && PD.calc);
 
 /* production and dispatch, month by month, for the PDT project behind a PJT project */
 function monthly(p) {
   if (!p.pd_project_id || !pdOk()) return null;
-  PD.ensure(); const pd = PD.data(); if (!pd) return [];
   const M = new Map();
-  pd.plans.filter(x => x.project_id === p.pd_project_id).forEach(x => {
-    const c = pd.calc(x), k = x.month, r = M.get(k) || { month: k, target: 0, pplan: 0, prod: 0, dplan: 0, disp: 0 };
+  (S.pdRows || []).filter(x => x.pj_id === p.id).forEach(x => {
+    const c = PD.calc(x), k = x.month, r = M.get(k) || { month: k, target: 0, pplan: 0, prod: 0, dplan: 0, disp: 0 };
     r.target += c.target; r.pplan += c.pplanned; r.prod += c.prod; r.dplan += c.planned; r.disp += c.disp; M.set(k, r);
   });
   return [...M.values()].sort((a, b) => a.month.localeCompare(b.month));
@@ -88,14 +90,18 @@ function stats(p) {
   const fBehind = F.filter(f => f.progress < 100 && f.start_date && f.end_date && f.start_date <= t0 && f.end_date >= t0 && (dd(f.start_date, t0) + 1) * 100 / w(f) - f.progress > 25).length;
   const span = projSpan(p);
   const late = live(p) && p.end_date && p.end_date < t0 && pct < 100;
-  const planned = F.length || M.length || T.length || p.end_date;
-  const health = !live(p) ? p.status : late ? "Late" : tOd || mLate || fLate || fBehind ? "At risk" : p.status === "Planning" ? "Planning" : p.status === "On hold" ? "On hold" : !planned ? "No plan" : "On track";
-  return { F, M, T, tDone, tOd, mDone, mLate, next, pct, fLate, fBehind, health, span };
+  const pp = pdPlan(p), planned = F.length || M.length || T.length || p.end_date || pp;
+  /* this month's dispatch against PDT's target, pro rata, once a week of the month has gone */
+  let pdBehind = false;
+  if (pp && pdOk() && live(p)) { const m = monthly(p), mk = t0.slice(0, 8) + "01", r = m && m.find(x => x.month === mk), day = +t0.slice(8), dim = new Date(+t0.slice(0, 4), +t0.slice(5, 7), 0).getDate();
+    if (r && r.target > 0 && day >= 7) pdBehind = r.disp < 0.75 * r.target * day / dim; }
+  const health = !live(p) ? p.status : late ? "Late" : tOd || mLate || fLate || fBehind || pdBehind ? "At risk" : p.status === "Planning" ? "Planning" : p.status === "On hold" ? "On hold" : !planned ? "No plan" : "On track";
+  return { F, M, T, tDone, tOd, mDone, mLate, next, pct, fLate, fBehind, pdBehind, health, span };
 }
 const HK = { "No plan": "hold", "On track": "ok", "At risk": "warn", Late: "bad", Done: "done", Planning: "hold", "On hold": "hold", Cancelled: "hold" };
 const pill = h => `<span class="pj-h ${HK[h] || "hold"}">${esc(h)}</span>`;
 function projSpan(p) {
-  const ds = [p.start_date, p.end_date, ...phasesOf(p.id).flatMap(f => [f.start_date, f.end_date]), ...msOf(p.id).map(m => m.due)].filter(Boolean).sort();
+  const pp = pdPlan(p), ds = [p.start_date, p.end_date, ...(pp ? [pp[0], pp[1]] : []), ...phasesOf(p.id).flatMap(f => [f.start_date, f.end_date]), ...msOf(p.id).map(m => m.due)].filter(Boolean).sort();
   return ds.length ? [p.start_date || ds[0], p.end_date || ds[ds.length - 1]] : null;
 }
 
@@ -133,20 +139,20 @@ function gantt(rows, extraDates) {
 const zoomSeg = () => `<div class="seg pj-zoom" role="group" aria-label="Zoom">${ZL.map(([k, l]) => `<button class="${S.zoom === k ? "on" : ""}" data-pj="zoom" data-v="${k}">${l}</button>`).join("")}</div>`;
 
 /* ---------- pages ---------- */
-const TABS = [["dash", "Dashboard", "home"], ["list", "Projects", "gantt"], ["timeline", "Timeline", "cal"], ["ms", "Milestones", "flag"], ["risks", "Risks", "shield"], ["load", "Workload", "team"]];
-const TKEY = { dash: "pj_v_dash", timeline: "pj_v_timeline", ms: "pj_v_ms", risks: "pj_v_risks", load: "pj_v_load" };
+const TABS = [["dash", "Dashboard", "home"], ["list", "Projects", "gantt"], ["timeline", "Timeline", "cal"], ["ms", "Milestones", "flag"], ["prod", "Production", "factory"], ["tasks", "Tasks", "tasks"], ["risks", "Risks", "shield"], ["load", "Workload", "team"]];
+const TKEY = { dash: "pj_v_dash", timeline: "pj_v_timeline", ms: "pj_v_ms", prod: "pj_v_prod", tasks: "pj_v_tasks", risks: "pj_v_risks", load: "pj_v_load" };
 const tabOk = k => !TKEY[k] || allow(TKEY[k]);
 const TABS_OK = () => TABS.filter(([k]) => tabOk(k));
 function tabs() { const cur = S.sel ? "list" : S.tab; return TABS_OK().map(([k, l, i]) => [k, l, i, k === cur]); }
 function head() {
   if (S.sel && pById(S.sel)) { const p = pById(S.sel); return [pName(p), [p.code && p.name ? p.code : "", p.customer].filter(Boolean).join(" · ")]; }
-  return { dash: [greet(), ""], timeline: ["Timeline", "Every project on one calendar"], ms: ["Milestones", "Late and coming up, across your projects"], risks: ["Risks and issues", "What could stop your projects, who owns it and by when"], load: ["Workload", "Who is working on what across your projects"] }[S.tab] || ["Projects", "Phases, milestones, tasks and production for each project"];
+  return { dash: [greet(), ""], timeline: ["Timeline", "Every project on one calendar"], ms: ["Milestones", "Late and coming up, across your projects"], prod: ["Production", "Plan, produced and dispatched for your production projects"], tasks: ["Tasks", "Every task on your projects, whoever's tracker it is in"], risks: ["Risks and issues", "What could stop your projects, who owns it and by when"], load: ["Workload", "Who is working on what across your projects"] }[S.tab] || ["Projects", "Phases, milestones, tasks and production for each project"];
 }
 function view() {
   if (!S.loaded) { ensure(); return `<div id="pj" class="card pj-empty">${S.failed ? `<b>${esc(S.failed)}</b><p class="sub">If this keeps happening, ask your admin to check that the Project Tracker is switched on for you.</p><button class="btn" data-pj="retry">Try again</button>` : `<div class="sub">Loading projects…</div>`}</div>`; }
   if (S.sel && !pById(S.sel)) S.sel = null;
   if (!TABS_OK().some(([k]) => k === S.tab)) S.tab = TABS_OK()[0][0];
-  return `<div id="pj">${S.sel ? vProject(pById(S.sel)) : ({ dash: vDash, timeline: vTimeline, ms: vMs, risks: vRisks, load: vLoad }[S.tab] || vList)()}</div>`;
+  return `<div id="pj">${S.sel ? vProject(pById(S.sel)) : ({ dash: vDash, timeline: vTimeline, ms: vMs, prod: vProd, tasks: vTasks, risks: vRisks, load: vLoad }[S.tab] || vList)()}</div>`;
 }
 function filtered() {
   const q = S.q.trim().toLowerCase();
@@ -194,7 +200,7 @@ function vProject(p) {
   let h = `<div class="pj-bar"><button class="btn" data-pj="back">${ic("chevl")} All projects</button><span class="row" style="gap:8px">${own ? `<button class="btn" data-pj="edit">Edit</button>` : ""}${canT ? `<button class="btn pri" data-pj="task">${ic("plus")} New task</button>` : ""}</span></div>`;
   h += `<div class="card pj-head"><div class="pj-top"><div><h2>${esc(pName(p))}</h2><div class="pj-facts">${[p.name && p.code ? `Code ${esc(p.code)}` : "", p.customer ? `Customer ${esc(p.customer)}` : "", `Status ${esc(p.status)}`, mg ? `Manager ${esc(mg.full_name || mg.email)}` : "", p.start_date ? `Start ${fd(p.start_date)}` : "", p.end_date ? `Target ${fd(p.end_date)}` : ""].filter(Boolean).map(x => `<span>${x}</span>`).join("")}</div></div>${pill(s.health)}</div>
     ${p.goal ? `<p class="pj-goal">${esc(p.goal)}</p>` : ""}
-    <div class="pj-pbar"><div class="prog"><i style="width:${s.pct}%"></i></div><div class="pj-meta"><span>${s.F.length ? `From ${pl(s.F.length, "phase")}` : s.T.length ? `From ${pl(s.T.length, "task")}` : "Add phases to track progress"}</span><b>${s.pct}%</b></div></div>
+    <div class="pj-pbar"><div class="prog"><i style="width:${s.pct}%"></i></div><div class="pj-meta"><span>${s.F.length ? `From ${pl(s.F.length, "phase")}` : s.T.length ? `From ${pl(s.T.length, "task")}` : pdPlan(p) ? `Planned in PDT for ${pl(pdPlan(p)[2], "month")}. Add phases to track progress here` : "Add phases to track progress"}</span><b>${s.pct}%</b></div></div>
     ${(p.team || []).length ? `<div class="pj-team"><span class="sub">Team</span>${p.team.map(id => `<span class="tag">${esc(pplName(id) || "Removed account")}</span>`).join("")}</div>` : ""}
     <div class="pj-pdl">${p.pd_project_id ? `<span class="pj-pd">PDT</span> Production project. Its plan and output come from PDT.` : canAdd() ? `Not in PDT. <button class="btn sm" data-pj="mkprod">Make it a production project</button>` : "Not a production project."}</div></div>`;
   h += `<div class="kpis pj-kpis"><div class="kpi"><b>${s.F.filter(f => f.progress >= 100).length}/${s.F.length}</b><span>Phases done</span></div><div class="kpi"><b>${s.T.filter(isOpenT).length}</b><span>Open tasks${s.tOd ? ` · <span class="bad">${s.tOd} overdue</span>` : ""}</span></div><div class="kpi"><b>${s.mDone}/${s.M.length}</b><span>Milestones${s.mLate ? ` · <span class="bad">${s.mLate} late</span>` : ""}</span></div><div class="kpi"><b class="pj-kn">${s.next ? esc(s.next.name) : "None"}</b><span>${s.next && s.next.due ? `Next milestone · ${fd(s.next.due)}` : "Next milestone"}</span></div></div>`;
@@ -202,6 +208,7 @@ function vProject(p) {
   const rows = [], taskRow = t => ({ label: `<a href="#" data-pj="otask" data-id="${t.id}"><span class="no">#${t.no}</span> ${esc(t.title)}</a>`, sub: esc(t.person_name || t.owner_name || ""), rc: "sm",
     start: t.start_date || t.created_on, end: t.due_date || t.completed_on || t.start_date || t.created_on, cls: "t " + (t.status === "Completed" ? "done" : isOpenT(t) && t.due_date && t.due_date < t0 ? "late" : "open"), dot: !t.due_date,
     tip: `#${t.no} ${t.title} · ${t.status}${t.due_date ? " · due " + fd(t.due_date) : ""}`, attrs: ` data-pj="otask" data-id="${t.id}"` });
+  const pp = pdPlan(p); if (pp) rows.push({ label: "Production plan (PDT)", sub: pl(pp[2], "month"), start: pp[0], end: pp[1], cls: "pdp", tip: `Planned in PDT: ${fd(pp[0])} to ${fd(pp[1])}`, inl: "PDT plan" });
   s.F.forEach(f => { const late = f.progress < 100 && f.end_date && f.end_date < t0;
     rows.push({ label: own ? `<a href="#" data-pj="phase" data-id="${f.id}">${esc(f.name)}</a>` : esc(f.name), sub: `${f.progress}%${f.in_charge ? " · " + esc(f.in_charge) : ""}`, start: f.start_date, end: f.end_date, pct: f.progress, cls: "f" + (f.progress >= 100 ? " done" : late ? " late" : ""), inl: f.name, tip: `${f.name}: ${fd(f.start_date)} to ${fd(f.end_date)}, ${f.progress}%`, attrs: own ? ` data-pj="phase" data-id="${f.id}"` : "" });
     s.T.filter(t => t.pj_phase_id === f.id).sort((a, b) => (a.due_date || "9").localeCompare(b.due_date || "9")).forEach(t => rows.push(taskRow(t))); });
@@ -213,7 +220,7 @@ function vProject(p) {
   /* production and dispatch from PDT */
   if (p.pd_project_id) {
     const m = monthly(p), mk = t0.slice(0, 8) + "01";
-    h += `<div class="card pj-pdc"><h2>Production and dispatch</h2>${!pdOk() ? `<div class="empty">Production numbers show to people who have PDT.</div>` : m === null || (PD.failed && PD.failed()) ? `<div class="empty">${esc((PD.failed && PD.failed()) || "Production numbers are not available")}</div>` : !PD.data() ? `<div class="empty">Loading production numbers…</div>` : !m.length ? `<div class="empty">PDT has no plan for this project yet.</div>` : `<div class="tw"><table class="t pj-mt"><thead><tr><th>Month</th><th class="n">Target</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th style="min-width:140px">Dispatched of target</th></tr></thead><tbody>
+    h += `<div class="card pj-pdc"><h2>Production and dispatch</h2>${!pdOk() ? `<div class="empty">Production numbers are switched off for you.</div>` : !m.length ? `<div class="empty">PDT has no plan for this project yet.</div>` : `<div class="tw"><table class="t pj-mt"><thead><tr><th>Month</th><th class="n">Target</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th style="min-width:140px">Dispatched of target</th></tr></thead><tbody>
       ${m.map(r => { const pc = r.target ? Math.round(r.disp * 100 / r.target) : 0; return `<tr class="${r.month === mk ? "cur" : ""}"><td>${MON[+r.month.slice(5, 7) - 1]} ${r.month.slice(0, 4)}${r.month === mk ? ` <span class="tag">This month</span>` : ""}</td><td class="n">${nf(r.target)}</td><td class="n">${nf(r.pplan)}</td><td class="n">${nf(r.prod)}</td><td class="n">${nf(r.dplan)}</td><td class="n">${nf(r.disp)}</td><td><span class="pj-mb"><span class="prog"><i style="width:${Math.min(100, pc)}%"></i></span><b>${r.target ? pc + "%" : "-"}</b></span></td></tr>`; }).join("")}
       <tr class="tot"><td>Total</td><td class="n">${nf(sum(m.map(r => r.target)))}</td><td class="n">${nf(sum(m.map(r => r.pplan)))}</td><td class="n">${nf(sum(m.map(r => r.prod)))}</td><td class="n">${nf(sum(m.map(r => r.dplan)))}</td><td class="n">${nf(sum(m.map(r => r.disp)))}</td><td></td></tr></tbody></table></div>`}</div>`;
   }
@@ -232,10 +239,51 @@ function vProject(p) {
 }
 
 
+
+/* ---------- production across projects (numbers come with PJT, no PDT needed) ---------- */
+function vProd() {
+  let h = seesAll() ? `<div class="pj-bar">${scopeSeg()}</div>` : "";
+  if (!pdOk()) return h + `<div class="card"><div class="empty">Production numbers are switched off for you.</div></div>`;
+  const P = scoped().filter(p => p.pd_project_id);
+  if (!P.length) return h + `<div class="card"><div class="empty">${scoped().length ? "None of your projects is a production project." : noneYet()}</div></div>`;
+  const t0 = TODAY(), cur = t0.slice(0, 8) + "01", mk = S.pm || cur, mi = +mk.slice(5, 7) - 1, y = +mk.slice(0, 4);
+  const shift = n => { const d = new Date(y, mi + n, 1); return iso(d); };
+  const rows = P.map(p => { const m = monthly(p) || [], r = m.find(x => x.month === mk); return { p, r }; });
+  const has = rows.filter(x => x.r && (x.r.target || x.r.pplan || x.r.prod || x.r.dplan || x.r.disp)), none = rows.filter(x => !has.includes(x));
+  const T = k => sum(has.map(x => x.r[k]));
+  const day = +t0.slice(8), dim = new Date(+t0.slice(0, 4), +t0.slice(5, 7), 0).getDate();
+  const behind = r => mk === cur && r.target > 0 && day >= 7 && r.disp < 0.75 * r.target * day / dim;
+  h += `<div class="pj-bar"><div class="row pj-mnav"><button class="btn icon" data-pj="pm" data-v="${shift(-1)}" aria-label="Previous month">${ic("chevl")}</button><b>${MON[mi]} ${y}</b><button class="btn icon" data-pj="pm" data-v="${shift(1)}" aria-label="Next month">${ic("chevr")}</button>${mk !== cur ? `<button class="btn sm" data-pj="pm" data-v="${cur}">This month</button>` : ""}</div></div>`;
+  h += `<div class="kpis pj-kpis five"><div class="kpi"><b>${nf(T("target"))}</b><span>Target</span></div><div class="kpi"><b>${nf(T("pplan"))}</b><span>Production plan</span></div><div class="kpi"><b>${nf(T("prod"))}</b><span>Produced</span></div><div class="kpi"><b>${nf(T("dplan"))}</b><span>Dispatch plan</span></div><div class="kpi"><b>${nf(T("disp"))}</b><span>Dispatched${T("target") ? ` · ${Math.round(T("disp") * 100 / T("target"))}% of target` : ""}</span></div></div>`;
+  h += `<div class="card pj-pdc">${has.length ? `<div class="tw"><table class="t pj-mt"><thead><tr><th>Project</th><th class="n">Target</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th style="min-width:150px">Dispatched of target</th></tr></thead><tbody>
+    ${has.sort((a, b) => (a.r.target ? a.r.disp / a.r.target : 1) - (b.r.target ? b.r.disp / b.r.target : 1)).map(({ p, r }) => { const pc = r.target ? Math.round(r.disp * 100 / r.target) : 0, bh = behind(r);
+      return `<tr><td><a href="#projects" data-pj="open" data-id="${p.id}">${esc(p.code || pName(p))}</a>${bh ? ` <span class="pj-h warn">Behind</span>` : ""}<div class="sub">${esc(p.customer || "")}</div></td><td class="n">${nf(r.target)}</td><td class="n">${nf(r.pplan)}</td><td class="n">${nf(r.prod)}</td><td class="n">${nf(r.dplan)}</td><td class="n">${nf(r.disp)}</td><td><span class="pj-mb"><span class="prog"><i style="width:${Math.min(100, pc)}%"></i></span><b>${r.target ? pc + "%" : "-"}</b></span></td></tr>`; }).join("")}
+    <tr class="tot"><td>Total</td><td class="n">${nf(T("target"))}</td><td class="n">${nf(T("pplan"))}</td><td class="n">${nf(T("prod"))}</td><td class="n">${nf(T("dplan"))}</td><td class="n">${nf(T("disp"))}</td><td></td></tr></tbody></table></div>` : `<div class="empty">No PDT plan for ${MON[mi]} ${y}.</div>`}</div>`;
+  if (none.length && has.length) h += `<p class="sub" style="margin:10px 2px 0">Not planned this month: ${none.map(x => esc(x.p.code || pName(x.p))).join(", ")}</p>`;
+  return h;
+}
+/* ---------- every task on the person's projects ---------- */
+function vTasks() {
+  const ids = new Set(scoped().map(p => p.id)), t0 = TODAY(), f = S.tf || "open", pf = S.tp || "", q = (S.tq || "").trim().toLowerCase();
+  const all = S.tasks.filter(t => ids.has(t.pj_id) && t.status !== "Dropped");
+  const cat = t => !isOpenT(t) ? "done" : t.due_date && t.due_date < t0 ? "overdue" : "open";
+  const n = k => all.filter(t => k === "all" || (k === "open" ? isOpenT(t) : cat(t) === k)).length;
+  const L = all.filter(t => (f === "all" || (f === "open" ? isOpenT(t) : cat(t) === f)) && (!pf || t.pj_id === +pf) && (!q || [t.no, t.title, t.person_name, t.owner_name].join(" ").toLowerCase().includes(q)))
+    .sort((a, b) => (cat(a) === "overdue") - (cat(b) === "overdue") ? (cat(b) === "overdue") - (cat(a) === "overdue") : (a.due_date || "9").localeCompare(b.due_date || "9") || a.no - b.no);
+  const P = scoped().filter(p => all.some(t => t.pj_id === p.id)).sort((a, b) => pName(a).localeCompare(pName(b)));
+  let h = seesAll() ? `<div class="pj-bar">${scopeSeg()}</div>` : "";
+  if (!all.length) return h + `<div class="card"><div class="empty">${scoped().length ? `No tasks are linked to your projects yet.${canTask() ? " Add them from a project, or pick the project on a task in TT." : ""}` : noneYet()}</div></div>`;
+  h += `<div class="pj-bar"><div class="seg">${[["open", "Open"], ["overdue", "Overdue"], ["done", "Done"], ["all", "All"]].map(([k, l]) => `<button class="${f === k ? "on" : ""}" data-pj="tf" data-v="${k}">${l}<span>${n(k)}</span></button>`).join("")}</div>
+    <select id="pj-tp" aria-label="Project">${opt(P.map(p => [p.id, pName(p)]), pf, "All projects")}</select>
+    <label class="search pj-q">${ic("search")}<input id="pj-tq" placeholder="Search tasks or people" value="${esc(S.tq || "")}" autocomplete="off"></label></div>`;
+  const fName = id => (S.phases.find(x => x.id === id) || {}).name || "";
+  return h + `<div class="card pj-tbl">${L.length ? `<div class="pj-th"><span>Task</span><span>Project</span><span>Given to</span><span>Status</span><span>Due</span></div>${L.map(t => `<button class="pj-trw${isOpenT(t) ? "" : " dn"}" data-pj="otask" data-id="${t.id}"><span class="pj-tt"><span class="no">#${t.no}</span> ${esc(t.title)}</span><span class="sub">${esc(pName(pById(t.pj_id)))}${t.pj_phase_id ? ` · ${esc(fName(t.pj_phase_id))}` : ""}</span><span>${esc(t.person_name || t.owner_name || "")}</span><span class="sub">${esc(t.status)}</span><span class="${cat(t) === "overdue" ? "bad" : ""}">${t.due_date ? fd(t.due_date) : "-"}</span></button>`).join("")}` : `<div class="empty">Nothing here.</div>`}</div>`;
+}
+
 /* ---------- dashboard, milestones, risks, workload ---------- */
 const greet = () => { const h = new Date().getHours(), n = ((TT().me() || {}).full_name || "").split(" ")[0]; return `${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"}${n ? ", " + n : ""}`; };
 const IMP = { High: 3, Medium: 2, Low: 1 };
-function reasons(s) { return [s.health === "Late" ? "past its target date" : "", s.tOd ? pl(s.tOd, "overdue task") : "", s.mLate ? pl(s.mLate, "late milestone") : "", s.fLate ? pl(s.fLate, "phase") + " past end date" : "", s.fBehind ? pl(s.fBehind, "phase") + " behind schedule" : ""].filter(Boolean).join(" · "); }
+function reasons(s) { return [s.health === "Late" ? "past its target date" : "", s.tOd ? pl(s.tOd, "overdue task") : "", s.mLate ? pl(s.mLate, "late milestone") : "", s.fLate ? pl(s.fLate, "phase") + " past end date" : "", s.fBehind ? pl(s.fBehind, "phase") + " behind schedule" : "", s.pdBehind ? "dispatch behind the PDT plan this month" : ""].filter(Boolean).join(" · "); }
 function vDash() {
   const L = scoped(), A = L.filter(live), St = new Map(A.map(p => [p.id, stats(p)])), t0 = TODAY(), in14 = addD(t0, 14);
   if (!L.length) return `${seesAll() ? `<div class="pj-bar">${scopeSeg()}</div>` : ""}<div class="card"><div class="empty">${noneYet()}</div></div>`;
@@ -252,7 +300,7 @@ function vDash() {
   /* production this month, for production projects (only people with PDT have the numbers) */
   const PP = A.filter(p => p.pd_project_id);
   if (PP.length && pdOk()) { const mk = t0.slice(0, 8) + "01", rows = PP.map(p => { const m = monthly(p); return { p, r: m && m.find(x => x.month === mk) }; }).filter(x => x.r && x.r.target);
-    h += `<div class="card pj-pdc"><div class="pj-ch"><h2>Production this month</h2><span class="sub">From PDT</span></div>${!PD.data() ? `<div class="empty">Loading production numbers…</div>` : rows.length ? `<div class="tw"><table class="t pj-mt"><thead><tr><th>Project</th><th class="n">Target</th><th class="n">Produced</th><th class="n">Dispatched</th><th style="min-width:140px">Dispatched of target</th></tr></thead><tbody>${rows.sort((a, b) => a.r.disp / a.r.target - b.r.disp / b.r.target).map(({ p, r }) => { const pc = Math.round(r.disp * 100 / r.target); return `<tr><td><a href="#projects" data-pj="open" data-id="${p.id}">${esc(p.code || pName(p))}</a></td><td class="n">${nf(r.target)}</td><td class="n">${nf(r.prod)}</td><td class="n">${nf(r.disp)}</td><td><span class="pj-mb"><span class="prog"><i style="width:${Math.min(100, pc)}%"></i></span><b>${pc}%</b></span></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">None of these projects has a PDT plan this month.</div>`}</div>`; }
+    h += `<div class="card pj-pdc"><div class="pj-ch"><h2>Production this month</h2><span class="sub">From PDT</span></div>${rows.length ? `<div class="tw"><table class="t pj-mt"><thead><tr><th>Project</th><th class="n">Target</th><th class="n">Produced</th><th class="n">Dispatched</th><th style="min-width:140px">Dispatched of target</th></tr></thead><tbody>${rows.sort((a, b) => a.r.disp / a.r.target - b.r.disp / b.r.target).map(({ p, r }) => { const pc = Math.round(r.disp * 100 / r.target); return `<tr><td><a href="#projects" data-pj="open" data-id="${p.id}">${esc(p.code || pName(p))}</a></td><td class="n">${nf(r.target)}</td><td class="n">${nf(r.prod)}</td><td class="n">${nf(r.disp)}</td><td><span class="pj-mb"><span class="prog"><i style="width:${Math.min(100, pc)}%"></i></span><b>${pc}%</b></span></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">None of these projects has a PDT plan this month.</div>`}</div>`; }
   h += `<div class="grid2 pj-cols"><div class="card"><div class="pj-ch"><h2>Open risks and issues</h2><a href="#projects" class="sub" data-pj="tab" data-v="risks">All risks</a></div>${R.length ? riskTable(R.sort((a, b) => IMP[b.impact] - IMP[a.impact] || (a.due || "9").localeCompare(b.due || "9")).slice(0, 6), true) : `<div class="empty">Nothing open.</div>`}</div>
     <div class="card"><div class="pj-ch"><h2>Overdue tasks</h2><a href="#projects" class="sub" data-pj="tab" data-v="load">Workload</a></div>${tOd.length ? `<div class="pj-list">${tOd.sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 8).map(t => `<div class="pj-it"><div class="pj-itm"><a href="#" data-pj="otask" data-id="${t.id}"><span class="no">#${t.no}</span> ${esc(t.title)}</a><span class="sub">${esc(t.person_name || t.owner_name || "")} · ${esc(pName(pById(t.pj_id)))} · <span class="bad">${fd(t.due_date)}</span></span></div></div>`).join("")}</div>` : `<div class="empty">No overdue tasks.</div>`}</div></div>`;
   return h;
@@ -392,6 +440,8 @@ document.addEventListener("click", async e => {
   if (k === "retry") { S.failed = ""; load(); return; }
   if (k === "scope") { S.scope = a.dataset.v; ls.set("pj-scope", S.scope); TT().render(); return; }
   if (k === "rf") { S.rf = a.dataset.v; TT().render(); return; }
+  if (k === "pm") { S.pm = a.dataset.v; TT().render(); return; }
+  if (k === "tf") { S.tf = a.dataset.v; TT().render(); return; }
   if (k === "addrisk") { riskForm(null, p ? p.id : null); return; }
   if (k === "risk" && id) { const r = S.risks.find(x => x.id === id); if (r) riskForm(r); return; }
   if (k === "rsave") { const f = S.form, v = x => ($(x) || {}).value || "", title = v("#rf-title").trim(); if (!title) { toast("Say what the risk or issue is"); $("#rf-title").focus(); return; }
@@ -414,7 +464,9 @@ document.addEventListener("click", async e => {
   if (k === "addms" && p) { msForm(null, p.id); return; }
   if (k === "ms" && id) { const m = S.ms.find(x => x.id === id); if (m && canEditP(pById(m.project_id))) msForm(m, m.project_id); return; }
   if (k === "mstick" && id) { const m = S.ms.find(x => x.id === id); if (!m || !canEditP(pById(m.project_id))) return; const v = a.checked; m.done = v; await run(() => api().pjSaveMs({ id, done: v })); return; }
-  if (k === "otask" && id) { if (TT().tById(id)) TT().openTask(id); else { const t = S.tasks.find(x => x.id === id); toast(t ? `#${t.no} is in ${t.owner_name || "another"}'s tracker. Ask them for an update.` : "That task is not available"); } return; }
+  if (k === "otask" && id) { if (allow("tasks") && TT().tById(id)) { TT().openTask(id); return; } const t = S.tasks.find(x => x.id === id); if (!t) return toast("That task is not available");
+    const f = t.pj_phase_id && S.phases.find(x => x.id === t.pj_phase_id), t0 = TODAY();
+    TT().openModal(`#${t.no} ${t.title}`, `<div class="pj-tv">${[["Status", esc(t.status)], ["Given to", esc(t.person_name || t.owner_name || "")], ["In the tracker of", esc(t.owner_name || "")], ["Project", esc(pName(pById(t.pj_id)))], ["Phase", f ? esc(f.name) : "None"], ["Start", t.start_date ? fd(t.start_date) : "Not set"], ["Due", t.due_date ? `<span class="${isOpenT(t) && t.due_date < t0 ? "bad" : ""}">${fd(t.due_date)}</span>` : "Not set"], ["Completed", t.completed_on ? fd(t.completed_on) : "Not yet"]].map(([l, v]) => `<div><span class="sub">${l}</span><b>${v}</b></div>`).join("")}</div>`, `<button class="btn" data-act="mclose">Close</button>`); return; }
   if (k === "task" && p) { if (!canTask()) return toast("You cannot add tasks to projects"); TT().openTask(null, { pj_id: p.id, pj_phase_id: +a.dataset.phase || null }); return; }
   if (k === "link" && p) { linkForm(p); return; }
   if (k === "linkgo" && p) { const ids = $$("[data-pl]").filter(x => x.checked).map(x => +x.dataset.pl); if (!ids.length) return toast("Tick the tasks to link");
@@ -456,6 +508,7 @@ document.addEventListener("click", async e => {
 });
 document.addEventListener("input", e => {
   if (e.target.id === "pj-q") { S.q = e.target.value; const pos = e.target.selectionStart; S.force = true; try { TT().render(); } finally { S.force = false; } const i = $("#pj-q"); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }
+  if (e.target.id === "pj-tq") { S.tq = e.target.value; const pos = e.target.selectionStart; S.force = true; try { TT().render(); } finally { S.force = false; } const i = $("#pj-tq"); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }
   if (e.target.id === "px-q") { const q = e.target.value.trim().toLowerCase(); $$("[data-pxrow]").forEach(r => r.hidden = q && !r.dataset.pxrow.includes(q)); }
   if (e.target.id === "pf-tq") { const q = e.target.value.trim().toLowerCase(); $$("[data-tfrow]").forEach(r => r.hidden = q && !r.dataset.tfrow.includes(q)); }
   if (e.target.id === "pl-q") { const q = e.target.value.trim().toLowerCase(); $$("[data-plrow]").forEach(r => r.hidden = q && !r.dataset.plrow.includes(q)); }
@@ -475,7 +528,7 @@ function taskField(t, own) {
   const ph = phaseOpts(t.pj_id, t.pj_phase_id);
   return `<label class="f">Project<select id="e-pj_id">${opt(L.map(p => [p.id, pName(p) + (p.name && p.code ? ` (${p.code})` : "")]), t.pj_id, "None")}</select></label><label class="f" id="e-pj_phase_w"${ph ? "" : " hidden"}>Phase<select id="e-pj_phase_id">${ph}</select></label>`;
 }
-document.addEventListener("change", e => { if (e.target.id !== "e-pj_id") return; const w = $("#e-pj_phase_w"), s = $("#e-pj_phase_id"); if (!w || !s) return; const h = phaseOpts(+e.target.value || null, null); s.innerHTML = h; w.hidden = !h; });
+document.addEventListener("change", e => { if (e.target.id === "pj-tp") { S.tp = e.target.value; TT().render(); return; } if (e.target.id !== "e-pj_id") return; const w = $("#e-pj_phase_w"), s = $("#e-pj_phase_id"); if (!w || !s) return; const h = phaseOpts(+e.target.value || null, null); s.innerHTML = h; w.hidden = !h; });
 function chip(t) { const p = pById(t.pj_id); if (!p) return ""; const f = t.pj_phase_id ? S.phases.find(x => x.id === t.pj_phase_id) : null; return `<span class="tag pj-tag" title="Project: ${esc(pName(p))}${f ? " · " + esc(f.name) : ""}">${ic("gantt")} ${esc(p.code || p.name)}${f ? ` · ${esc(f.name)}` : ""}</span>`; }
 
 function after() {

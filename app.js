@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261222181230";
+const TT_VERSION = "20261222182136";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -153,7 +153,7 @@ function makeApi() {
       return out;
     },
     /* Project Tracker (PJT, update 25) */
-    async pjLoad() { const [p, f, m, t, r] = await Promise.all([sb.from("pj_projects").select("*").order("code"), sb.from("pj_phases").select("*").order("sort").order("start_date", { nullsFirst: false }), sb.from("pj_milestones").select("*").order("due", { nullsFirst: false }), sb.rpc("pj_tasks"), sb.from("pj_risks").select("*").order("created_at", { ascending: false })]); return { projects: ok(p), phases: ok(f), milestones: ok(m), tasks: ok(t) || [], risks: r.error ? [] : r.data || [] }; },
+    async pjLoad() { const [p, f, m, t, r, sp, pp] = await Promise.all([sb.from("pj_projects").select("*").order("code"), sb.from("pj_phases").select("*").order("sort").order("start_date", { nullsFirst: false }), sb.from("pj_milestones").select("*").order("due", { nullsFirst: false }), sb.rpc("pj_tasks"), sb.from("pj_risks").select("*").order("created_at", { ascending: false }), sb.rpc("pj_pd_span"), sb.rpc("pj_pd_plans")]); return { pdPlans: pp.error ? [] : pp.data || [], projects: ok(p), phases: ok(f), milestones: ok(m), tasks: ok(t) || [], risks: r.error ? [] : r.data || [], span: sp.error ? [] : sp.data || [] }; },
     async pjSaveRisk(row) { const { id, ...r } = row; return ok(await (id ? sb.from("pj_risks").update(r).eq("id", id) : sb.from("pj_risks").insert(r)).select().single()); },
     async pjUnclaimed() { return ok(await sb.rpc("pj_unclaimed")) || []; },
     async pjClaim(p_id) { return ok(await sb.rpc("pj_claim", { p_id })); },
@@ -547,7 +547,8 @@ function renderShell() {
   $$("[data-pname]").forEach(e => { const n = PNAME[partOf(v) || curPart] || (firstPart() || {}).name || ""; if (window.PNFIT) PNFIT.set(e, n); else e.textContent = n; });
   if (pt) {
     $("#nav").innerHTML = pt.length > 1 ? pt.map(([k, l, i, on]) => `<a href="#${v}" data-${tk}="tab" data-v="${k}" class="${on ? "on" : ""}" title="${l}">${ic(i)}<span class="nl">${l}</span></a>`).join("") : "";
-    const tb = $("#tabbar"); tb.innerHTML = pt.length > 1 ? pt.map(([k, l, i, on]) => `<a href="#${v}" data-${tk}="tab" data-v="${k}" class="${on ? "on" : ""}">${ic(i)}${l}</a>`).join("") : ""; tb.style.gridTemplateColumns = `repeat(${Math.max(pt.length, 1)},1fr)`;
+    const tb = $("#tabbar"); tb.innerHTML = pt.length > 1 ? pt.map(([k, l, i, on]) => `<a href="#${v}" data-${tk}="tab" data-v="${k}" class="${on ? "on" : ""}">${ic(i)}${l}</a>`).join("") : ""; tb.style.gridTemplateColumns = pt.length > 6 ? `repeat(${pt.length},minmax(66px,1fr))` : `repeat(${Math.max(pt.length, 1)},1fr)`; tb.classList.toggle("many", pt.length > 6);
+    if (pt.length > 6) requestAnimationFrame(() => { const o = tb.querySelector("a.on"); if (o) tb.scrollLeft = Math.max(0, o.offsetLeft - (tb.clientWidth - o.offsetWidth) / 2); });
   } else $("#nav").innerHTML = nav.map(([k, c], i) => `${i === mi ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("")
     ;
   fitNav();

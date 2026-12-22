@@ -1797,6 +1797,19 @@ html:root body[data-part=projects] .prog i{background:var(--brand)}
 .pj-addc:hover{border-color:var(--brand);background:var(--brand-soft)}
 .pj-addc b{font-size:15px}.pj-addc span{font-size:13px;color:var(--mute);line-height:1.45}
 @media(max-width:600px){.pj-add2{grid-template-columns:1fr}}
+.gt-bar.pdp{background:repeating-linear-gradient(135deg,color-mix(in srgb,#F2A900 30%,var(--surface)) 0 6px,color-mix(in srgb,#F2A900 18%,var(--surface)) 6px 12px);border-color:color-mix(in srgb,#F2A900 70%,transparent);cursor:default}
+.pj-tv{display:grid;grid-template-columns:1fr 1fr;gap:14px 20px}.pj-tv div{display:flex;flex-direction:column;gap:2px}.pj-tv b{font-weight:600}
+.tabbar.many{overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}.tabbar.many::-webkit-scrollbar{display:none}
+
+.pj-mnav{gap:8px;align-items:center}.pj-mnav b{min-width:96px;text-align:center;font-size:15px}
+#pj-tp{max-width:240px}
+.pj-th,.pj-trw{display:grid;grid-template-columns:minmax(220px,2.4fr) minmax(160px,1.6fr) minmax(120px,1fr) 110px 90px;gap:12px;align-items:center;padding:10px 18px}
+.pj-th{font-size:12px;color:var(--mute);font-weight:600;border-bottom:1px solid var(--line)}
+.pj-trw{width:100%;border:0;border-bottom:1px solid var(--line);background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer;font-size:13.5px}
+.pj-trw:last-child{border-bottom:0}.pj-trw:hover{background:var(--soft)}
+.pj-tt{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pj-trw.dn .pj-tt{color:var(--mute);text-decoration:line-through}
+@media(max-width:900px){.pj-th{display:none}.pj-trw{grid-template-columns:1fr auto;gap:3px 10px;padding:11px 16px}.pj-trw .pj-tt{grid-column:1/-1;white-space:normal}.pj-trw>span:nth-child(3),.pj-trw>span:nth-child(4){display:none}#pj-tp{max-width:none;flex:1 1 100%}}
 </style>
 </head>
 <body>
@@ -1856,9 +1869,9 @@ html:root body[data-part=projects] .prog i{background:var(--brand)}
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261222181230"></script>
-<script src="app.js?v=20261222181230"></script>
-<script src="pjt.js?v=20261222181230"></script>
-<script src="prod.js?v=20261222181230"></script>
+<script src="pname.js?v=20261222182136"></script>
+<script src="app.js?v=20261222182136"></script>
+<script src="pjt.js?v=20261222182136"></script>
+<script src="prod.js?v=20261222182136"></script>
 </body>
 </html>
