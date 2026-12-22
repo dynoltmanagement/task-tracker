@@ -1,6 +1,6 @@
 /* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261222175546";
+const TT_VERSION = "20261222180735";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -24,14 +24,14 @@ const PARTS = [
 ];
 PARTS.push(["projects", "Project Tracker", "Projects comes with it. Each person sees the projects they manage or are on the team of.", [
   ["Pages", [["pj_v_dash", "Dashboard"], ["pj_v_timeline", "Timeline"], ["pj_v_ms", "Milestones"], ["pj_v_risks", "Risks and issues"], ["pj_v_load", "Workload"]]],
-  ["What they can do", [["pj_manage", "Run the projects they manage: details, team, phases and milestones"], ["pj_risks", "Raise and update risks and issues"], ["pj_tasks", "Add tasks to projects and link their TT tasks"], ["pj_numbers", "See production and dispatch numbers (also needs PDT)"]]],
-  ["What they see", [["pj_all", "See all projects (management view)"], ["pj_edit", "Add projects and choose their managers (also sees all projects)"]]]]]);
+  ["What they can do", [["pj_add", "Add their own projects: a new one, or an existing one with no manager"], ["pj_manage", "Run the projects they manage: details, team, phases and milestones"], ["pj_risks", "Raise and update risks and issues"], ["pj_tasks", "Add tasks to projects and link their TT tasks"], ["pj_numbers", "See production and dispatch numbers (also needs PDT)"]]],
+  ["Beyond their own projects", [["pj_all", "See all projects (management view)"], ["pj_edit", "Add projects for anyone and choose their managers (also sees all projects)"]]]]]);
 const COMMON = [["App", [["notifications", "Notifications bell"], ["install", "Download the app"], ["dark_mode", "Switch light and dark mode"]]],
   ["Own account", [["change_name", "Change own name"], ["change_picture", "Change profile picture"], ["change_username", "Change own username"], ["change_password", "Change own password"], ["change_email", "Request an email change"], ["delete_account", "Delete own account"]]]];
 const PERMS = [...PARTS.flatMap(x => x[3]), ...COMMON];
 const ALLKEYS = [...PARTS.map(x => x[0]), ...PERMS.flatMap(g => g[1].map(x => x[0]))];
 /* opt-in keys are off unless set to true; every other key is on unless set to false */
-const OPTIN = new Set(["projects", "pj_v_dash", "pj_v_timeline", "pj_v_ms", "pj_v_risks", "pj_v_load", "pj_manage", "pj_risks", "pj_tasks", "pj_numbers", "pj_all", "pj_edit", "production", "pd_view_today", "pd_view_quick", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
+const OPTIN = new Set(["projects", "pj_all", "pj_edit", "production", "pd_view_today", "pd_view_quick", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
 const isOn = (P, k) => OPTIN.has(k) ? (P || {})[k] === true : (P || {})[k] !== false;
 
 function makeApi() {

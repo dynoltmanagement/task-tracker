@@ -27,7 +27,8 @@ const ST = ["Planning", "Active", "On hold", "Done", "Cancelled"];
 const S = { loaded: false, loading: false, failed: "", projects: [], phases: [], ms: [], tasks: [], risks: [], tab: ls.get("pj-tab") || "dash", sel: null, scope: ls.get("pj-scope") || "",
   filt: ls.get("pj-filt") || "live", q: "", zoom: ls.get("pj-zoom") || "month", sub: false, form: null };
 const meId = () => (TT().me() || {}).id;
-const canAdd = () => allow("pj_edit");                                   /* adds projects and picks their managers */
+const canAdd = () => allow("pj_edit");                                   /* adds projects for anyone and picks their managers */
+const canAddOwn = () => canAdd() || allow("pj_add");                    /* adds their own: new, or an existing one with no manager */
 const seesAll = () => allow("pj_all") || allow("pj_edit");
 const isMine = p => p.manager === meId() || (p.team || []).includes(meId());
 const canEditP = p => !!p && (canAdd() || (allow("pj_manage") && p.manager === meId()));   /* the manager runs their own project */
@@ -157,9 +158,10 @@ function toolbar(withNew) {
   const L = scoped(), n = k => k === "all" ? L.length : L.filter(p => k === "live" ? live(p) : !live(p)).length;
   return `${seesAll() ? `<div class="pj-bar">${scopeSeg()}</div>` : ""}<div class="pj-bar"><div class="seg">${[["live", "In progress"], ["done", "Closed"], ["all", "All"]].map(([k, l]) => `<button class="${S.filt === k ? "on" : ""}" data-pj="filt" data-v="${k}">${l}<span>${n(k)}</span></button>`).join("")}</div>
     <label class="search pj-q">${ic("search")}<input id="pj-q" placeholder="Search projects" value="${esc(S.q)}" autocomplete="off"></label>
-    ${withNew && canAdd() ? `<button class="btn pri" data-pj="new">${ic("plus")} New project</button>` : ""}</div>`;
+    ${withNew && canAddOwn() ? `<button class="btn pri" data-pj="new">${ic("plus")} Add project</button>` : ""}</div>`;
 }
-const noneYet = () => seesAll() ? (canAdd() ? "No projects yet. Add one here, or add a project in PDT and it appears here." : "No projects yet.") : "No projects are given to you yet. A project shows here when you are its manager or on its team.";
+const noneYet = () => seesAll() ? (canAdd() ? "No projects yet. Add one here, or add a project in PDT and it appears here." : "No projects yet.")
+  : `You have no projects yet. A project shows here when you manage it or are on its team.${canAddOwn() ? `<div style="margin-top:14px"><button class="btn pri" data-pj="new">${ic("plus")} Add project</button></div>` : ""}`;
 function vList() {
   const L = filtered(), all = scoped().filter(p => p.status === "Active").map(stats);
   let h = `<div class="kpis pj-kpis five"><div class="kpi"><b>${all.length}</b><span>Active</span></div><div class="kpi"><b>${all.filter(s => s.health === "On track").length}</b><span>On track</span></div><div class="kpi"><b>${all.filter(s => s.health === "At risk").length}</b><span>At risk</span></div><div class="kpi"><b>${all.filter(s => s.health === "Late").length}</b><span>Late</span></div><div class="kpi"><b>${all.filter(s => s.health === "No plan").length}</b><span>No plan yet</span></div></div>`;
@@ -312,7 +314,7 @@ function riskForm(r, pid) {
 const field = (lab, inner, w) => `<label class="f${w ? " w" : ""}">${lab}${inner}</label>`;
 const opt = (L, cur, none) => (none != null ? `<option value="">${none}</option>` : "") + L.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(cur ?? "") ? " selected" : ""}>${esc(l)}</option>`).join("");
 function projForm(p) {
-  const d = p || { status: "Active", start_date: TODAY(), team: [] }, people = (TT().people() || []).filter(x => x.email).sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email));
+  const d = p || { status: "Active", start_date: TODAY(), team: [], manager: canAdd() ? null : meId() }, people = (TT().people() || []).filter(x => x.email).sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email));
   const boss = canAdd(), lock = p && p.pd_project_id && !boss ? " disabled" : "", team = new Set(d.team || []);
   TT().openModal(p ? "Edit project" : "New project", `<div class="fgrid">
     ${field("Project name", `<input id="pf-name" maxlength="160" value="${esc(d.name || "")}" placeholder="e.g. River 3.3 kW offboard charger"${lock}>`, 1)}
@@ -328,6 +330,18 @@ function projForm(p) {
     `<button class="btn pri" data-pj="psave">${p ? "Save" : "Create project"}</button><button class="btn" data-act="mclose">Cancel</button>${p && !p.pd_project_id && boss ? `<button class="btn danger" data-pj="pdel" style="margin-left:auto">Delete</button>` : ""}`);
   S.form = { kind: "p", id: p ? p.id : null };
   setTimeout(() => $("#pf-name") && $("#pf-name").focus(), 50);
+}
+function addChooser() {
+  TT().openModal("Add project", `<div class="pj-add2"><button class="pj-addc" data-pj="addnew"><b>New project</b><span>Start a project that is not in the tracker yet. You manage it.</span></button>
+    <button class="pj-addc" data-pj="addold"><b>Existing project</b><span>Take on a project that is already listed, for example from PDT, and has no manager yet.</span></button></div>`, `<button class="btn" data-act="mclose">Cancel</button>`);
+}
+async function existingForm() {
+  TT().openModal("Take on an existing project", `<div class="sub">Loading…</div>`, `<button class="btn" data-act="mclose">Cancel</button>`);
+  let L = []; try { L = await api().pjUnclaimed(); } catch (e) { $("#mb").innerHTML = `<div class="empty">${esc(errOf(e))}</div>`; return; }
+  if (!$("#mb")) return;
+  $("#mb").innerHTML = L.length ? `<p class="sub" style="margin-top:0">Projects with no manager yet. Taking one on makes you its manager. A project that already has a manager is not listed: ask that manager to add you to its team.</p>
+    <input id="px-q" placeholder="Search by name, code or customer" style="width:100%;margin-bottom:10px" autocomplete="off"><div class="pj-ll">${L.map(x => `<div class="pj-it" data-pxrow="${esc([x.name, x.code, x.customer].join(" ").toLowerCase())}"><div class="pj-itm"><b>${esc(x.name || x.code)}</b><span class="sub">${[x.name && x.code ? x.code : "", x.customer, x.status].filter(Boolean).map(esc).join(" · ")}${x.pd ? ` <span class="pj-pd">PDT</span>` : ""}</span></div><button class="btn sm pri" data-pj="claim" data-id="${x.id}">Take it on</button></div>`).join("")}</div>`
+    : `<div class="empty">Every project already has a manager. Ask the manager to add you to its team, or add a new project.</div>`;
 }
 function phaseForm(f, pid) {
   const d = f || { progress: 0 };
@@ -390,7 +404,10 @@ document.addEventListener("click", async e => {
   if (k === "zoom") { const sc = a.closest(".pj-gcard") && a.closest(".pj-gcard").querySelector(".gt"), r = sc ? sc.scrollLeft / Math.max(1, sc.scrollWidth) : null; S.zoom = a.dataset.v; ls.set("pj-zoom", S.zoom); TT().render(); if (r != null) { const n = $(".pj-gcard .gt"); if (n) n.scrollLeft = r * n.scrollWidth; } return; }
   if (k === "open" && id) { openP(id); return; }
   if (k === "back") { if (history.state && history.state.pj && history.state.pj.sel) history.back(); else go(S.tab); return; }
-  if (k === "new") { projForm(null); return; }
+  if (k === "new") { if (!canAddOwn()) return; addChooser(); return; }
+  if (k === "addnew") { TT().closeModal(); projForm(null); return; }
+  if (k === "addold") { existingForm(); return; }
+  if (k === "claim" && id) { a.disabled = true; try { const r = await api().pjClaim(id); TT().closeModal(); toast(`You now manage ${pName(r)}`); await load(true); openP(r.id); } catch (err) { toast(errOf(err)); a.disabled = false; } return; }
   if (k === "edit" && p) { projForm(p); return; }
   if (k === "addphase" && p) { phaseForm(null, p.id); return; }
   if (k === "phase" && id) { const f = S.phases.find(x => x.id === id); if (f && canEditP(pById(f.project_id))) phaseForm(f, f.project_id); return; }
@@ -415,7 +432,7 @@ document.addEventListener("click", async e => {
     if (cur && cur.pd_project_id && !code && !$("#pf-code").disabled) { toast("A production project needs its code"); return; }
     const row = { id: cur ? cur.id : undefined, status: v("#pf-status"), start_date: st, end_date: en, goal: v("#pf-goal").trim(), team: $$("[data-team]").filter(x => x.checked).map(x => x.dataset.team) };
     if (!$("#pf-name").disabled) Object.assign(row, { name: name || null, code: code || null, customer: v("#pf-cust").trim() || null });
-    if (canAdd()) row.manager = v("#pf-mgr") || null;
+    if (canAdd()) row.manager = v("#pf-mgr") || null; else if (!cur) row.manager = meId();
     a.disabled = true;
     try { const r = await api().pjSave(row); let msg = cur ? "Project saved" : "Project created";
       if (prod) { try { await api().pjMakeProd(r.id); msg += " and added to PDT"; if (window.PD && PD.reload) PD.reload(); } catch (err) { msg = `Project created, but not added to PDT: ${errOf(err)}`; } }
@@ -439,6 +456,7 @@ document.addEventListener("click", async e => {
 });
 document.addEventListener("input", e => {
   if (e.target.id === "pj-q") { S.q = e.target.value; const pos = e.target.selectionStart; S.force = true; try { TT().render(); } finally { S.force = false; } const i = $("#pj-q"); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }
+  if (e.target.id === "px-q") { const q = e.target.value.trim().toLowerCase(); $$("[data-pxrow]").forEach(r => r.hidden = q && !r.dataset.pxrow.includes(q)); }
   if (e.target.id === "pf-tq") { const q = e.target.value.trim().toLowerCase(); $$("[data-tfrow]").forEach(r => r.hidden = q && !r.dataset.tfrow.includes(q)); }
   if (e.target.id === "pl-q") { const q = e.target.value.trim().toLowerCase(); $$("[data-plrow]").forEach(r => r.hidden = q && !r.dataset.plrow.includes(q)); }
   if (e.target.id === "ff-prog") { const o = $("#ff-pv"); if (o) o.textContent = e.target.value + "%"; }

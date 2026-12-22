@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261222175546";
+const TT_VERSION = "20261222180735";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -155,6 +155,8 @@ function makeApi() {
     /* Project Tracker (PJT, update 25) */
     async pjLoad() { const [p, f, m, t, r] = await Promise.all([sb.from("pj_projects").select("*").order("code"), sb.from("pj_phases").select("*").order("sort").order("start_date", { nullsFirst: false }), sb.from("pj_milestones").select("*").order("due", { nullsFirst: false }), sb.rpc("pj_tasks"), sb.from("pj_risks").select("*").order("created_at", { ascending: false })]); return { projects: ok(p), phases: ok(f), milestones: ok(m), tasks: ok(t) || [], risks: r.error ? [] : r.data || [] }; },
     async pjSaveRisk(row) { const { id, ...r } = row; return ok(await (id ? sb.from("pj_risks").update(r).eq("id", id) : sb.from("pj_risks").insert(r)).select().single()); },
+    async pjUnclaimed() { return ok(await sb.rpc("pj_unclaimed")) || []; },
+    async pjClaim(p_id) { return ok(await sb.rpc("pj_claim", { p_id })); },
     async pjDelRisk(id) { ok(await sb.from("pj_risks").delete().eq("id", id)); },
     async pjSave(row) { const { id, ...r } = row; return ok(await (id ? sb.from("pj_projects").update(r).eq("id", id) : sb.from("pj_projects").insert(r)).select().single()); },
     async pjDel(id) { ok(await sb.from("pj_projects").delete().eq("id", id)); },
@@ -278,7 +280,7 @@ const PAGE_PERM = { projects: 1, calendar: 1, reports: 1, team: 1, templates: 1,
 const titleOf = id => (jobTitles || []).find(x => x.id === id) || null;
 const effPerms = p => ({ ...((titleOf(p && p.job_title_id) || {}).perms || {}), ...((p && p.perms) || {}) });
 function allow(k) {
-  if (k === "production" || k.startsWith("pd_") || k === "projects" || k.startsWith("pj_")) { if (!me) return false; if (me.is_admin && !preview) return true; const Q = preview ? preview.perms : effPerms(me); return !!(Q && Q[k] === true); }
+  if (k === "production" || k.startsWith("pd_") || k === "projects" || k === "pj_all" || k === "pj_edit") { if (!me) return false; if (me.is_admin && !preview) return true; const Q = preview ? preview.perms : effPerms(me); return !!(Q && Q[k] === true); }
   if (!me) return true;
   if (me.is_admin && !preview) return true;
   const P = preview ? preview.perms : effPerms(me);
