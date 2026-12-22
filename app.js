@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261222163028";
+const TT_VERSION = "20261222164034";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -153,7 +153,9 @@ function makeApi() {
       return out;
     },
     /* Project Tracker (PJT, update 25) */
-    async pjLoad() { const [p, f, m, t] = await Promise.all([sb.from("pj_projects").select("*").order("code"), sb.from("pj_phases").select("*").order("sort").order("start_date", { nullsFirst: false }), sb.from("pj_milestones").select("*").order("due", { nullsFirst: false }), sb.rpc("pj_tasks")]); return { projects: ok(p), phases: ok(f), milestones: ok(m), tasks: ok(t) || [] }; },
+    async pjLoad() { const [p, f, m, t, r] = await Promise.all([sb.from("pj_projects").select("*").order("code"), sb.from("pj_phases").select("*").order("sort").order("start_date", { nullsFirst: false }), sb.from("pj_milestones").select("*").order("due", { nullsFirst: false }), sb.rpc("pj_tasks"), sb.from("pj_risks").select("*").order("created_at", { ascending: false })]); return { projects: ok(p), phases: ok(f), milestones: ok(m), tasks: ok(t) || [], risks: r.error ? [] : r.data || [] }; },
+    async pjSaveRisk(row) { const { id, ...r } = row; return ok(await (id ? sb.from("pj_risks").update(r).eq("id", id) : sb.from("pj_risks").insert(r)).select().single()); },
+    async pjDelRisk(id) { ok(await sb.from("pj_risks").delete().eq("id", id)); },
     async pjSave(row) { const { id, ...r } = row; return ok(await (id ? sb.from("pj_projects").update(r).eq("id", id) : sb.from("pj_projects").insert(r)).select().single()); },
     async pjDel(id) { ok(await sb.from("pj_projects").delete().eq("id", id)); },
     async pjMakeProd(p_id) { return ok(await sb.rpc("pj_make_production", { p_id })); },
@@ -161,7 +163,7 @@ function makeApi() {
     async pjDelPhase(id) { ok(await sb.from("pj_phases").delete().eq("id", id)); },
     async pjSaveMs(row) { const { id, ...r } = row; return ok(await (id ? sb.from("pj_milestones").update(r).eq("id", id) : sb.from("pj_milestones").insert(r)).select().single()); },
     async pjDelMs(id) { ok(await sb.from("pj_milestones").delete().eq("id", id)); },
-    pjSubscribe(cb) { let c = sb.channel("pj-live"); ["pj_projects", "pj_phases", "pj_milestones"].forEach(t => { c = c.on("postgres_changes", { event: "*", schema: "public", table: t }, cb); }); c.subscribe(); },
+    pjSubscribe(cb) { let c = sb.channel("pj-live"); ["pj_projects", "pj_phases", "pj_milestones", "pj_risks"].forEach(t => { c = c.on("postgres_changes", { event: "*", schema: "public", table: t }, cb); }); c.subscribe(); },
     async insertTask(row) { return ok(await sb.from("tasks").insert(row).select().single()); },
     async updateTask(id, patch) { return ok(await sb.from("tasks").update(patch).eq("id", id).select().single()); },
     async updateMany(ids, patch) { ok(await sb.from("tasks").update(patch).in("id", ids)); },
@@ -3104,7 +3106,7 @@ document.addEventListener("click", e => {
   const l = e.target.closest && e.target.closest(".side .shead :is(img, .pname), .mtop .brand"); if (!l || !me) return;
   e.preventDefault();
   if ((partOf(view()) || curPart) === "production" && window.PD && PD.go) { if (view() !== "production") location.hash = "production"; PD.go("today"); }
-  else if ((partOf(view()) || curPart) === "projects" && window.PJ && PJ.go) { if (view() !== "projects") location.hash = "projects"; PJ.go("list"); }
+  else if ((partOf(view()) || curPart) === "projects" && window.PJ && PJ.go) { if (view() !== "projects") location.hash = "projects"; PJ.go("dash"); }
   else if (view() !== "today") location.hash = "today";
   window.scrollTo(0, 0);
 });

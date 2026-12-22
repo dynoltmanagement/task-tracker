@@ -24,9 +24,18 @@ const nf = n => Math.round(num(n)).toLocaleString("en-IN");
 const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const ST = ["Planning", "Active", "On hold", "Done", "Cancelled"];
 
-const S = { loaded: false, loading: false, failed: "", projects: [], phases: [], ms: [], tasks: [], tab: ls.get("pj-tab") || "list", sel: null,
+const S = { loaded: false, loading: false, failed: "", projects: [], phases: [], ms: [], tasks: [], risks: [], tab: ls.get("pj-tab") || "dash", sel: null, scope: ls.get("pj-scope") || "",
   filt: ls.get("pj-filt") || "live", q: "", zoom: ls.get("pj-zoom") || "month", sub: false, form: null };
-const canEdit = () => allow("pj_edit");
+const meId = () => (TT().me() || {}).id;
+const canAdd = () => allow("pj_edit");                                   /* adds projects and picks their managers */
+const seesAll = () => allow("pj_all") || allow("pj_edit");
+const isMine = p => p.manager === meId() || (p.team || []).includes(meId());
+const canEditP = p => !!p && (canAdd() || p.manager === meId());       /* the manager runs their own project */
+const canEdit = () => { const p = S.sel ? pById(S.sel) : null; return p ? canEditP(p) : canAdd(); };
+/* everyone sees their own projects; people who see all can switch to every project */
+const scopeAll = () => seesAll() && (S.scope ? S.scope === "all" : !S.projects.some(isMine));
+const scoped = () => scopeAll() ? S.projects : S.projects.filter(isMine);
+const pplName = id => { const x = person(id); return x ? x.full_name || x.email : ""; };
 const pById = id => S.projects.find(p => p.id === id);
 const pName = p => p ? (p.name || p.code || "") : "";
 const phasesOf = id => S.phases.filter(f => f.project_id === id).sort((a, b) => (a.sort - b.sort) || (a.start_date || "9").localeCompare(b.start_date || "9") || a.id - b.id);
@@ -41,7 +50,7 @@ async function load(silent) {
   if (S.loading) return; S.loading = true;
   try {
     const d = await api().pjLoad();
-    S.projects = d.projects || []; S.phases = d.phases || []; S.ms = d.milestones || []; S.tasks = d.tasks || [];
+    S.projects = d.projects || []; S.phases = d.phases || []; S.ms = d.milestones || []; S.tasks = d.tasks || []; S.risks = d.risks || [];
     S.loaded = true; S.failed = "";
   } catch (e) { S.failed = (e && e.message) || "Could not load projects"; if (!silent) toast(S.failed); }
   S.loading = false;
@@ -121,33 +130,36 @@ function gantt(rows, extraDates) {
 const zoomSeg = () => `<div class="seg pj-zoom" role="group" aria-label="Zoom">${ZL.map(([k, l]) => `<button class="${S.zoom === k ? "on" : ""}" data-pj="zoom" data-v="${k}">${l}</button>`).join("")}</div>`;
 
 /* ---------- pages ---------- */
-const TABS = [["list", "Projects", "gantt"], ["timeline", "Timeline", "cal"]];
+const TABS = [["dash", "Dashboard", "home"], ["list", "Projects", "gantt"], ["timeline", "Timeline", "cal"], ["ms", "Milestones", "flag"], ["risks", "Risks", "shield"], ["load", "Workload", "team"]];
 function tabs() { const cur = S.sel ? "list" : S.tab; return TABS.map(([k, l, i]) => [k, l, i, k === cur]); }
 function head() {
   if (S.sel && pById(S.sel)) { const p = pById(S.sel); return [pName(p), [p.code && p.name ? p.code : "", p.customer].filter(Boolean).join(" · ")]; }
-  return S.tab === "timeline" ? ["Timeline", "Every project on one calendar"] : ["Projects", "Phases, milestones, tasks and production for each project"];
+  return { dash: [greet(), ""], timeline: ["Timeline", "Every project on one calendar"], ms: ["Milestones", "Late and coming up, across your projects"], risks: ["Risks and issues", "What could stop your projects, who owns it and by when"], load: ["Workload", "Who is working on what across your projects"] }[S.tab] || ["Projects", "Phases, milestones, tasks and production for each project"];
 }
 function view() {
   if (!S.loaded) { ensure(); return `<div id="pj" class="card pj-empty">${S.failed ? `<b>${esc(S.failed)}</b><p class="sub">If this keeps happening, ask your admin to check that the Project Tracker is switched on for you.</p><button class="btn" data-pj="retry">Try again</button>` : `<div class="sub">Loading projects…</div>`}</div>`; }
   if (S.sel && !pById(S.sel)) S.sel = null;
-  return `<div id="pj">${S.sel ? vProject(pById(S.sel)) : S.tab === "timeline" ? vTimeline() : vList()}</div>`;
+  if (!TABS.some(([k]) => k === S.tab)) S.tab = "dash";
+  return `<div id="pj">${S.sel ? vProject(pById(S.sel)) : ({ dash: vDash, timeline: vTimeline, ms: vMs, risks: vRisks, load: vLoad }[S.tab] || vList)()}</div>`;
 }
 function filtered() {
   const q = S.q.trim().toLowerCase();
-  return S.projects.filter(p => (S.filt === "all" || (S.filt === "live" ? live(p) : S.filt === "done" ? !live(p) : true)) && (!q || [p.name, p.code, p.customer].join(" ").toLowerCase().includes(q)))
+  return scoped().filter(p => (S.filt === "all" || (S.filt === "live" ? live(p) : S.filt === "done" ? !live(p) : true)) && (!q || [p.name, p.code, p.customer].join(" ").toLowerCase().includes(q)))
     .sort((a, b) => (live(b) - live(a)) || (a.end_date || "9").localeCompare(b.end_date || "9") || pName(a).localeCompare(pName(b)));
 }
+const scopeSeg = () => seesAll() ? `<div class="seg pj-scope">${[["mine", "My projects"], ["all", "All projects"]].map(([k, l]) => `<button class="${(scopeAll() ? "all" : "mine") === k ? "on" : ""}" data-pj="scope" data-v="${k}">${l}<span>${k === "all" ? S.projects.length : S.projects.filter(isMine).length}</span></button>`).join("")}</div>` : "";
 function toolbar(withNew) {
-  const n = k => k === "all" ? S.projects.length : S.projects.filter(p => k === "live" ? live(p) : !live(p)).length;
-  return `<div class="pj-bar"><div class="seg">${[["live", "In progress"], ["done", "Closed"], ["all", "All"]].map(([k, l]) => `<button class="${S.filt === k ? "on" : ""}" data-pj="filt" data-v="${k}">${l}<span>${n(k)}</span></button>`).join("")}</div>
+  const L = scoped(), n = k => k === "all" ? L.length : L.filter(p => k === "live" ? live(p) : !live(p)).length;
+  return `${seesAll() ? `<div class="pj-bar">${scopeSeg()}</div>` : ""}<div class="pj-bar"><div class="seg">${[["live", "In progress"], ["done", "Closed"], ["all", "All"]].map(([k, l]) => `<button class="${S.filt === k ? "on" : ""}" data-pj="filt" data-v="${k}">${l}<span>${n(k)}</span></button>`).join("")}</div>
     <label class="search pj-q">${ic("search")}<input id="pj-q" placeholder="Search projects" value="${esc(S.q)}" autocomplete="off"></label>
-    ${withNew && canEdit() ? `<button class="btn pri" data-pj="new">${ic("plus")} New project</button>` : ""}</div>`;
+    ${withNew && canAdd() ? `<button class="btn pri" data-pj="new">${ic("plus")} New project</button>` : ""}</div>`;
 }
+const noneYet = () => seesAll() ? (canAdd() ? "No projects yet. Add one here, or add a project in PDT and it appears here." : "No projects yet.") : "No projects are given to you yet. A project shows here when you are its manager or on its team.";
 function vList() {
-  const L = filtered(), all = S.projects.filter(p => p.status === "Active").map(stats);
+  const L = filtered(), all = scoped().filter(p => p.status === "Active").map(stats);
   let h = `<div class="kpis pj-kpis five"><div class="kpi"><b>${all.length}</b><span>Active</span></div><div class="kpi"><b>${all.filter(s => s.health === "On track").length}</b><span>On track</span></div><div class="kpi"><b>${all.filter(s => s.health === "At risk").length}</b><span>At risk</span></div><div class="kpi"><b>${all.filter(s => s.health === "Late").length}</b><span>Late</span></div><div class="kpi"><b>${all.filter(s => s.health === "No plan").length}</b><span>No plan yet</span></div></div>`;
   h += toolbar(true);
-  if (!L.length) return h + `<div class="card"><div class="empty">${S.projects.length ? "No projects match." : canEdit() ? "No projects yet. Add one here, or add a project in PDT and it appears here." : "No projects yet."}</div></div>`;
+  if (!L.length) return h + `<div class="card"><div class="empty">${scoped().length ? "No projects match." : noneYet()}</div></div>`;
   const pdOn = pdOk() && L.some(p => p.pd_project_id), mk = TODAY().slice(0, 8) + "01";
   const thisM = p => { const m = monthly(p); const r = m && m.find(x => x.month === mk); return r ? `${nf(r.prod)} / ${nf(r.target)}` : ""; };
   h += `<div class="card pj-tbl"><div class="pj-lh"><span>Project</span><span>Health</span><span>Progress</span><span>Dates</span><span>Next milestone</span>${pdOn ? `<span title="Produced / target this month, from PDT">This month</span>` : ""}</div>
@@ -171,12 +183,13 @@ function vTimeline() {
     + (nod.length ? `<details class="card pj-nodc"><summary>${pl(nod.length, "project")} with no dates yet</summary><div class="pj-nod">${nod.map(p => `<button class="tag" data-pj="open" data-id="${p.id}">${esc(pName(p))}</button>`).join("")}</div></details>` : "");
 }
 function vProject(p) {
-  const s = stats(p), own = canEdit(), mg = person(p.manager), t0 = TODAY(), canT = TT().canTasks();
+  const s = stats(p), own = canEditP(p), mg = person(p.manager), t0 = TODAY(), canT = TT().canTasks();
   let h = `<div class="pj-bar"><button class="btn" data-pj="back">${ic("chevl")} All projects</button><span class="row" style="gap:8px">${own ? `<button class="btn" data-pj="edit">Edit</button>` : ""}${canT ? `<button class="btn pri" data-pj="task">${ic("plus")} New task</button>` : ""}</span></div>`;
   h += `<div class="card pj-head"><div class="pj-top"><div><h2>${esc(pName(p))}</h2><div class="pj-facts">${[p.name && p.code ? `Code ${esc(p.code)}` : "", p.customer ? `Customer ${esc(p.customer)}` : "", `Status ${esc(p.status)}`, mg ? `Manager ${esc(mg.full_name || mg.email)}` : "", p.start_date ? `Start ${fd(p.start_date)}` : "", p.end_date ? `Target ${fd(p.end_date)}` : ""].filter(Boolean).map(x => `<span>${x}</span>`).join("")}</div></div>${pill(s.health)}</div>
     ${p.goal ? `<p class="pj-goal">${esc(p.goal)}</p>` : ""}
     <div class="pj-pbar"><div class="prog"><i style="width:${s.pct}%"></i></div><div class="pj-meta"><span>${s.F.length ? `From ${pl(s.F.length, "phase")}` : s.T.length ? `From ${pl(s.T.length, "task")}` : "Add phases to track progress"}</span><b>${s.pct}%</b></div></div>
-    <div class="pj-pdl">${p.pd_project_id ? `<span class="pj-pd">PDT</span> Production project. Its plan and output come from PDT.` : own ? `Not in PDT. <button class="btn sm" data-pj="mkprod">Make it a production project</button>` : "Not a production project."}</div></div>`;
+    ${(p.team || []).length ? `<div class="pj-team"><span class="sub">Team</span>${p.team.map(id => `<span class="tag">${esc(pplName(id) || "Removed account")}</span>`).join("")}</div>` : ""}
+    <div class="pj-pdl">${p.pd_project_id ? `<span class="pj-pd">PDT</span> Production project. Its plan and output come from PDT.` : canAdd() ? `Not in PDT. <button class="btn sm" data-pj="mkprod">Make it a production project</button>` : "Not a production project."}</div></div>`;
   h += `<div class="kpis pj-kpis"><div class="kpi"><b>${s.F.filter(f => f.progress >= 100).length}/${s.F.length}</b><span>Phases done</span></div><div class="kpi"><b>${s.T.filter(isOpenT).length}</b><span>Open tasks${s.tOd ? ` · <span class="bad">${s.tOd} overdue</span>` : ""}</span></div><div class="kpi"><b>${s.mDone}/${s.M.length}</b><span>Milestones${s.mLate ? ` · <span class="bad">${s.mLate} late</span>` : ""}</span></div><div class="kpi"><b class="pj-kn">${s.next ? esc(s.next.name) : "None"}</b><span>${s.next && s.next.due ? `Next milestone · ${fd(s.next.due)}` : "Next milestone"}</span></div></div>`;
   /* timeline: phases with their tasks under them, then tasks with no phase, milestones as diamonds */
   const rows = [], taskRow = t => ({ label: `<a href="#" data-pj="otask" data-id="${t.id}"><span class="no">#${t.no}</span> ${esc(t.title)}</a>`, sub: esc(t.person_name || t.owner_name || ""), rc: "sm",
@@ -202,6 +215,8 @@ function vProject(p) {
     ${s.F.length ? `<div class="pj-list">${s.F.map(f => { const n = s.T.filter(t => t.pj_phase_id === f.id), late = f.progress < 100 && f.end_date && f.end_date < t0; return `<div class="pj-it"><div class="pj-itm">${own ? `<a href="#" data-pj="phase" data-id="${f.id}"><b>${esc(f.name)}</b></a>` : `<b>${esc(f.name)}</b>`}<span class="sub">${[f.start_date || f.end_date ? `${fd(f.start_date) || "?"} to ${fd(f.end_date) || "?"}` : "No dates", f.in_charge, n.length ? pl(n.length, "task") : ""].filter(Boolean).map(esc).join(" · ")}${late ? ` · <span class="bad">past end date</span>` : ""}</span></div><span class="pj-pg sm"><span class="prog"><i style="width:${f.progress}%"></i></span><b>${f.progress}%</b></span>${canT ? `<button class="pj-x" data-pj="task" data-phase="${f.id}" title="New task in this phase" aria-label="New task in ${esc(f.name)}">${ic("plus")}</button>` : ""}</div>`; }).join("")}</div>` : `<div class="empty">${own ? "Break the project into phases, e.g. Design, Sampling, PPAP, Pilot, Mass production." : "No phases yet."}</div>`}</div>
     <div class="card"><div class="pj-ch"><h2>Milestones</h2>${own ? `<button class="btn sm" data-pj="addms">${ic("plus")} Add milestone</button>` : ""}</div>
     ${s.M.length ? `<div class="pj-list">${s.M.map(m => `<div class="pj-it"><label class="chk"><input type="checkbox" data-pj="mstick" data-id="${m.id}"${m.done ? " checked" : ""}${own ? "" : " disabled"} aria-label="Done"></label><div class="pj-itm${m.done ? " dn" : ""}">${own ? `<a href="#" data-pj="ms" data-id="${m.id}"><b>${esc(m.name)}</b></a>` : `<b>${esc(m.name)}</b>`}<span class="sub">${m.due ? `<span class="${!m.done && m.due < t0 ? "bad" : ""}">${fd(m.due)}</span>` : "No date"}${m.done && m.done_on ? ` · done ${fd(m.done_on)}` : ""}</span></div></div>`).join("")}</div>` : `<div class="empty">${own ? "Add the dates that matter: PO, FAT, PPAP approval, first dispatch." : "No milestones yet."}</div>`}</div></div>`;
+  const R = S.risks.filter(r => r.project_id === p.id), ro = R.filter(r => r.status !== "Closed");
+  h += `<div class="card pj-rc"><div class="pj-ch"><h2>Risks and issues${ro.length ? ` <span class="sub">${ro.length} open</span>` : ""}</h2><button class="btn sm" data-pj="addrisk">${ic("plus")} Raise</button></div>${R.length ? riskTable(R, false) : `<div class="empty">Nothing raised. Log blockers here so they are tracked, not lost in chats.</div>`}</div>`;
   const open = s.T.filter(isOpenT).sort((a, b) => (a.due_date || "9").localeCompare(b.due_date || "9")), closed = s.T.filter(t => !isOpenT(t));
   const fName = id => (s.F.find(f => f.id === id) || {}).name || "";
   h += `<div class="card pj-tc"><div class="pj-ch"><h2>Tasks</h2><span class="row" style="gap:8px">${canT ? `<button class="btn sm" data-pj="link">Link my tasks</button><button class="btn sm pri" data-pj="task">${ic("plus")} New task</button>` : ""}</span></div>
@@ -209,22 +224,103 @@ function vProject(p) {
   return h;
 }
 
+
+/* ---------- dashboard, milestones, risks, workload ---------- */
+const greet = () => { const h = new Date().getHours(), n = ((TT().me() || {}).full_name || "").split(" ")[0]; return `${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"}${n ? ", " + n : ""}`; };
+const IMP = { High: 3, Medium: 2, Low: 1 };
+function reasons(s) { return [s.health === "Late" ? "past its target date" : "", s.tOd ? pl(s.tOd, "overdue task") : "", s.mLate ? pl(s.mLate, "late milestone") : "", s.fLate ? pl(s.fLate, "phase") + " past end date" : "", s.fBehind ? pl(s.fBehind, "phase") + " behind schedule" : ""].filter(Boolean).join(" · "); }
+function vDash() {
+  const L = scoped(), A = L.filter(live), St = new Map(A.map(p => [p.id, stats(p)])), t0 = TODAY(), in14 = addD(t0, 14);
+  if (!L.length) return `${seesAll() ? `<div class="pj-bar">${scopeSeg()}</div>` : ""}<div class="card"><div class="empty">${noneYet()}</div></div>`;
+  const atRisk = A.filter(p => St.get(p.id).health === "At risk"), late = A.filter(p => St.get(p.id).health === "Late"), noPlan = A.filter(p => St.get(p.id).health === "No plan");
+  const ids = new Set(L.map(p => p.id)), M = S.ms.filter(m => ids.has(m.project_id) && !m.done && m.due), mLate = M.filter(m => m.due < t0), mSoon = M.filter(m => m.due >= t0 && m.due <= in14);
+  const T = S.tasks.filter(t => ids.has(t.pj_id) && isOpenT(t)), tOd = T.filter(t => t.due_date && t.due_date < t0);
+  const R = S.risks.filter(r => ids.has(r.project_id) && r.status !== "Closed"), rHigh = R.filter(r => r.impact === "High");
+  const line = late.length || atRisk.length ? `${[late.length ? pl(late.length, "project") + " " + (late.length === 1 ? "is" : "are") + " late" : "", atRisk.length ? pl(atRisk.length, "project") + " " + (atRisk.length === 1 ? "is" : "are") + " at risk" : ""].filter(Boolean).join(" and ")}.` : A.length ? (noPlan.length === A.length ? "None of your projects has a plan yet." : "Every planned project is on track.") : "No live projects.";
+  let h = `${seesAll() ? `<div class="pj-bar">${scopeSeg()}</div>` : ""}<div class="card pj-hero"><div><h2 class="pj-hl">${esc(line)}</h2><p class="sub">${scopeAll() ? "All projects" : "Projects you manage or are on the team of"} · ${pl(A.length, "live project")}${noPlan.length ? ` · ${noPlan.length} with no plan yet` : ""}</p></div>
+    <div class="pj-hn">${[[late.length, "Late", late.length ? "bad" : ""], [atRisk.length, "At risk", atRisk.length ? "warn" : ""], [mLate.length, "Late milestones", mLate.length ? "bad" : ""], [tOd.length, "Overdue tasks", tOd.length ? "bad" : ""], [rHigh.length, "High risks open", rHigh.length ? "warn" : ""]].map(([n, l, c]) => `<div><b class="${c}">${n}</b><span>${l}</span></div>`).join("")}</div></div>`;
+  const att = [...late, ...atRisk].map(p => ({ p, s: St.get(p.id) }));
+  h += `<div class="grid2 pj-cols"><div class="card"><div class="pj-ch"><h2>Needs attention</h2></div>${att.length ? `<div class="pj-list">${att.map(({ p, s }) => `<button class="pj-it pj-btn" data-pj="open" data-id="${p.id}"><div class="pj-itm"><b>${esc(pName(p))}</b><span class="sub">${esc(reasons(s))}${p.manager ? ` · ${esc(pplName(p.manager))}` : ""}</span></div>${pill(s.health)}</button>`).join("")}</div>` : `<div class="empty">Nothing late or at risk.</div>`}</div>
+    <div class="card"><div class="pj-ch"><h2>Milestones</h2><a href="#projects" class="sub" data-pj="tab" data-v="ms">All milestones</a></div>${mLate.length || mSoon.length ? `<div class="pj-list">${[...mLate, ...mSoon].sort((a, b) => a.due.localeCompare(b.due)).slice(0, 8).map(m => msRow(m)).join("")}</div>` : `<div class="empty">No milestones late or due in the next 2 weeks.</div>`}</div></div>`;
+  /* production this month, for production projects (only people with PDT have the numbers) */
+  const PP = A.filter(p => p.pd_project_id);
+  if (PP.length && pdOk()) { const mk = t0.slice(0, 8) + "01", rows = PP.map(p => { const m = monthly(p); return { p, r: m && m.find(x => x.month === mk) }; }).filter(x => x.r && x.r.target);
+    h += `<div class="card pj-pdc"><div class="pj-ch"><h2>Production this month</h2><span class="sub">From PDT</span></div>${!PD.data() ? `<div class="empty">Loading production numbers…</div>` : rows.length ? `<div class="tw"><table class="t pj-mt"><thead><tr><th>Project</th><th class="n">Target</th><th class="n">Produced</th><th class="n">Dispatched</th><th style="min-width:140px">Dispatched of target</th></tr></thead><tbody>${rows.sort((a, b) => a.r.disp / a.r.target - b.r.disp / b.r.target).map(({ p, r }) => { const pc = Math.round(r.disp * 100 / r.target); return `<tr><td><a href="#projects" data-pj="open" data-id="${p.id}">${esc(p.code || pName(p))}</a></td><td class="n">${nf(r.target)}</td><td class="n">${nf(r.prod)}</td><td class="n">${nf(r.disp)}</td><td><span class="pj-mb"><span class="prog"><i style="width:${Math.min(100, pc)}%"></i></span><b>${pc}%</b></span></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">None of these projects has a PDT plan this month.</div>`}</div>`; }
+  h += `<div class="grid2 pj-cols"><div class="card"><div class="pj-ch"><h2>Open risks and issues</h2><a href="#projects" class="sub" data-pj="tab" data-v="risks">All risks</a></div>${R.length ? riskTable(R.sort((a, b) => IMP[b.impact] - IMP[a.impact] || (a.due || "9").localeCompare(b.due || "9")).slice(0, 6), true) : `<div class="empty">Nothing open.</div>`}</div>
+    <div class="card"><div class="pj-ch"><h2>Overdue tasks</h2><a href="#projects" class="sub" data-pj="tab" data-v="load">Workload</a></div>${tOd.length ? `<div class="pj-list">${tOd.sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 8).map(t => `<div class="pj-it"><div class="pj-itm"><a href="#" data-pj="otask" data-id="${t.id}"><span class="no">#${t.no}</span> ${esc(t.title)}</a><span class="sub">${esc(t.person_name || t.owner_name || "")} · ${esc(pName(pById(t.pj_id)))} · <span class="bad">${fd(t.due_date)}</span></span></div></div>`).join("")}</div>` : `<div class="empty">No overdue tasks.</div>`}</div></div>`;
+  return h;
+}
+function msRow(m, withTick) {
+  const p = pById(m.project_id), t0 = TODAY(), late = !m.done && m.due && m.due < t0, ed = canEditP(p);
+  return `<div class="pj-it">${withTick ? `<label class="chk"><input type="checkbox" data-pj="mstick" data-id="${m.id}"${m.done ? " checked" : ""}${ed ? "" : " disabled"} aria-label="Done"></label>` : `<span class="pj-dia${m.done ? " done" : late ? " late" : ""}"></span>`}<div class="pj-itm${m.done ? " dn" : ""}"><b>${esc(m.name)}</b><span class="sub"><a href="#projects" data-pj="open" data-id="${p.id}">${esc(pName(p))}</a></span></div><span class="pj-md ${late ? "bad" : ""}">${m.due ? fd(m.due) : "No date"}${late ? `<em>${dd(m.due, t0)} d late</em>` : !m.done && m.due ? `<em>in ${dd(t0, m.due)} d</em>` : ""}</span></div>`;
+}
+function vMs() {
+  const ids = new Set(scoped().map(p => p.id)), t0 = TODAY(), M = S.ms.filter(m => ids.has(m.project_id)).sort((a, b) => (a.due || "9").localeCompare(b.due || "9"));
+  const wk = addD(t0, 7), mo = addD(t0, 30);
+  const G = [["Late", M.filter(m => !m.done && m.due && m.due < t0)], ["This week", M.filter(m => !m.done && m.due && m.due >= t0 && m.due <= wk)], ["Next 30 days", M.filter(m => !m.done && m.due && m.due > wk && m.due <= mo)], ["Later", M.filter(m => !m.done && m.due && m.due > mo)], ["No date", M.filter(m => !m.done && !m.due)]];
+  const done = M.filter(m => m.done).sort((a, b) => (b.done_on || "").localeCompare(a.done_on || ""));
+  let h = seesAll() ? `<div class="pj-bar">${scopeSeg()}</div>` : "";
+  if (!M.length) return h + `<div class="card"><div class="empty">${scoped().length ? "No milestones yet. Add them on each project." : noneYet()}</div></div>`;
+  h += G.filter(([, L]) => L.length).map(([l, L]) => `<div class="card pj-msg"><div class="pj-ch"><h2${l === "Late" ? ' class="bad"' : ""}>${l} <span class="sub">${L.length}</span></h2></div><div class="pj-list">${L.map(m => msRow(m, true)).join("")}</div></div>`).join("");
+  if (done.length) h += `<details class="card pj-nodc"><summary>Done <span class="sub">${done.length}</span></summary><div class="pj-list">${done.map(m => msRow(m, true)).join("")}</div></details>`;
+  return h;
+}
+function riskTable(R, showProj) {
+  const t0 = TODAY();
+  return `<div class="pj-list">${R.map(r => { const p = pById(r.project_id), late = r.status !== "Closed" && r.due && r.due < t0; return `<button class="pj-it pj-btn pj-risk${r.status === "Closed" ? " dn" : ""}" data-pj="risk" data-id="${r.id}"><span class="pj-imp ${r.impact.toLowerCase()}" title="${r.impact} impact">${r.impact[0]}</span><div class="pj-itm"><b>${esc(r.title)}</b><span class="sub">${[r.kind, showProj ? pName(p) : "", r.owner ? pplName(r.owner) : "No owner", r.status].filter(Boolean).map(esc).join(" · ")}${r.due ? ` · <span class="${late ? "bad" : ""}">${fd(r.due)}</span>` : ""}</span></div></button>`; }).join("")}</div>`;
+}
+function vRisks() {
+  const ids = new Set(scoped().map(p => p.id)), all = S.risks.filter(r => ids.has(r.project_id)), f = S.rf || "open";
+  const R = all.filter(r => f === "all" || (f === "open" ? r.status !== "Closed" : r.status === "Closed")).sort((a, b) => (a.status === "Closed") - (b.status === "Closed") || IMP[b.impact] - IMP[a.impact] || (a.due || "9").localeCompare(b.due || "9"));
+  const n = k => all.filter(r => k === "all" || (k === "open" ? r.status !== "Closed" : r.status === "Closed")).length;
+  let h = seesAll() ? `<div class="pj-bar">${scopeSeg()}</div>` : "";
+  h += `<div class="pj-bar"><div class="seg">${[["open", "Open"], ["closed", "Closed"], ["all", "All"]].map(([k, l]) => `<button class="${f === k ? "on" : ""}" data-pj="rf" data-v="${k}">${l}<span>${n(k)}</span></button>`).join("")}</div>${scoped().length ? `<button class="btn pri" data-pj="addrisk">${ic("plus")} Raise a risk or issue</button>` : ""}</div>`;
+  return h + `<div class="card">${R.length ? riskTable(R, true) : `<div class="empty">${!scoped().length ? noneYet() : f === "open" ? "Nothing open. Raise anything that could stop a project, with an owner and a date." : "Nothing here."}</div>`}</div>`;
+}
+function vLoad() {
+  const ids = new Set(scoped().map(p => p.id)), t0 = TODAY(), wk = addD(t0, 7), T = S.tasks.filter(t => ids.has(t.pj_id) && isOpenT(t));
+  const by = new Map(); T.forEach(t => { const k = t.person_name || t.owner_name || "Unassigned", r = by.get(k) || { name: k, open: 0, od: 0, wk: 0, P: new Map() }; r.open++; if (t.due_date && t.due_date < t0) r.od++; else if (t.due_date && t.due_date <= wk) r.wk++; r.P.set(t.pj_id, (r.P.get(t.pj_id) || 0) + 1); by.set(k, r); });
+  const L = [...by.values()].sort((a, b) => b.od - a.od || b.open - a.open), mx = Math.max(1, ...L.map(r => r.open));
+  let h = seesAll() ? `<div class="pj-bar">${scopeSeg()}</div>` : "";
+  if (!L.length) return h + `<div class="card"><div class="empty">${scoped().length ? "No open tasks are linked to your projects yet. Add them from a project, or pick the project on a task in TT." : noneYet()}</div></div>`;
+  return h + `<div class="card pj-tbl"><div class="pj-wh"><span>Person</span><span>Open tasks</span><span class="n">Overdue</span><span class="n">Due in 7 days</span><span>Projects</span></div>
+    ${L.map(r => `<div class="pj-wr"><b>${esc(r.name)}</b><span class="pj-wb"><span class="prog"><i style="width:${Math.round(r.open * 100 / mx)}%"></i>${r.od ? `<i class="od" style="width:${Math.round(r.od * 100 / mx)}%"></i>` : ""}</span><b>${r.open}</b></span><span class="n${r.od ? " bad" : ""}">${r.od || "-"}</span><span class="n">${r.wk || "-"}</span><span class="pj-wp">${[...r.P.entries()].map(([id, n]) => `<button class="tag" data-pj="open" data-id="${id}">${esc((pById(id) || {}).code || pName(pById(id)))} ${n}</button>`).join("")}</span></div>`).join("")}</div>`;
+}
+function riskForm(r, pid) {
+  const d = r || { kind: "Issue", impact: "Medium", status: "Open" }, people = (TT().people() || []).filter(x => x.email).sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email));
+  const P = scoped().filter(live).sort((a, b) => pName(a).localeCompare(pName(b))), ed = !r || canEditP(pById(r.project_id)) || r.owner === meId() || r.created_by === meId();
+  TT().openModal(r ? "Risk or issue" : "Raise a risk or issue", `<div class="fgrid">
+    ${field("What is it", `<input id="rf-title" maxlength="200" value="${esc(d.title || "")}" placeholder="e.g. PCB supplier slipping by 2 weeks"${ed ? "" : " disabled"}>`, 1)}
+    ${field("Project", r || pid ? `<input value="${esc(pName(pById(r ? r.project_id : pid)))}" disabled>` : `<select id="rf-proj">${opt(P.map(x => [x.id, pName(x)]), "", "Choose")}</select>`, 1)}
+    ${field("Type", `<select id="rf-kind"${ed ? "" : " disabled"}>${opt([["Issue", "Issue (happening now)"], ["Risk", "Risk (could happen)"]], d.kind)}</select>`)}
+    ${field("Impact", `<select id="rf-imp"${ed ? "" : " disabled"}>${opt([["High", "High"], ["Medium", "Medium"], ["Low", "Low"]], d.impact)}</select>`)}
+    ${field("Owner", `<select id="rf-owner"${ed ? "" : " disabled"}>${opt(people.map(x => [x.id, x.full_name || x.email]), d.owner, "Nobody yet")}</select>`)}
+    ${field("Resolve by", `<input type="date" id="rf-due" value="${esc(d.due || "")}"${ed ? "" : " disabled"}>`)}
+    ${field("Status", `<select id="rf-status"${ed ? "" : " disabled"}>${opt(["Open", "In progress", "Closed"].map(x => [x, x]), d.status)}</select>`)}
+    ${field("Notes", `<textarea id="rf-note" rows="3" maxlength="2000" placeholder="Impact, what is being done, what is needed"${ed ? "" : " disabled"}>${esc(d.note || "")}</textarea>`, 1)}</div>`,
+    `${ed ? `<button class="btn pri" data-pj="rsave">${r ? "Save" : "Raise it"}</button>` : ""}<button class="btn" data-act="mclose">${ed ? "Cancel" : "Close"}</button>${r && canEditP(pById(r.project_id)) ? `<button class="btn danger" data-pj="rdel" style="margin-left:auto">Delete</button>` : ""}`);
+  S.form = { kind: "r", id: r ? r.id : null, pid: r ? r.project_id : pid || null };
+  setTimeout(() => $("#rf-title") && !r && $("#rf-title").focus(), 50);
+}
+
 /* ---------- forms ---------- */
 const field = (lab, inner, w) => `<label class="f${w ? " w" : ""}">${lab}${inner}</label>`;
 const opt = (L, cur, none) => (none != null ? `<option value="">${none}</option>` : "") + L.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(cur ?? "") ? " selected" : ""}>${esc(l)}</option>`).join("");
 function projForm(p) {
-  const d = p || { status: "Active", start_date: TODAY() }, people = (TT().people() || []).filter(x => x.email).sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email));
+  const d = p || { status: "Active", start_date: TODAY(), team: [] }, people = (TT().people() || []).filter(x => x.email).sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email));
+  const boss = canAdd(), lock = p && p.pd_project_id && !boss ? " disabled" : "", team = new Set(d.team || []);
   TT().openModal(p ? "Edit project" : "New project", `<div class="fgrid">
-    ${field("Project name", `<input id="pf-name" maxlength="160" value="${esc(d.name || "")}" placeholder="e.g. River 3.3 kW offboard charger">`, 1)}
-    ${field("Project code", `<input id="pf-code" maxlength="80" value="${esc(d.code || "")}" placeholder="Needed for production projects">`)}
-    ${field("Customer", `<input id="pf-cust" value="${esc(d.customer || "")}">`)}
+    ${field("Project name", `<input id="pf-name" maxlength="160" value="${esc(d.name || "")}" placeholder="e.g. River 3.3 kW offboard charger"${lock}>`, 1)}
+    ${field("Project code", `<input id="pf-code" maxlength="80" value="${esc(d.code || "")}" placeholder="Needed for production projects"${lock}>`)}
+    ${field("Customer", `<input id="pf-cust" value="${esc(d.customer || "")}"${lock}>`)}
     ${field("Status", `<select id="pf-status">${opt(ST.map(x => [x, x]), d.status)}</select>`)}
-    ${field("Project manager", `<select id="pf-mgr">${opt(people.map(x => [x.id, x.full_name || x.email]), d.manager, "Nobody yet")}</select>`)}
+    ${field("Project manager", `<select id="pf-mgr"${boss ? "" : " disabled"}>${opt(people.map(x => [x.id, x.full_name || x.email]), d.manager, "Nobody yet")}</select>`)}
     ${field("Start", `<input type="date" id="pf-start" value="${esc(d.start_date || "")}">`)}
     ${field("Target end", `<input type="date" id="pf-end" value="${esc(d.end_date || "")}">`)}
     ${field("Goal", `<textarea id="pf-goal" rows="2" maxlength="4000" placeholder="What done looks like">${esc(d.goal || "")}</textarea>`, 1)}</div>
-    ${d.pd_project_id ? `<p class="sub" style="margin:12px 0 0">This is a production project. Name, code and customer changes also change it in PDT.</p>` : `<label class="chk" style="margin-top:12px"><input type="checkbox" id="pf-prod"> Production project: also add it to PDT so it can be planned there</label>`}`,
-    `<button class="btn pri" data-pj="psave">${p ? "Save" : "Create project"}</button><button class="btn" data-act="mclose">Cancel</button>${p && !p.pd_project_id ? `<button class="btn danger" data-pj="pdel" style="margin-left:auto">Delete</button>` : ""}`);
+    <div class="f w pj-tf"><span>Team <em class="sub">They see this project in PJT</em></span><input id="pf-tq" placeholder="Search people" autocomplete="off"><div class="pj-tl">${people.map(x => `<label class="chk" data-tfrow="${esc((x.full_name + " " + x.email).toLowerCase())}"><input type="checkbox" data-team="${x.id}"${team.has(x.id) ? " checked" : ""}> ${esc(x.full_name || x.email)}</label>`).join("")}</div></div>
+    ${d.pd_project_id ? `<p class="sub" style="margin:12px 0 0">${boss ? "This is a production project. Name, code and customer changes also change it in PDT." : "Production project: name, code and customer are changed in PDT."}</p>` : boss ? `<label class="chk" style="margin-top:12px"><input type="checkbox" id="pf-prod"> Production project: also add it to PDT so it can be planned there</label>` : ""}`,
+    `<button class="btn pri" data-pj="psave">${p ? "Save" : "Create project"}</button><button class="btn" data-act="mclose">Cancel</button>${p && !p.pd_project_id && boss ? `<button class="btn danger" data-pj="pdel" style="margin-left:auto">Delete</button>` : ""}`);
   S.form = { kind: "p", id: p ? p.id : null };
   setTimeout(() => $("#pf-name") && $("#pf-name").focus(), 50);
 }
@@ -266,7 +362,7 @@ const errOf = e => String((e && e.message) || e || "").replace(/^PJT: /, "");
 async function run(fn, okMsg) { try { await fn(); if (okMsg) toast(okMsg); await load(true); return true; } catch (e) { toast(errOf(e)); return false; } }
 
 /* ---------- clicks ---------- */
-function go(k) { S.sel = null; if (k === "list" || k === "timeline") { S.tab = k; ls.set("pj-tab", k); } TT().render(); scrollTo(0, 0); }
+function go(k) { S.sel = null; if (TABS.some(([x]) => x === k)) { S.tab = k; ls.set("pj-tab", k); } TT().render(); scrollTo(0, 0); }
 function openP(id) { TT().pushHist({ pj: { tab: S.tab, sel: id } }); S.sel = id; TT().render(); scrollTo(0, 0); }
 document.addEventListener("click", async e => {
   const a = e.target.closest && e.target.closest("[data-pj]"); if (!a) return;
@@ -274,6 +370,16 @@ document.addEventListener("click", async e => {
   if (a.tagName === "A" || k === "otask") e.preventDefault();
   if (k === "tab") { const same = S.tab === a.dataset.v && !S.sel; if (!same) TT().pushHist({ pj: { tab: a.dataset.v, sel: null } }); S.sel = null; S.tab = a.dataset.v; ls.set("pj-tab", S.tab); TT().render(); scrollTo(0, 0); return; }
   if (k === "retry") { S.failed = ""; load(); return; }
+  if (k === "scope") { S.scope = a.dataset.v; ls.set("pj-scope", S.scope); TT().render(); return; }
+  if (k === "rf") { S.rf = a.dataset.v; TT().render(); return; }
+  if (k === "addrisk") { riskForm(null, p ? p.id : null); return; }
+  if (k === "risk" && id) { const r = S.risks.find(x => x.id === id); if (r) riskForm(r); return; }
+  if (k === "rsave") { const f = S.form, v = x => ($(x) || {}).value || "", title = v("#rf-title").trim(); if (!title) { toast("Say what the risk or issue is"); $("#rf-title").focus(); return; }
+    const pid = f.pid || +v("#rf-proj") || null; if (!pid) { toast("Choose the project"); return; }
+    const row = { id: f.id || undefined, title, kind: v("#rf-kind"), impact: v("#rf-imp"), owner: v("#rf-owner") || null, due: v("#rf-due") || null, status: v("#rf-status"), note: v("#rf-note").trim() };
+    if (!f.id) row.project_id = pid;
+    a.disabled = true; if (await run(() => api().pjSaveRisk(row), f.id ? "Saved" : "Raised")) { TT().closeModal(); S.form = null; } else a.disabled = false; return; }
+  if (k === "rdel") { const r = S.risks.find(x => x.id === (S.form || {}).id); if (!r) return; TT().closeModal(); if (await confirmBox("Delete this?", `${esc(r.title)} will be deleted. Closing it keeps the record.`, "Delete")) await run(() => api().pjDelRisk(r.id), "Deleted"); return; }
   if (k === "filt") { S.filt = a.dataset.v; ls.set("pj-filt", S.filt); TT().render(); return; }
   if (k === "zoom") { const sc = a.closest(".pj-gcard") && a.closest(".pj-gcard").querySelector(".gt"), r = sc ? sc.scrollLeft / Math.max(1, sc.scrollWidth) : null; S.zoom = a.dataset.v; ls.set("pj-zoom", S.zoom); TT().render(); if (r != null) { const n = $(".pj-gcard .gt"); if (n) n.scrollLeft = r * n.scrollWidth; } return; }
   if (k === "open" && id) { openP(id); return; }
@@ -281,10 +387,10 @@ document.addEventListener("click", async e => {
   if (k === "new") { projForm(null); return; }
   if (k === "edit" && p) { projForm(p); return; }
   if (k === "addphase" && p) { phaseForm(null, p.id); return; }
-  if (k === "phase" && id) { const f = S.phases.find(x => x.id === id); if (f && canEdit()) phaseForm(f, f.project_id); return; }
+  if (k === "phase" && id) { const f = S.phases.find(x => x.id === id); if (f && canEditP(pById(f.project_id))) phaseForm(f, f.project_id); return; }
   if (k === "addms" && p) { msForm(null, p.id); return; }
-  if (k === "ms" && id) { const m = S.ms.find(x => x.id === id); if (m && canEdit()) msForm(m, m.project_id); return; }
-  if (k === "mstick" && id) { const m = S.ms.find(x => x.id === id); if (!m || !canEdit()) return; const v = a.checked; m.done = v; await run(() => api().pjSaveMs({ id, done: v })); return; }
+  if (k === "ms" && id) { const m = S.ms.find(x => x.id === id); if (m && canEditP(pById(m.project_id))) msForm(m, m.project_id); return; }
+  if (k === "mstick" && id) { const m = S.ms.find(x => x.id === id); if (!m || !canEditP(pById(m.project_id))) return; const v = a.checked; m.done = v; await run(() => api().pjSaveMs({ id, done: v })); return; }
   if (k === "otask" && id) { if (TT().tById(id)) TT().openTask(id); else { const t = S.tasks.find(x => x.id === id); toast(t ? `#${t.no} is in ${t.owner_name || "another"}'s tracker. Ask them for an update.` : "That task is not available"); } return; }
   if (k === "task" && p) { if (!TT().canTasks()) return toast("You cannot create tasks"); TT().openTask(null, { pj_id: p.id, pj_phase_id: +a.dataset.phase || null }); return; }
   if (k === "link" && p) { linkForm(p); return; }
@@ -300,8 +406,10 @@ document.addEventListener("click", async e => {
     if (prod && !code) { toast("A production project needs a code. PDT lists projects by code"); $("#pf-code").focus(); return; }
     const st = v("#pf-start") || null, en = v("#pf-end") || null; if (st && en && en < st) { toast("The target end is before the start"); return; }
     const cur = S.form && S.form.id ? pById(S.form.id) : null;
-    if (cur && cur.pd_project_id && !code) { toast("A production project needs its code"); return; }
-    const row = { id: cur ? cur.id : undefined, name: name || null, code: code || null, customer: v("#pf-cust").trim() || null, status: v("#pf-status"), manager: v("#pf-mgr") || null, start_date: st, end_date: en, goal: v("#pf-goal").trim() };
+    if (cur && cur.pd_project_id && !code && !$("#pf-code").disabled) { toast("A production project needs its code"); return; }
+    const row = { id: cur ? cur.id : undefined, status: v("#pf-status"), start_date: st, end_date: en, goal: v("#pf-goal").trim(), team: $$("[data-team]").filter(x => x.checked).map(x => x.dataset.team) };
+    if (!$("#pf-name").disabled) Object.assign(row, { name: name || null, code: code || null, customer: v("#pf-cust").trim() || null });
+    if (canAdd()) row.manager = v("#pf-mgr") || null;
     a.disabled = true;
     try { const r = await api().pjSave(row); let msg = cur ? "Project saved" : "Project created";
       if (prod) { try { await api().pjMakeProd(r.id); msg += " and added to PDT"; if (window.PD && PD.reload) PD.reload(); } catch (err) { msg = `Project created, but not added to PDT: ${errOf(err)}`; } }
@@ -325,6 +433,7 @@ document.addEventListener("click", async e => {
 });
 document.addEventListener("input", e => {
   if (e.target.id === "pj-q") { S.q = e.target.value; const pos = e.target.selectionStart; S.force = true; try { TT().render(); } finally { S.force = false; } const i = $("#pj-q"); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }
+  if (e.target.id === "pf-tq") { const q = e.target.value.trim().toLowerCase(); $$("[data-tfrow]").forEach(r => r.hidden = q && !r.dataset.tfrow.includes(q)); }
   if (e.target.id === "pl-q") { const q = e.target.value.trim().toLowerCase(); $$("[data-plrow]").forEach(r => r.hidden = q && !r.dataset.plrow.includes(q)); }
   if (e.target.id === "ff-prog") { const o = $("#ff-pv"); if (o) o.textContent = e.target.value + "%"; }
 });

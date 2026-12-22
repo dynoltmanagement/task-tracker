@@ -1756,6 +1756,41 @@ html:root body[data-part=projects] .btn.pri{background:var(--brand-ink)!importan
 html:root[data-mode=dark] body[data-part=projects] .btn.pri{background:var(--brand)!important;border-color:var(--brand)!important;color:#0C0F16!important}
 html:root body[data-part=projects] .pj-lr{padding-top:13px;padding-bottom:13px}
 html:root body[data-part=projects] .prog i{background:var(--brand)}
+
+/* PJT dashboard and sections */
+.pj-hero{display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap}
+.pj-hl{font-size:26px;line-height:1.2;letter-spacing:-.02em;max-width:620px}
+.pj-hero p{margin:8px 0 0}
+.pj-hn{display:flex;gap:0;flex-wrap:wrap}
+.pj-hn div{display:flex;flex-direction:column;padding:0 18px;border-left:1px solid var(--line);min-width:92px}
+.pj-hn b{font-size:30px;font-weight:700;line-height:1.1}.pj-hn span{font-size:12px;color:var(--mute)}
+.pj-hn b.warn{color:#a56700}[data-mode=dark] .pj-hn b.warn{color:#f0b44c}
+.pj-btn{width:100%;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:8px}
+.pj-btn:hover{background:var(--soft)}
+.pj-list .pj-btn{padding-left:6px;padding-right:6px}
+.pj-dia{width:10px;height:10px;transform:rotate(45deg);border-radius:2px;background:var(--ink);flex:none;margin:0 4px}
+.pj-dia.late{background:#d64545}.pj-dia.done{background:#1f9d55}
+.pj-md{font-size:12.5px;text-align:right;white-space:nowrap;display:flex;flex-direction:column;align-items:flex-end}
+.pj-md em{font-style:normal;font-size:11px;color:var(--mute);font-weight:400}
+.pj-imp{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none}
+.pj-imp.high{background:#fde6e3;color:#b42f28}.pj-imp.medium{background:#fff1d6;color:#8a5300}.pj-imp.low{background:var(--soft);color:var(--mute)}
+[data-mode=dark] .pj-imp.high{background:#3a1513;color:#ff8a80}[data-mode=dark] .pj-imp.medium{background:#3a2a0c;color:#ffc24d}
+.pj-risk.dn b{color:var(--mute);text-decoration:line-through}
+.pj-rc{margin-top:16px}
+.pj-msg{margin-bottom:14px}.pj-msg h2.bad{color:#c23434}
+.pj-scope button span,.pj-bar .seg button span{margin-left:6px}
+.pj-team{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px}.pj-team .sub{margin-right:4px}
+.pj-tf{margin-top:14px;display:flex;flex-direction:column;gap:6px}.pj-tf em{font-style:normal;font-weight:400}
+.pj-tl{max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px 10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:2px 12px}
+.pj-tl .chk{padding:5px 0}
+.pj-wh,.pj-wr{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(160px,1.6fr) 80px 100px minmax(160px,2fr);gap:14px;align-items:center;padding:10px 18px}
+.pj-wh{font-size:12px;color:var(--mute);font-weight:600;border-bottom:1px solid var(--line)}
+.pj-wr{border-bottom:1px solid var(--line)}.pj-wr:last-child{border-bottom:0}
+.pj-wh .n,.pj-wr .n{text-align:right}
+.pj-wb{display:flex;align-items:center;gap:8px}.pj-wb .prog{flex:1;margin:0;position:relative}.pj-wb .prog i.od{position:absolute;left:0;top:0;bottom:0;background:#d64545}
+.pj-wp{display:flex;flex-wrap:wrap;gap:4px}.pj-wp .tag{border:0;cursor:pointer;font:inherit;font-size:12px}
+@media(max-width:900px){.pj-hn div{padding:0 12px;min-width:0}.pj-hn b{font-size:24px}.pj-wh{display:none}.pj-wr{grid-template-columns:1fr auto auto;gap:6px 12px;padding:12px 16px}.pj-wr .pj-wb{grid-column:1/-1;grid-row:2}.pj-wr .pj-wp{grid-column:1/-1}}
+@media(max-width:700px){.pj-hl{font-size:21px}.pj-hn{width:100%;display:grid;grid-template-columns:repeat(3,1fr);row-gap:12px}.pj-hn div{border-left:0;padding:0}}
 </style>
 </head>
 <body>
@@ -1815,9 +1850,9 @@ html:root body[data-part=projects] .prog i{background:var(--brand)}
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261222163028"></script>
-<script src="app.js?v=20261222163028"></script>
-<script src="pjt.js?v=20261222163028"></script>
-<script src="prod.js?v=20261222163028"></script>
+<script src="pname.js?v=20261222164034"></script>
+<script src="app.js?v=20261222164034"></script>
+<script src="pjt.js?v=20261222164034"></script>
+<script src="prod.js?v=20261222164034"></script>
 </body>
 </html>
