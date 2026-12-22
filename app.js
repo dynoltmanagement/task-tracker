@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261222161208";
+const TT_VERSION = "20261222161835";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -954,7 +954,7 @@ const isStandalone = () => { try { return matchMedia("(display-mode: standalone)
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 function paintInstall() { const hide = isStandalone(); $$("[data-act=install]").forEach(b => { b.hidden = hide; }); }
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; paintInstall(); });
-window.addEventListener("appinstalled", () => { installEvt = null; paintInstall(); closeModal(); toast("App installed. Open Dynolt Tracker from your home screen or apps list."); });
+window.addEventListener("appinstalled", () => { installEvt = null; paintInstall(); closeModal(); if (me) render(); toast("App installed. Open Dynolt Tracker from your home screen or apps list."); });
 if ("serviceWorker" in navigator && location.protocol === "https:") window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 async function installApp() {
   if (isStandalone()) return toast("You are already using the app");
@@ -1257,12 +1257,19 @@ function viewProfile() {
     ${me.has_user ? `<div class="f w" style="margin-top:16px"><span>Username for signing in</span>${allow("change_username") ? `<div class="row nowrap"><input id="a-user" value="${esc(me.username || "")}" autocapitalize="none" spellcheck="false" aria-label="Username"><button class="btn" data-act="saveuser">Save username</button></div>` : `<input value="${esc(me.username || "")}" disabled aria-label="Username">`}</div>
     <p class="sub" style="margin:6px 0 0">Sign in with this or your email.${allow("change_username") ? " 3 to 30 letters, numbers, dots, dashes or underscores." : " Ask your admin to change it."}</p>` : ""}</div>
   </div><div class="stack">
+  ${appCard()}
   ${emailCard}
   ${allow("change_password") ? `<div class="card"><h2>Change password</h2><div class="fgrid"><label class="f w">Current password<input type="password" id="a-p0" autocomplete="current-password"></label><label class="f">New password<input type="password" id="a-p1" autocomplete="new-password"></label><label class="f">Repeat it<input type="password" id="a-p2" autocomplete="new-password"></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savepw">Change password</button><span class="sub" style="font-size:12.5px">Forgot it? Sign out and use "Forgot password?"</span></div></div>` : `<div class="card"><h2>Password</h2><p class="sub" style="margin:-4px 0 0">To change your password, ask your admin.</p></div>`}
   ${allow("delete_account") ? `<div class="card danger-zone"><h2>Delete my account</h2><p class="sub" style="margin:-4px 0 10px">Removes your login and your whole tracker for good: tasks, team list, categories, templates and their history. Download a backup first if you may need any of it.</p>
     <button class="btn danger" data-act="delacct">${ic("x")} Delete my account</button></div>` : ""}
   </div></div>`;
+}
+/* the app is not installed on this device: offer it in My profile and Settings */
+function appCard() {
+  if (isStandalone() || !allow("install")) return "";
+  return `<div class="card appcard"><div class="iapp"><img src="icon-192.png" alt="" width="52" height="52"><div><h2 style="margin:0 0 2px">Download the app</h2><div class="sub">The app is not installed on this device. Installed, Dynolt Tracker opens in its own window with its own icon, and updates itself.</div></div></div>
+    <button class="btn pri" data-act="install" style="margin-top:14px">${ic("dl")} Download the app</button></div>`;
 }
 function notifCard() {
   const has = "Notification" in window, perm = has ? Notification.permission : "unsupported";
@@ -1279,7 +1286,7 @@ function viewSettings() {
   <div class="card" id="catcard"><h2>Categories</h2><div class="row" style="gap:6px">${cats.map(c => `<span class="tag" style="padding:4px 4px 4px 10px;gap:4px">${esc(c.name)} <button class="btn icon ghost sm" style="width:24px;min-height:24px" data-delcat="${c.id}" aria-label="Remove ${esc(c.name)}">${ic("x")}</button></span>`).join("") || `<span class="sub">No categories yet.</span>`}</div>
     <div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="a-cat" placeholder="New category, e.g. CQA"><button class="btn" data-act="addcat">Add</button></div></div>
   ${allow("notifications") ? notifCard() : ""}</div>
-  <div class="stack"><div class="card" id="data"><h2>Your data</h2><p class="sub" style="margin-top:-4px">Download a full backup now and then and keep it somewhere safe, such as OneDrive. If anything is ever lost, use <b>Restore from backup</b> with that file.</p>
+  <div class="stack">${appCard()}<div class="card" id="data"><h2>Your data</h2><p class="sub" style="margin-top:-4px">Download a full backup now and then and keep it somewhere safe, such as OneDrive. If anything is ever lost, use <b>Restore from backup</b> with that file.</p>
     <div class="row"><button class="btn pri" data-act="backup">${ic("xls")} Download full backup</button><button class="btn" data-act="restore">${ic("up")} Restore from backup</button><button class="btn" data-act="export">${ic("xls")} Custom Excel export</button><button class="btn" data-act="import">${ic("up")} Import from Excel</button></div>${impUndoCard()}</div>
   <div class="card"><h2>How it works</h2><ol style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.7">
     <li>Your tracker is private. A person sees a task only when you tick "can see this task", and a checklist item only when you turn on its eye.</li>
