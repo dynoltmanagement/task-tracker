@@ -24,7 +24,7 @@ const nf = n => Math.round(num(n)).toLocaleString("en-IN");
 const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const ST = ["Planning", "Active", "On hold", "Done", "Cancelled"];
 
-const S = { loaded: false, loading: false, failed: "", projects: [], phases: [], plans: [], openPl: new Map(), ms: [], tasks: [], risks: [], tab: ls.get("pj-tab") || "dash", sel: null, scope: ls.get("pj-scope") || "",
+const S = { loaded: false, loading: false, failed: "", projects: [], phases: [], plans: [], items: [], ptab: "over", openPl: new Map(), ms: [], tasks: [], risks: [], tab: ls.get("pj-tab") || "dash", sel: null, scope: ls.get("pj-scope") || "",
   filt: ls.get("pj-filt") || "live", q: "", zoom: ls.get("pj-zoom") || "month", sub: false, form: null };
 const meId = () => (TT().me() || {}).id;
 const canAdd = () => allow("pj_edit");                                   /* adds projects for anyone and picks their managers */
@@ -47,6 +47,7 @@ const stepsOf = id => S.phases.filter(f => f.plan_id === id).sort((a, b) => (a.s
 const phName = f => { const x = f && f.plan_id && S.plans.find(y => y.id === f.plan_id); return f ? (x ? `${x.name}: ` : "") + f.name : ""; };
 /* days a step finished late, or is late by today */
 const lateBy = f => !f.end_date ? 0 : Math.max(0, f.progress >= 100 ? (f.act_end ? dd(f.end_date, f.act_end) : 0) : dd(f.end_date, TODAY()));
+const wasEnd = f => f.base_end && f.end_date && f.base_end !== f.end_date ? `<div class="sub">first planned to end ${fd(f.base_end)}</div>` : "";
 const plOpen = (x, n) => S.openPl.has(x.id) ? S.openPl.get(x.id) : n === 1;
 function planStat(x) {
   const F = stepsOf(x.id), w = f => f.start_date && f.end_date ? dd(f.start_date, f.end_date) + 1 : 1, ds = k => F.map(f => f[k]).filter(Boolean).sort();
@@ -64,7 +65,7 @@ async function load(silent) {
   if (S.loading) return; S.loading = true;
   try {
     const d = await api().pjLoad();
-    S.projects = d.projects || []; S.phases = d.phases || []; S.plans = d.plans || []; S.ms = d.milestones || []; S.tasks = d.tasks || []; S.risks = d.risks || []; S.pdSpan = new Map((d.span || []).map(x => [x.pj_id, x])); S.pdRows = d.pdPlans || [];
+    S.projects = d.projects || []; S.phases = d.phases || []; S.plans = d.plans || []; S.items = d.items || []; S.ms = d.milestones || []; S.tasks = d.tasks || []; S.risks = d.risks || []; S.pdSpan = new Map((d.span || []).map(x => [x.pj_id, x])); S.pdRows = d.pdPlans || [];
     S.loaded = true; S.failed = "";
   } catch (e) { S.failed = (e && e.message) || "Could not load projects"; if (!silent) toast(S.failed); }
   S.loading = false;
@@ -106,8 +107,9 @@ function stats(p) {
   let pdBehind = false;
   if (pp && pdOk() && live(p)) { const m = monthly(p), mk = t0.slice(0, 8) + "01", r = m && m.find(x => x.month === mk), day = +t0.slice(8), dim = new Date(+t0.slice(0, 4), +t0.slice(5, 7), 0).getDate();
     if (r && r.target > 0 && day >= 7) pdBehind = r.disp < 0.75 * r.target * day / dim; }
-  const health = !live(p) ? p.status : late ? "Late" : tOd || mLate || fLate || fBehind || pdBehind ? "At risk" : p.status === "Planning" ? "Planning" : p.status === "On hold" ? "On hold" : !planned ? "No plan" : "On track";
-  return { F, M, T, tDone, tOd, mDone, mLate, next, pct, fLate, fBehind, pdBehind, health, span };
+  const I = S.items.filter(x => x.project_id === p.id), bLate = I.filter(x => x.kind === "buy" && itLate(x)).length, cFail = I.filter(x => x.kind === "check" && x.status === "Failed").length, fc = live(p) ? forecast(p) : null;
+  const health = !live(p) ? p.status : late ? "Late" : tOd || mLate || fLate || fBehind || pdBehind || bLate || cFail || (fc && fc.over) ? "At risk" : p.status === "Planning" ? "Planning" : p.status === "On hold" ? "On hold" : !planned ? "No plan" : "On track";
+  return { F, M, T, tDone, tOd, mDone, mLate, next, pct, fLate, fBehind, pdBehind, bLate, cFail, fc, health, span };
 }
 const HK = { "No plan": "hold", "On track": "ok", "At risk": "warn", Late: "bad", Done: "done", Planning: "hold", "On hold": "hold", Cancelled: "hold" };
 const pill = h => `<span class="pj-h ${HK[h] || "hold"}">${esc(h)}</span>`;
@@ -209,13 +211,15 @@ function vTimeline() {
 function vProject(p) {
   const s = stats(p), own = canEditP(p), mg = person(p.manager), t0 = TODAY(), canT = canTask();
   const own1 = s.F.filter(f => !f.plan_id), PL = plansOf(p.id);
-  let h = `<div class="pj-bar"><button class="btn" data-pj="back">${ic("chevl")} All projects</button><span class="row" style="gap:8px">${own ? `<button class="btn" data-pj="edit">Edit</button>` : ""}${canT ? `<button class="btn pri" data-pj="task">${ic("plus")} New task</button>` : ""}</span></div>`;
-  h += `<div class="card pj-head"><div class="pj-top"><div><h2>${esc(pName(p))}</h2><div class="pj-facts">${[p.name && p.code ? `Code ${esc(p.code)}` : "", p.customer ? `Customer ${esc(p.customer)}` : "", `Status ${esc(p.status)}`, mg ? `Manager ${esc(mg.full_name || mg.email)}` : "", p.start_date ? `Start ${fd(p.start_date)}` : "", p.end_date ? `Target ${fd(p.end_date)}` : ""].filter(Boolean).map(x => `<span>${x}</span>`).join("")}</div></div>${pill(s.health)}</div>
+  let h = `<div class="pj-bar"><button class="btn" data-pj="back">${ic("chevl")} All projects</button><span class="row" style="gap:8px"><button class="btn" data-pj="report">${ic("report")} Status report</button>${own ? `<button class="btn" data-pj="edit">Edit</button>` : ""}${canT ? `<button class="btn pri" data-pj="task">${ic("plus")} New task</button>` : ""}</span></div>`;
+  h += `<div class="card pj-head"><div class="pj-top"><div><h2>${esc(pName(p))}</h2><div class="pj-facts">${[p.name && p.code ? `Code ${esc(p.code)}` : "", p.customer ? `Customer ${esc(p.customer)}` : "", `Status ${esc(p.status)}`, mg ? `Manager ${esc(mg.full_name || mg.email)}` : "", p.start_date ? `Start ${fd(p.start_date)}` : "", p.end_date ? `Target ${fd(p.end_date)}${p.base_end && p.base_end !== p.end_date ? ` (was ${fd(p.base_end)})` : ""}` : "", s.fc ? (s.fc.over ? `<b class="bad">Expected ${fd(s.fc.date)}, ${s.fc.over} d late</b>` : `Expected ${fd(s.fc.date)}`) : ""].filter(Boolean).map(x => `<span>${x}</span>`).join("")}</div></div>${pill(s.health)}</div>
     ${p.goal ? `<p class="pj-goal">${esc(p.goal)}</p>` : ""}
     <div class="pj-pbar"><div class="prog"><i style="width:${s.pct}%"></i></div><div class="pj-meta"><span>${s.F.length ? `From ${pl(s.F.length, s.F.some(f => f.plan_id) ? "step" : "phase")}` : s.T.length ? `From ${pl(s.T.length, "task")}` : pdPlan(p) ? `Planned in PDT for ${pl(pdPlan(p)[2], "month")}. Add phases to track progress here` : "Add phases to track progress"}</span><b>${s.pct}%</b></div></div>
     ${(p.team || []).length ? `<div class="pj-team"><span class="sub">Team</span>${p.team.map(id => `<span class="tag">${esc(pplName(id) || "Removed account")}</span>`).join("")}</div>` : ""}
     <div class="pj-pdl">${p.pd_project_id ? `<span class="pj-pd">PDT</span> Production project. Its plan and output come from PDT.` : canAdd() ? `Not in PDT. <button class="btn sm" data-pj="mkprod">Make it a production project</button>` : "Not a production project."}</div></div>`;
+  const hd = h; h = "";
   h += `<div class="kpis pj-kpis"><div class="kpi"><b>${s.F.filter(f => f.progress >= 100).length}/${s.F.length}</b><span>${PL.length ? "Steps done" : "Phases done"}</span></div><div class="kpi"><b>${s.T.filter(isOpenT).length}</b><span>Open tasks${s.tOd ? ` · <span class="bad">${s.tOd} overdue</span>` : ""}</span></div><div class="kpi"><b>${s.mDone}/${s.M.length}</b><span>Milestones${s.mLate ? ` · <span class="bad">${s.mLate} late</span>` : ""}</span></div><div class="kpi"><b class="pj-kn">${s.next ? esc(s.next.name) : "None"}</b><span>${s.next && s.next.due ? `Next milestone · ${fd(s.next.due)}` : "Next milestone"}</span></div></div>`;
+  const kp = h; h = "";
   /* timeline: phases with their tasks under them, then tasks with no phase, milestones as diamonds */
   const rows = [], taskRow = t => ({ label: `<a href="#" data-pj="otask" data-id="${t.id}"><span class="no">#${t.no}</span> ${esc(t.title)}</a>`, sub: esc(t.person_name || t.owner_name || ""), rc: "sm",
     start: t.start_date || t.created_on, end: t.due_date || t.completed_on || t.start_date || t.created_on, cls: "t " + (t.status === "Completed" ? "done" : isOpenT(t) && t.due_date && t.due_date < t0 ? "late" : "open"), dot: !t.due_date,
@@ -234,6 +238,7 @@ function vProject(p) {
   loose.sort((a, b) => (a.due_date || "9").localeCompare(b.due_date || "9")).forEach(t => rows.push(taskRow(t)));
   if (s.M.length) rows.push({ label: "Milestones", rc: "msr", extra: s.M.filter(m => m.due).map(m => ({ ms: m.due, cls: m.done ? "done" : m.due < t0 ? "late" : "", tip: `${m.name} · ${fd(m.due)}${m.done ? " · done" : ""}`, attrs: own ? ` data-pj="ms" data-id="${m.id}"` : "" })) });
   h += `<div class="card pj-gcard"><div class="pj-gh"><h2>Timeline</h2><span class="row" style="gap:14px">${PL.length ? `<span class="pj-key"><i class="p"></i>Planned<i class="a"></i>Actual</span>` : ""}${zoomSeg()}</span></div>${gantt(rows, [p.start_date, p.end_date])}</div>`;
+  const tl = rows.length ? h : ""; h = "";
   /* production and dispatch from PDT */
   if (p.pd_project_id) {
     const m = monthly(p), mk = t0.slice(0, 8) + "01";
@@ -241,20 +246,33 @@ function vProject(p) {
       ${m.map(r => { const pc = r.target ? Math.round(r.disp * 100 / r.target) : 0; return `<tr class="${r.month === mk ? "cur" : ""}"><td>${MON[+r.month.slice(5, 7) - 1]} ${r.month.slice(0, 4)}${r.month === mk ? ` <span class="tag">This month</span>` : ""}</td><td class="n">${nf(r.target)}</td><td class="n">${nf(r.pplan)}</td><td class="n">${nf(r.prod)}</td><td class="n">${nf(r.dplan)}</td><td class="n">${nf(r.disp)}</td><td><span class="pj-mb"><span class="prog"><i style="width:${Math.min(100, pc)}%"></i></span><b>${r.target ? pc + "%" : "-"}</b></span></td></tr>`; }).join("")}
       <tr class="tot"><td>Total</td><td class="n">${nf(sum(m.map(r => r.target)))}</td><td class="n">${nf(sum(m.map(r => r.pplan)))}</td><td class="n">${nf(sum(m.map(r => r.prod)))}</td><td class="n">${nf(sum(m.map(r => r.dplan)))}</td><td class="n">${nf(sum(m.map(r => r.disp)))}</td><td></td></tr></tbody></table></div>`}</div>`;
   }
+  const prod = h; h = "";
   /* tooling: one block per supplier chart */
   if (PL.length || own) h += `<div class="card pj-pdc"><div class="pj-ch"><h2>Tooling and parts${PL.length ? ` <span class="sub">${PL.length}</span>` : ""}</h2>${own ? `<button class="btn sm${PL.length ? "" : " pri"}" data-pj="upchart">${ic("upload")} Upload Gantt charts</button>` : ""}</div>${PL.length ? PL.map(x => planBlock(x, own, PL.length, canT)).join("") : `<div class="empty">Upload the supplier's Gantt chart (Excel, PDF or Word). Each tooling becomes steps with planned and actual dates.</div>`}</div>`;
+  const tool = h; h = "";
   /* phases, milestones, tasks */
   h += `<div class="grid2 pj-cols"><div class="card"><div class="pj-ch"><h2>Phases</h2>${own ? `<button class="btn sm" data-pj="addphase">${ic("plus")} Add phase</button>` : ""}</div>
-    ${own1.length ? `<div class="pj-list">${own1.map(f => { const n = s.T.filter(t => t.pj_phase_id === f.id), late = f.progress < 100 && f.end_date && f.end_date < t0; return `<div class="pj-it"><div class="pj-itm">${own ? `<a href="#" data-pj="phase" data-id="${f.id}"><b>${esc(f.name)}</b></a>` : `<b>${esc(f.name)}</b>`}<span class="sub">${[f.start_date || f.end_date ? `${fd(f.start_date) || "?"} to ${fd(f.end_date) || "?"}` : "No dates", f.in_charge, n.length ? pl(n.length, "task") : ""].filter(Boolean).map(esc).join(" · ")}${late ? ` · <span class="bad">past end date</span>` : ""}</span></div><span class="pj-pg sm"><span class="prog"><i style="width:${f.progress}%"></i></span><b>${f.progress}%</b></span>${canT ? `<button class="pj-x" data-pj="task" data-phase="${f.id}" title="New task in this phase" aria-label="New task in ${esc(f.name)}">${ic("plus")}</button>` : ""}</div>`; }).join("")}</div>` : `<div class="empty">${own ? "Break the project into phases, e.g. Design, Sampling, PPAP, Pilot, Mass production." : "No phases yet."}</div>`}</div>
+    ${own1.length ? `<div class="pj-list">${own1.map(f => { const n = s.T.filter(t => t.pj_phase_id === f.id), late = f.progress < 100 && f.end_date && f.end_date < t0; return `<div class="pj-it"><div class="pj-itm">${own ? `<a href="#" data-pj="phase" data-id="${f.id}"><b>${esc(f.name)}</b></a>` : `<b>${esc(f.name)}</b>`}<span class="sub">${[f.start_date || f.end_date ? `${fd(f.start_date) || "?"} to ${fd(f.end_date) || "?"}` : "No dates", f.in_charge, n.length ? pl(n.length, "task") : ""].filter(Boolean).map(esc).join(" · ")}${late ? ` · <span class="bad">${lateBy(f)} d late</span>` : ""}${f.base_end && f.end_date && f.base_end !== f.end_date ? ` · was ${fd(f.base_end)}` : ""}</span></div><span class="pj-pg sm"><span class="prog"><i style="width:${f.progress}%"></i></span><b>${f.progress}%</b></span>${canT ? `<button class="pj-x" data-pj="task" data-phase="${f.id}" title="New task in this phase" aria-label="New task in ${esc(f.name)}">${ic("plus")}</button>` : ""}</div>`; }).join("")}</div>` : `<div class="empty">${own ? "Break the project into phases, e.g. Design, Sampling, PPAP, Pilot, Mass production." : "No phases yet."}</div>`}</div>
     <div class="card"><div class="pj-ch"><h2>Milestones</h2>${own ? `<button class="btn sm" data-pj="addms">${ic("plus")} Add milestone</button>` : ""}</div>
-    ${s.M.length ? `<div class="pj-list">${s.M.map(m => `<div class="pj-it"><label class="chk"><input type="checkbox" data-pj="mstick" data-id="${m.id}"${m.done ? " checked" : ""}${own ? "" : " disabled"} aria-label="Done"></label><div class="pj-itm${m.done ? " dn" : ""}">${own ? `<a href="#" data-pj="ms" data-id="${m.id}"><b>${esc(m.name)}</b></a>` : `<b>${esc(m.name)}</b>`}<span class="sub">${m.due ? `<span class="${!m.done && m.due < t0 ? "bad" : ""}">${fd(m.due)}</span>` : "No date"}${m.done && m.done_on ? ` · done ${fd(m.done_on)}` : ""}</span></div></div>`).join("")}</div>` : `<div class="empty">${own ? "Add the dates that matter: PO, FAT, PPAP approval, first dispatch." : "No milestones yet."}</div>`}</div></div>`;
+    ${s.M.length ? `<div class="pj-list">${s.M.map(m => `<div class="pj-it"><label class="chk"><input type="checkbox" data-pj="mstick" data-id="${m.id}"${m.done ? " checked" : ""}${own ? "" : " disabled"} aria-label="Done"></label><div class="pj-itm${m.done ? " dn" : ""}">${own ? `<a href="#" data-pj="ms" data-id="${m.id}"><b>${esc(m.name)}</b></a>` : `<b>${esc(m.name)}</b>`}<span class="sub">${m.due ? `<span class="${!m.done && m.due < t0 ? "bad" : ""}">${fd(m.due)}</span>${m.base_due && m.base_due !== m.due ? ` · was ${fd(m.base_due)}` : ""}` : "No date"}${m.done && m.done_on ? ` · done ${fd(m.done_on)}` : ""}</span></div></div>`).join("")}</div>` : `<div class="empty">${own ? "Add the dates that matter: PO, FAT, PPAP approval, first dispatch." : "No milestones yet."}</div>`}</div></div>`;
+  const pm = h; h = "";
   const R = S.risks.filter(r => r.project_id === p.id), ro = R.filter(r => r.status !== "Closed");
   h += `<div class="card pj-rc"><div class="pj-ch"><h2>Risks and issues${ro.length ? ` <span class="sub">${ro.length} open</span>` : ""}</h2>${canRisk(p) ? `<button class="btn sm" data-pj="addrisk">${ic("plus")} Raise</button>` : ""}</div>${R.length ? riskTable(R, false) : `<div class="empty">Nothing raised. Log blockers here so they are tracked, not lost in chats.</div>`}</div>`;
+  const rk = h; h = "";
   const open = s.T.filter(isOpenT).sort((a, b) => (a.due_date || "9").localeCompare(b.due_date || "9")), closed = s.T.filter(t => !isOpenT(t));
   const fName = id => phName(s.F.find(f => f.id === id));
   h += `<div class="card pj-tc"><div class="pj-ch"><h2>Tasks</h2><span class="row" style="gap:8px">${canT ? `<button class="btn sm" data-pj="link">Link my tasks</button><button class="btn sm pri" data-pj="task">${ic("plus")} New task</button>` : ""}</span></div>
     ${s.T.length ? `<div class="pj-list">${[...open, ...closed].map(t => `<div class="pj-it pj-tr${isOpenT(t) ? "" : " dn"}"><div class="pj-itm"><a href="#" data-pj="otask" data-id="${t.id}"><span class="no">#${t.no}</span> ${esc(t.title)}</a><span class="sub">${[t.person_name || t.owner_name, t.status, fName(t.pj_phase_id)].filter(Boolean).map(esc).join(" · ")}${t.due_date ? ` · <span class="${isOpenT(t) && t.due_date < t0 ? "bad" : ""}">${fd(t.due_date)}</span>` : ""}</span></div></div>`).join("")}</div>` : `<div class="empty">${canT ? "Add tasks here or from TT. They stay in the TT tracker of whoever adds them." : "No tasks linked yet."}</div>`}</div>`;
-  return h;
+  const tk = h, cnt = k => itemsOf(p.id, k).filter(x => KD[k].st ? itOpen(x) : false).length, bad = k => itemsOf(p.id, k).some(itLate);
+  const Tb = [["over", "Overview"], ["plan", "Plan", 0, s.fLate], ["work", "Tasks and risks", s.T.filter(isOpenT).length + ro.length, s.tOd], ["buy", "Parts", cnt("buy"), bad("buy")], ["check", "Checklist", cnt("check"), bad("check")], ["doc", "Documents", cnt("doc"), bad("doc")], ...(own ? [["cost", "Costs"]] : []), ["log", "Updates"]];
+  if (!Tb.some(([k]) => k === S.ptab)) S.ptab = "over";
+  const tabsH = `<div class="pj-tabs" role="tablist">${Tb.map(([k, l, n, b]) => `<button role="tab" aria-selected="${S.ptab === k}" class="${S.ptab === k ? "on" : ""}" data-pj="ptab" data-v="${k}">${l}${n ? `<span class="${b ? "bad" : ""}">${n}</span>` : ""}</button>`).join("")}</div>`;
+  const setup = own && !s.F.length ? `<div class="card pj-setup"><div><h2>Set up the plan</h2><p class="sub">Start with phases, milestones and a checklist, or upload the supplier's Gantt charts.</p></div><span class="row" style="gap:8px"><button class="btn pri" data-pj="setup">Use a template or copy</button><button class="btn" data-pj="upchart">${ic("upload")} Upload Gantt charts</button></span></div>` : "";
+  const logs = itemsOf(p.id, "log").sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const body = { over: () => setup + kp + `<div class="grid2 pj-cols"><div class="card"><div class="pj-ch"><h2>Late and next 7 days</h2></div>${upList(comingUp(p, 7), 10)}</div><div class="card"><div class="pj-ch"><h2>Latest updates</h2>${addBtn("log", p)}</div>${logs.length ? logList(logs.slice(0, 5)) : `<div class="empty">${KD.log.none}</div>`}</div></div>` + prod,
+    plan: () => setup + `${own && s.F.length ? `<div class="pj-bar" style="justify-content:flex-end"><button class="btn sm" data-pj="setup">Add from template</button><button class="btn sm" data-pj="rebase">Set as original plan</button></div>` : ""}` + tl + tool + pm,
+    work: () => tk + rk }[S.ptab];
+  return hd + tabsH + `<div class="pj-body">${body ? body() : vItems(p, S.ptab)}</div>`;
 }
 
 
@@ -302,26 +320,27 @@ function vTasks() {
 /* ---------- dashboard, milestones, risks, workload ---------- */
 const greet = () => { const h = new Date().getHours(), n = ((TT().me() || {}).full_name || "").split(" ")[0]; return `${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"}${n ? ", " + n : ""}`; };
 const IMP = { High: 3, Medium: 2, Low: 1 };
-function reasons(s) { return [s.health === "Late" ? "past its target date" : "", s.tOd ? pl(s.tOd, "overdue task") : "", s.mLate ? pl(s.mLate, "late milestone") : "", s.fLate ? pl(s.fLate, s.F.some(f => f.plan_id) ? "step" : "phase") + " past end date" : "", s.fBehind ? pl(s.fBehind, s.F.some(f => f.plan_id) ? "step" : "phase") + " behind schedule" : "", s.pdBehind ? "dispatch behind the PDT plan this month" : ""].filter(Boolean).join(" · "); }
+function reasons(s) { return [s.health === "Late" ? "past its target date" : "", s.tOd ? pl(s.tOd, "overdue task") : "", s.mLate ? pl(s.mLate, "late milestone") : "", s.fLate ? pl(s.fLate, s.F.some(f => f.plan_id) ? "step" : "phase") + " past end date" : "", s.fBehind ? pl(s.fBehind, s.F.some(f => f.plan_id) ? "step" : "phase") + " behind schedule" : "", s.fc && s.fc.over ? `expected ${s.fc.over} d after target` : "", s.bLate ? pl(s.bLate, "part") + " late" : "", s.cFail ? pl(s.cFail, "failed check") : "", s.pdBehind ? "dispatch behind the PDT plan this month" : ""].filter(Boolean).join(" · "); }
 function vDash() {
-  const L = scoped(), A = L.filter(live), St = new Map(A.map(p => [p.id, stats(p)])), t0 = TODAY(), in14 = addD(t0, 14);
+  const L = scoped(), A = L.filter(live), St = new Map(A.map(p => [p.id, stats(p)])), t0 = TODAY();
   if (!L.length) return `${seesAll() ? `<div class="pj-bar">${scopeSeg()}</div>` : ""}<div class="card"><div class="empty">${noneYet()}</div></div>`;
   const atRisk = A.filter(p => St.get(p.id).health === "At risk"), late = A.filter(p => St.get(p.id).health === "Late"), noPlan = A.filter(p => St.get(p.id).health === "No plan");
-  const ids = new Set(L.map(p => p.id)), M = S.ms.filter(m => ids.has(m.project_id) && !m.done && m.due), mLate = M.filter(m => m.due < t0), mSoon = M.filter(m => m.due >= t0 && m.due <= in14);
+  const ids = new Set(L.map(p => p.id)), M = S.ms.filter(m => ids.has(m.project_id) && !m.done && m.due), mLate = M.filter(m => m.due < t0);
   const T = S.tasks.filter(t => ids.has(t.pj_id) && isOpenT(t)), tOd = T.filter(t => t.due_date && t.due_date < t0);
   const R = S.risks.filter(r => ids.has(r.project_id) && r.status !== "Closed"), rHigh = R.filter(r => r.impact === "High");
   const line = late.length || atRisk.length ? `${[late.length ? pl(late.length, "project") + " " + (late.length === 1 ? "is" : "are") + " late" : "", atRisk.length ? pl(atRisk.length, "project") + " " + (atRisk.length === 1 ? "is" : "are") + " at risk" : ""].filter(Boolean).join(" and ")}.` : A.length ? (noPlan.length === A.length ? "None of your projects has a plan yet." : "Every planned project is on track.") : "No live projects.";
   let h = `${seesAll() ? `<div class="pj-bar">${scopeSeg()}</div>` : ""}<div class="card pj-hero"><div><h2 class="pj-hl">${esc(line)}</h2><p class="sub">${scopeAll() ? "All projects" : "Projects you manage or are on the team of"} · ${pl(A.length, "live project")}${noPlan.length ? ` · ${noPlan.length} with no plan yet` : ""}</p></div>
     <div class="pj-hn">${[[late.length, "Late", late.length ? "bad" : ""], [atRisk.length, "At risk", atRisk.length ? "warn" : ""], [mLate.length, "Late milestones", mLate.length ? "bad" : ""], [tOd.length, "Overdue tasks", tOd.length ? "bad" : ""], [rHigh.length, "High risks open", rHigh.length ? "warn" : ""]].map(([n, l, c]) => `<div><b class="${c}">${n}</b><span>${l}</span></div>`).join("")}</div></div>`;
+  const riskCard = `<div class="card"><div class="pj-ch"><h2>Open risks and issues</h2><a href="#projects" class="sub" data-pj="tab" data-v="risks">All risks</a></div>${R.length ? riskTable(R.sort((a, b) => IMP[b.impact] - IMP[a.impact] || (a.due || "9").localeCompare(b.due || "9")).slice(0, 6), true) : `<div class="empty">Nothing open.</div>`}</div>`;
   const att = [...late, ...atRisk].map(p => ({ p, s: St.get(p.id) }));
   h += `<div class="grid2 pj-cols"><div class="card"><div class="pj-ch"><h2>Needs attention</h2></div>${att.length ? `<div class="pj-list">${att.map(({ p, s }) => `<button class="pj-it pj-btn" data-pj="open" data-id="${p.id}"><div class="pj-itm"><b>${esc(pName(p))}</b><span class="sub">${esc(reasons(s))}${p.manager ? ` · ${esc(pplName(p.manager))}` : ""}</span></div>${pill(s.health)}</button>`).join("")}</div>` : `<div class="empty">Nothing late or at risk.</div>`}</div>
-    <div class="card"><div class="pj-ch"><h2>Milestones</h2><a href="#projects" class="sub" data-pj="tab" data-v="ms">All milestones</a></div>${mLate.length || mSoon.length ? `<div class="pj-list">${[...mLate, ...mSoon].sort((a, b) => a.due.localeCompare(b.due)).slice(0, 8).map(m => msRow(m)).join("")}</div>` : `<div class="empty">No milestones late or due in the next 2 weeks.</div>`}</div></div>`;
+    ${riskCard}</div>`;
+  const up7 = A.flatMap(p => comingUp(p, 14)).filter(x => !x.start).sort((a, b) => a.date.localeCompare(b.date));
+  if (up7.length) h += `<div class="card pj-pdc"><div class="pj-ch"><h2>Late and next 14 days</h2><span class="sub">${up7.length}</span></div>${upList(up7, 15, true)}</div>`;
   /* production this month, for production projects (only people with PDT have the numbers) */
   const PP = A.filter(p => p.pd_project_id);
   if (PP.length && pdOk()) { const mk = t0.slice(0, 8) + "01", rows = PP.map(p => { const m = monthly(p); return { p, r: m && m.find(x => x.month === mk) }; }).filter(x => x.r && x.r.target);
     h += `<div class="card pj-pdc"><div class="pj-ch"><h2>Production this month</h2><span class="sub">From PDT</span></div>${rows.length ? `<div class="tw"><table class="t pj-mt"><thead><tr><th>Project</th><th class="n">Target</th><th class="n">Produced</th><th class="n">Dispatched</th><th style="min-width:140px">Dispatched of target</th></tr></thead><tbody>${rows.sort((a, b) => a.r.disp / a.r.target - b.r.disp / b.r.target).map(({ p, r }) => { const pc = Math.round(r.disp * 100 / r.target); return `<tr><td><a href="#projects" data-pj="open" data-id="${p.id}">${esc(p.code || pName(p))}</a></td><td class="n">${nf(r.target)}</td><td class="n">${nf(r.prod)}</td><td class="n">${nf(r.disp)}</td><td><span class="pj-mb"><span class="prog"><i style="width:${Math.min(100, pc)}%"></i></span><b>${pc}%</b></span></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">None of these projects has a PDT plan this month.</div>`}</div>`; }
-  h += `<div class="grid2 pj-cols"><div class="card"><div class="pj-ch"><h2>Open risks and issues</h2><a href="#projects" class="sub" data-pj="tab" data-v="risks">All risks</a></div>${R.length ? riskTable(R.sort((a, b) => IMP[b.impact] - IMP[a.impact] || (a.due || "9").localeCompare(b.due || "9")).slice(0, 6), true) : `<div class="empty">Nothing open.</div>`}</div>
-    <div class="card"><div class="pj-ch"><h2>Overdue tasks</h2><a href="#projects" class="sub" data-pj="tab" data-v="load">Workload</a></div>${tOd.length ? `<div class="pj-list">${tOd.sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 8).map(t => `<div class="pj-it"><div class="pj-itm"><a href="#" data-pj="otask" data-id="${t.id}"><span class="no">#${t.no}</span> ${esc(t.title)}</a><span class="sub">${esc(t.person_name || t.owner_name || "")} · ${esc(pName(pById(t.pj_id)))} · <span class="bad">${fd(t.due_date)}</span></span></div></div>`).join("")}</div>` : `<div class="empty">No overdue tasks.</div>`}</div></div>`;
   return h;
 }
 function msRow(m, withTick) {
@@ -448,12 +467,152 @@ function confirmBox(title, body, ok) {
 const errOf = e => String((e && e.message) || e || "").replace(/^PJT: /, "");
 async function run(fn, okMsg) { try { await fn(); if (okMsg) toast(okMsg); await load(true); return true; } catch (e) { toast(errOf(e)); return false; } }
 
+/* ---------- parts, checklist, documents, costs and updates of a project ---------- */
+const KD = {
+  buy: { tab: "Parts", add: "Add part or order", one: "part or order", what: "Part or service", ph: "e.g. Enclosure casting", st: ["To order", "Ordered", "Partly received", "Received"], done: ["Received"], due: "Expected", dn: "Received on", ownerL: "Followed up by", x: [["supplier", "Supplier"], ["part_no", "Part no."], ["qty", "Quantity"], ["po", "PO no."], ["ordered_on", "Ordered on", "date"]], none: "List what has to be bought or made outside: long lead parts, samples, tools, test slots." },
+  check: { tab: "Checklist", add: "Add check", one: "check", what: "What must be true", ph: "e.g. Thermal test passed at 45 °C", st: ["Open", "Passed", "Failed", "Not needed"], done: ["Passed", "Not needed"], due: "By", dn: "Closed on", ownerL: "Owner", g: "Gate", gs: ["Design review", "Validation", "Certification", "PPAP", "Production release"], x: [["link", "Link to proof", "url"]], none: "What must be true before the project moves to its next gate." },
+  doc: { tab: "Documents", add: "Add document", one: "document", what: "Document", ph: "e.g. Enclosure 2D drawing", st: ["Draft", "For approval", "Approved", "Superseded"], done: ["Approved", "Superseded"], due: "Approval by", dn: "Approved on", ownerL: "Owner", g: "Type", gs: ["Drawing", "Specification", "BOM", "Test report", "Certificate", "Quotation or PO", "Other"], x: [["rev", "Revision"], ["link", "Link", "url"]], none: "Drawings, specs, BOMs and reports, each with its latest revision and a link to the file." },
+  cost: { tab: "Costs", add: "Add cost", one: "cost", what: "Cost", ph: "e.g. Enclosure tooling", g: "Head", gs: ["Tooling", "Samples", "Testing and certification", "Equipment", "Travel", "Other"], x: [["planned", "Budget (₹)", "num"], ["committed", "Committed (₹)", "num"], ["paid", "Paid (₹)", "num"], ["supplier", "Supplier"]], none: "Budget, committed and paid. Only the project manager and PJT editors see this." },
+  log: { tab: "Updates", add: "Add update", one: "update", what: "In one line", ph: "e.g. T0 samples received, 2 of 5 rejected", g: "Type", gs: ["Update", "Decision", "Meeting", "Change"], x: [], none: "What happened, what was decided and by whom." }
+};
+const itemsOf = (id, k) => S.items.filter(x => x.project_id === id && x.kind === k).sort((a, b) => (a.sort - b.sort) || (a.due || "9").localeCompare(b.due || "9") || a.id - b.id);
+const itOpen = x => KD[x.kind].st && !KD[x.kind].done.includes(x.status);
+const itLate = x => itOpen(x) && ((x.due && x.due < TODAY()) || x.status === "Failed");
+const canItem = x => canEditP(pById(x.project_id)) || (x.kind !== "cost" && x.grp !== "Date change" && (x.owner === meId() || x.created_by === meId()));
+const safeUrl = u => /^https?:\/\/\S+$/i.test(u || "") ? u : "";
+const rs = n => "₹" + nf(n);
+const byWho = x => pplName(x.created_by);
+
+/* open steps push the end of their tooling (or of the phases) by the days they are late */
+function forecast(p) {
+  const F = phasesOf(p.id).filter(f => f.end_date), G = new Map(); F.forEach(f => { const k = f.plan_id || 0; G.set(k, [...(G.get(k) || []), f]); });
+  let exp = null; G.forEach(L => { const slip = Math.max(0, ...L.filter(f => f.progress < 100).map(lateBy)), e = addD(L.map(f => f.end_date).sort().pop(), slip); if (L.some(f => f.progress < 100) && (!exp || e > exp)) exp = e; });
+  if (!exp) return null; const t = p.end_date; return { date: t && t > exp ? t : exp, over: t && exp > t ? dd(t, exp) : 0 };
+}
+/* everything late, or due or starting in the next days */
+function comingUp(p, n) {
+  const t0 = TODAY(), to = addD(t0, n), out = [], put = (date, what, sub, attrs, start) => { if (date && date <= to) out.push({ p, date, what, sub, attrs, start }); };
+  phasesOf(p.id).filter(f => f.progress < 100).forEach(f => { const a = canEditP(p) ? `data-pj="phase" data-id="${f.id}"` : ""; if (f.start_date > t0 && !f.act_start) put(f.start_date, phName(f), "Starts", a, true); else put(f.end_date, phName(f), `Ends · ${f.progress}% done`, a); });
+  msOf(p.id).filter(m => !m.done).forEach(m => put(m.due, m.name, "Milestone", canEditP(p) ? `data-pj="ms" data-id="${m.id}"` : ""));
+  S.items.filter(x => x.project_id === p.id && KD[x.kind].st && itOpen(x)).forEach(x => put(x.due, x.title, { buy: "Part expected", check: "Check", doc: "Document" }[x.kind] + (x.owner ? " · " + pplName(x.owner) : ""), `data-pj="item" data-id="${x.id}"`));
+  tasksOf(p.id).filter(isOpenT).forEach(t => put(t.due_date, `#${t.no} ${t.title}`, `Task · ${t.person_name || t.owner_name || ""}`, `data-pj="otask" data-id="${t.id}"`));
+  S.risks.filter(r => r.project_id === p.id && r.status !== "Closed").forEach(r => put(r.due, r.title, `${r.kind}${r.owner ? " · " + pplName(r.owner) : ""}`, `data-pj="risk" data-id="${r.id}"`));
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+function upList(L, max, showP) {
+  const t0 = TODAY(), more = L.length - max;
+  return L.length ? `<div class="pj-list">${L.slice(0, max).map(x => `<button class="pj-it pj-btn" ${x.attrs || "disabled"}><div class="pj-itm"><b>${esc(x.what)}</b><span class="sub">${[showP ? pName(x.p) : "", x.sub].filter(Boolean).map(esc).join(" · ")}</span></div><span class="pj-md ${x.date < t0 ? "bad" : ""}">${fd(x.date)}<em>${x.date < t0 ? `${dd(x.date, t0)} d late` : x.date === t0 ? "today" : `in ${dd(t0, x.date)} d`}</em></span></button>`).join("")}</div>${more > 0 ? `<div class="sub" style="padding-top:8px">and ${more} more</div>` : ""}` : `<div class="empty">Nothing late or due in the next 7 days.</div>`;
+}
+const stSel = x => canItem(x) ? `<select class="pj-ss s-${x.status === "Failed" || itLate(x) ? "bad" : itOpen(x) ? "open" : "ok"}" data-pjs="${x.id}" aria-label="Status">${opt(KD[x.kind].st.map(s => [s, s]), x.status)}</select>` : pill(x.status);
+const linkOf = x => { const u = safeUrl(x.data.link); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open</a>` : ""; };
+function itemRow(x) {
+  const d = x.data || {}, late = itLate(x) && x.due && x.due < TODAY(), sub = { buy: [d.part_no, d.supplier, d.qty ? "Qty " + d.qty : "", d.po ? "PO " + d.po : ""], check: [pplName(x.owner), x.note], doc: [x.grp, d.rev ? "Rev " + d.rev : "", pplName(x.owner)] }[x.kind].filter(Boolean).map(esc).join(" · ");
+  return `<div class="pj-it pj-ir k-${x.kind}"><div class="pj-itm">${canItem(x) ? `<a href="#" data-pj="item" data-id="${x.id}"><b>${esc(x.title)}</b></a>` : `<b>${esc(x.title)}</b>`}${sub ? `<span class="sub">${sub}</span>` : ""}</div>${linkOf(x)}<span class="pj-md ${late ? "bad" : ""}">${itOpen(x) ? (x.due ? fd(x.due) + (late ? `<em>${dd(x.due, TODAY())} d late</em>` : "") : "") : x.done_on ? fd(x.done_on) : ""}</span>${stSel(x)}</div>`;
+}
+const addBtn = (k, p) => k !== "cost" || canEditP(p) ? `<button class="btn sm pri" data-pj="additem" data-v="${k}">${ic("plus")} ${KD[k].add}</button>` : "";
+function vItems(p, k) {
+  const L = itemsOf(p.id, k), K = KD[k];
+  if (k === "cost") {
+    const T = f => sum(L.map(x => x.data[f])), b = T("planned"), c = T("committed"), pd = T("paid");
+    return `${L.length ? `<div class="kpis pj-kpis"><div class="kpi"><b>${rs(b)}</b><span>Budget</span></div><div class="kpi"><b>${rs(c)}</b><span>Committed${b ? ` · ${Math.round(c * 100 / b)}%` : ""}</span></div><div class="kpi"><b>${rs(pd)}</b><span>Paid</span></div><div class="kpi"><b class="${c > b ? "bad" : ""}">${rs(Math.abs(b - c))}</b><span>${c > b ? "Over budget" : "Budget left"}</span></div></div>` : ""}<div class="card"><div class="pj-ch"><h2>Costs</h2>${addBtn(k, p)}</div>${L.length ? `<div class="tw"><table class="t pj-mt pj-st"><thead><tr><th>Cost</th><th>Head</th><th class="n">Budget</th><th class="n">Committed</th><th class="n">Paid</th></tr></thead><tbody>${L.map(x => `<tr><td><a href="#" data-pj="item" data-id="${x.id}">${esc(x.title)}</a>${x.data.supplier ? `<div class="sub">${esc(x.data.supplier)}</div>` : ""}</td><td>${esc(x.grp || "")}</td><td class="n">${nf(x.data.planned)}</td><td class="n${num(x.data.committed) > num(x.data.planned) ? " bad" : ""}">${nf(x.data.committed)}</td><td class="n">${nf(x.data.paid)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">${K.none}</div>`}</div>`;
+  }
+  if (k === "log") return `<div class="card"><div class="pj-ch"><h2>Updates and decisions</h2>${addBtn(k, p)}</div>${L.length ? logList(L.sort((a, b) => b.created_at.localeCompare(a.created_at))) : `<div class="empty">${K.none}</div>`}</div>`;
+  if (k === "check" && L.length) {
+    const G = [...new Set([...K.gs, ...L.map(x => x.grp || "")])].map(g => [g, L.filter(x => (x.grp || "") === g)]).filter(([, l]) => l.length);
+    return `<div class="card"><div class="pj-ch"><h2>Checklist</h2>${addBtn(k, p)}</div>${G.map(([g, l]) => { const d = l.filter(x => !itOpen(x)).length; return `<div class="pj-gate"><div class="pj-gth"><b>${esc(g || "Other")}</b><span class="pj-pg sm"><span class="prog"><i style="width:${Math.round(d * 100 / l.length)}%"></i></span><b>${d}/${l.length}</b></span></div><div class="pj-list">${l.map(itemRow).join("")}</div></div>`; }).join("")}</div>`;
+  }
+  return `<div class="card"><div class="pj-ch"><h2>${k === "buy" ? "Parts and orders" : K.tab}</h2>${addBtn(k, p)}</div>${L.length ? `<div class="pj-list">${[...L.filter(itOpen), ...L.filter(x => !itOpen(x))].map(itemRow).join("")}</div>` : `<div class="empty">${K.none}</div>`}</div>`;
+}
+function logList(L) {
+  return `<div class="pj-log">${L.map(x => { const d = x.data || {}, dt = iso(new Date(x.created_at)), mv = d.from && d.to ? `${fd(d.from)} to ${fd(d.to)}${dd(d.from, d.to) ? ` <span class="${d.to > d.from ? "bad" : ""}">${Math.abs(dd(d.from, d.to))} d ${d.to > d.from ? "later" : "earlier"}</span>` : ""}` : d.from ? `${fd(d.from)} removed` : "";
+    return `<div class="pj-le"><span class="pj-ld">${fd(dt)}</span><div class="pj-itm"><span><span class="tag">${esc(x.grp || "Update")}</span> ${canItem(x) && !["Date change", "Chart"].includes(x.grp) ? `<a href="#" data-pj="item" data-id="${x.id}"><b>${esc(x.title)}</b></a>` : `<b>${esc(x.title)}</b>`}</span>${mv ? `<span class="sub">${mv}</span>` : ""}${x.note ? `<span class="pj-lt">${esc(x.note)}</span>` : ""}<span class="sub">${esc(byWho(x))}</span></div></div>`; }).join("")}</div>`;
+}
+function itemForm(k, x, pid) {
+  const K = KD[k], d = x || { status: K.st && K.st[0], data: {}, owner: k === "log" || k === "cost" ? null : meId() }, people = (TT().people() || []).filter(y => y.email).sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email)), v = d.data || {};
+  TT().openModal(x ? "Edit " + K.one : K.add, `<div class="fgrid">
+    ${field(K.what, `<input id="it-title" maxlength="200" value="${esc(d.title || "")}" placeholder="${esc(K.ph)}">`, 1)}
+    ${K.g ? field(K.g, `<select id="it-grp">${opt([...new Set([...K.gs, ...(d.grp ? [d.grp] : [])])].map(g => [g, g]), d.grp || K.gs[0])}</select>`) : ""}
+    ${K.st ? field("Status", `<select id="it-st">${opt(K.st.map(s => [s, s]), d.status)}</select>`) : ""}
+    ${K.ownerL ? field(K.ownerL, `<select id="it-owner">${opt(people.map(y => [y.id, y.full_name || y.email]), d.owner, "Nobody yet")}</select>`) : ""}
+    ${K.due ? field(K.due, `<input type="date" id="it-due" value="${esc(d.due || "")}">`) : ""}
+    ${K.x.map(([f, l, t]) => field(l, `<input data-itx="${f}" ${t === "date" ? 'type="date"' : t === "num" ? 'type="number" min="0" step="any" inputmode="decimal"' : t === "url" ? 'type="url" placeholder="https://"' : 'maxlength="300"'} value="${esc(v[f] ?? "")}">`)).join("")}
+    ${field(k === "log" ? "Details" : "Notes", `<textarea id="it-note" rows="3" maxlength="4000">${esc(d.note || "")}</textarea>`, 1)}</div>`,
+    `<button class="btn pri" data-pj="itsave">${x ? "Save" : "Add"}</button><button class="btn" data-act="mclose">Cancel</button>${x ? `<button class="btn danger" data-pj="itdel" style="margin-left:auto">Delete</button>` : ""}`);
+  S.form = { kind: "i", k, id: x ? x.id : null, pid: x ? x.project_id : pid };
+  setTimeout(() => $("#it-title") && !x && $("#it-title").focus(), 50);
+}
+const doneOn = (k, st, cur) => KD[k].st ? (KD[k].done.includes(st) ? cur || TODAY() : null) : null;
+async function saveItem(btn) {
+  const f = S.form, cur = f.id ? S.items.find(x => x.id === f.id) : null, v = x => ($(x) || {}).value || "", title = v("#it-title").trim(); if (!title) { toast("Fill in the first field"); $("#it-title").focus(); return; }
+  const data = { ...(cur ? cur.data : {}) }; let bad = "";
+  $$("[data-itx]").forEach(el => { const k = el.dataset.itx, y = el.value.trim(); if (!y) delete data[k]; else if (el.type === "url") { if (!safeUrl(y)) bad = "The link must start with https://"; data[k] = y; } else data[k] = el.type === "number" ? Math.max(0, +y || 0) : y; }); if (bad) return toast(bad);
+  const row = { id: f.id || undefined, title, grp: v("#it-grp") || null, status: v("#it-st") || null, owner: v("#it-owner") || null, due: v("#it-due") || null, note: v("#it-note").trim(), data, done_on: doneOn(f.k, v("#it-st"), cur && cur.done_on) };
+  if (!f.id) Object.assign(row, { project_id: f.pid, kind: f.k });
+  btn.disabled = true; if (await run(() => api().pjSaveItem(row), f.id ? "Saved" : "Added")) { TT().closeModal(); S.form = null; } else btn.disabled = false;
+}
+document.addEventListener("change", async e => { const id = e.target.dataset && +e.target.dataset.pjs; if (!id) return; const x = S.items.find(y => y.id === id); if (!x) return; const st = e.target.value; e.target.blur(); x.done_on = doneOn(x.kind, st, null); x.status = st; await run(() => api().pjSaveItem({ id, status: st, done_on: x.done_on })); TT().render(); });
+
+/* ---------- starting a plan: template or another project ---------- */
+const TPL = {
+  npd: { name: "New charger development", ph: [["Requirements and feasibility", 2], ["Design", 6], ["Prototype build", 4], ["Design validation", 5], ["Tooling and samples", 8], ["Certification", 6], ["PPAP", 3], ["Pilot build", 2], ["Production release", 1]],
+    ms: [["Specification signed by customer", 0], ["Design freeze", 1], ["Validation passed", 3], ["T1 samples approved", 4], ["Certificate received", 5], ["PPAP approved", 6], ["Start of production", 8]],
+    ck: [["Design review", ["Customer specification reviewed and agreed", "Schematic and PCB layout reviewed", "Mechanical drawings and tolerance stack reviewed", "Thermal design reviewed", "DFMEA done", "BOM cost within target"]], ["Validation", ["Output voltage, current and efficiency within specification", "Thermal test at rated load and maximum ambient", "Protections tested: over voltage, over current, short circuit, over temperature", "Vibration and drop test", "Ingress protection test", "EMI and EMC pre-check", "Burn-in or endurance test", "Communication tested with the customer's battery and vehicle"]], ["Certification", ["Applicable standards and test lab agreed", "Samples and documents sent to the lab", "Test reports received", "Certificate received"]], ["PPAP", ["Control plan and PFMEA approved", "Dimensional report for all tooled parts", "Material certificates", "Measurement system study", "Process capability on critical dimensions", "PSW signed by customer"]], ["Production release", ["Work instructions released", "Test jigs and end of line tester ready", "Operators trained", "Critical spares and service manual ready", "Packaging approved", "Pilot build yield within target"]]] },
+  variant: { name: "Customer variant of an existing charger", ph: [["Change review", 1], ["Design update", 3], ["Samples", 3], ["Validation", 3], ["PPAP", 2], ["Production release", 1]], ms: [["Changes agreed with customer", 0], ["Samples approved", 2], ["PPAP approved", 4], ["First dispatch", 5]],
+    ck: [["Design review", ["Differences from the base charger listed", "Changed drawings and BOM released", "Firmware changes reviewed"]], ["Validation", ["Changed functions tested", "Thermal test repeated if power or enclosure changed", "Tested with the customer's battery and vehicle"]], ["Certification", ["Effect on the existing certificate checked with the lab"]], ["PPAP", ["Dimensional report for changed parts", "Control plan updated", "PSW signed by customer"]], ["Production release", ["Work instructions updated", "Test limits updated at end of line", "Label and packaging approved"]]] },
+  tool: { name: "Tooling only", ph: [["Quotation and supplier selection", 2], ["PO and design freeze", 1], ["Tool design", 2], ["Tool manufacture", 6], ["T0 and T1 trials", 2], ["Corrections", 2], ["Part approval", 1]], ms: [["PO released", 1], ["Tool design approved", 2], ["T0 samples", 4], ["Part approved", 6]],
+    ck: [["Design review", ["DFM closed with supplier", "Tool design approved"]], ["PPAP", ["Dimensional report of T1 samples", "Material certificate", "Fit check in assembly", "Tool ownership, life and spares agreed"]]] }
+};
+function planForm(p) {
+  const src = S.pf || "npd", T = TPL[src], from = !T && pById(+src), O = S.projects.filter(x => x.id !== p.id && S.phases.some(f => f.project_id === x.id && !f.plan_id)).sort((a, b) => pName(a).localeCompare(pName(b))), st = S.pfs || p.start_date || TODAY();
+  TT().openModal("Set up the plan", `<div class="fgrid pj-pf">${field("Start from", `<select id="pp-src"><optgroup label="Templates">${opt(Object.entries(TPL).map(([k, x]) => [k, x.name]), src)}</optgroup>${O.length ? `<optgroup label="Copy a project">${opt(O.map(x => [x.id, pName(x)]), src)}</optgroup>` : ""}</select>`)}${field("Project starts", `<input type="date" id="pp-start" value="${esc(st)}">`)}</div>
+    ${T ? `<div class="pj-pw"><div class="sub pj-pwh"><span>Phase</span><span>Weeks</span><span>Ends</span></div>${T.ph.map(([n, w], i) => `<div><input data-ppn="${i}" value="${esc(n)}" maxlength="120" aria-label="Phase"><input data-ppw="${i}" type="number" min="0" max="104" step="1" value="${w}" aria-label="Weeks"><span data-ppe="${i}"></span></div>`).join("")}</div><p class="sub">The weeks are a starting point. Change them to suit, and set 0 to leave a phase out. <b class="bad" id="pp-over"></b></p>` : `<p>${[[phasesOf(from.id).filter(f => !f.plan_id).length, "phase"], [msOf(from.id).length, "milestone"], [itemsOf(from.id, "check").length, "check"]].map(([n, w]) => pl(n, w)).join(", ")} will be copied and moved to the new start date. Nothing is marked done.</p>`}
+    <label class="chk"><input type="checkbox" id="pp-ms" checked> Milestones</label><label class="chk"><input type="checkbox" id="pp-ck" checked> Checklist</label>`,
+    `<button class="btn pri" data-pj="ppsave">Add to project</button><button class="btn" data-act="mclose">Cancel</button>`);
+  S.form = { kind: "pp", pid: p.id, src }; ppEnds();
+}
+function ppRows() { let s = ($("#pp-start") || {}).value || TODAY(); return $$("[data-ppn]").map((el, i) => { const w = Math.max(0, Math.round(+$(`[data-ppw="${i}"]`).value || 0)), n = el.value.trim(); if (!w || !n) return null; const r = { name: n, start_date: s, end_date: addD(s, w * 7 - 1) }; s = addD(s, w * 7); return r; }); }
+function ppEnds() { ppRows().forEach((r, i) => { const o = $(`[data-ppe="${i}"]`); if (o) o.textContent = r ? fd(r.end_date) : "Left out"; }); const R = ppRows().filter(Boolean), e = R.length && R[R.length - 1].end_date, p = pById(S.form.pid), o = $("#pp-over"); if (o) o.textContent = e && p.end_date && e > p.end_date ? `This plan ends ${dd(p.end_date, e)} days after the target of ${fd(p.end_date)}.` : ""; }
+document.addEventListener("input", e => { if (e.target.id === "pp-start") S.pfs = e.target.value; if (e.target.id === "pp-start" || (e.target.dataset && e.target.dataset.ppw)) ppEnds(); });
+document.addEventListener("change", e => { if (e.target.id === "pp-src") { S.pf = e.target.value; planForm(pById(S.form.pid)); } });
+async function savePlan(btn) {
+  const { pid, src } = S.form, T = TPL[src], ms = $("#pp-ms").checked, ck = $("#pp-ck").checked, base = phasesOf(pid).filter(f => !f.plan_id).length, F = [], M = [], C = [];
+  if (T) { const R = ppRows(); R.forEach(r => r && F.push({ ...r, project_id: pid, sort: base + F.length })); if (!F.length) return toast("Keep at least one phase");
+    if (ms) T.ms.forEach(([n, i]) => R[i] && M.push({ project_id: pid, name: n, due: R[i].end_date, sort: M.length })); if (ck) T.ck.forEach(([g, L]) => L.forEach(t => C.push({ project_id: pid, kind: "check", grp: g, title: t, status: "Open", sort: C.length }))); }
+  else { const id = +src, P = phasesOf(id).filter(f => !f.plan_id), a = P.map(f => f.start_date).filter(Boolean).sort()[0], mv = x => x && a ? addD($("#pp-start").value || TODAY(), dd(a, x)) : null;
+    P.forEach(f => F.push({ project_id: pid, name: f.name, in_charge: f.in_charge || null, start_date: mv(f.start_date), end_date: mv(f.end_date), sort: base + F.length })); if (ms) msOf(id).forEach(m => M.push({ project_id: pid, name: m.name, due: mv(m.due), sort: M.length })); if (ck) itemsOf(id, "check").forEach(c => C.push({ project_id: pid, kind: "check", grp: c.grp, title: c.title, status: "Open", sort: C.length })); }
+  const has = new Set(itemsOf(pid, "check").map(c => c.title.toLowerCase())), C2 = C.filter(c => !has.has(c.title.toLowerCase()));
+  btn.disabled = true; if (await run(async () => { await api().pjAddMany("pj_phases", F); if (M.length) await api().pjAddMany("pj_milestones", M); if (C2.length) await api().pjAddMany("pj_items", C2); }, "Plan added")) { TT().closeModal(); S.form = null; S.ptab = "plan"; TT().render(); } else btn.disabled = false;
+}
+
+/* ---------- one page status report ---------- */
+async function report(p) {
+  if (!window.jspdf || !window.jspdf.jsPDF.API.autoTable) for (const u of ["vendor/jspdf.umd.min.js", "vendor/jspdf.plugin.autotable.min.js"]) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = u; s.onload = res; s.onerror = () => rej(new Error("Could not load the PDF tool. Check your connection.")); document.head.append(s); });
+  const d = new window.jspdf.jsPDF({ unit: "mm", format: "a4" }), s = stats(p), t0 = TODAY(), fc = forecast(p), X = 14, W = 182, tx = v => String(v ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/₹/g, "Rs ").replace(/[^\x20-\x7E\xA0-\xFF\n]/g, "");
+  let y = 18; const room = h => { if (y + h > 280) { d.addPage(); y = 18; } };
+  d.setFont("helvetica", "bold"); d.setFontSize(17); const T = d.splitTextToSize(tx(pName(p)), 140); d.text(T, X, y); d.setFontSize(12); d.setTextColor(...({ ok: [26, 138, 74], warn: [165, 103, 0], bad: [194, 52, 52] }[HK[s.health]] || [90, 90, 90])); d.text(s.health, X + W, y, { align: "right" }); y += T.length * 7;
+  d.setFont("helvetica", "normal"); d.setFontSize(9.5); d.setTextColor(95); d.text(tx([p.code, p.customer, p.manager && "Manager " + pplName(p.manager), "Status on " + fd(t0)].filter(Boolean).join("  |  ")), X, y); y += 7;
+  d.setFillColor(228, 233, 243); d.rect(X, y, W, 3, "F"); d.setFillColor(36, 73, 179); if (s.pct) d.rect(X, y, W * s.pct / 100, 3, "F"); y += 8; d.setTextColor(30);
+  d.text(tx([`${s.pct}% done`, p.end_date && `Target ${fd(p.end_date)}`, p.base_end && p.base_end !== p.end_date && `Original target ${fd(p.base_end)}`, fc && `Expected finish ${fd(fc.date)}${fc.over ? ` (${fc.over} days after target)` : ""}`].filter(Boolean).join("   |   ")), X, y); y += 7;
+  const h = t => { room(24); d.setFont("helvetica", "bold"); d.setFontSize(11.5); d.setTextColor(20); d.text(t, X, y); y += 2; };
+  const table = (t, head, body, st) => { if (!body.length) return; h(t); d.autoTable({ startY: y, head: [head], body: body.map(r => r.map(tx)), margin: { left: X, right: X, top: 16, bottom: 16 }, theme: "grid", styles: { font: "helvetica", fontSize: 8.5, cellPadding: 1.8, lineColor: [218, 225, 238], textColor: 30 }, headStyles: { fillColor: [36, 73, 179], textColor: 255 }, columnStyles: st || {}, rowPageBreak: "avoid" }); y = d.lastAutoTable.finalY + 8; };
+  const late = n => n ? n + " d late" : "", log = itemsOf(p.id, "log").filter(x => !["Date change", "Chart"].includes(x.grp)).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5);
+  table("Latest updates and decisions", ["Date", "Type", "Update"], log.map(x => [fd(iso(new Date(x.created_at))), x.grp, x.title + (x.note ? "\n" + x.note : "")]), { 0: { cellWidth: 22 }, 1: { cellWidth: 22 } });
+  table("Late, or due in the next 14 days", ["Date", "What", "Detail", ""], comingUp(p, 14).slice(0, 25).map(x => [fd(x.date), x.what, x.sub, x.date < t0 ? late(dd(x.date, t0)) : ""]), { 0: { cellWidth: 22 }, 3: { cellWidth: 20 } });
+  table("Tooling and parts", ["Tooling", "Now", "Planned end", "Done", ""], plansOf(p.id).map(x => { const q = planStat(x); return [x.name + (x.supplier ? "\n" + x.supplier : ""), q.now ? q.now.name : "All steps done", fd(q.end), q.pct + "%", late(q.days)]; }));
+  table("Phases", ["Phase", "Start", "End", "Original end", "Done", ""], phasesOf(p.id).filter(f => !f.plan_id).map(f => [f.name, fd(f.start_date), fd(f.end_date), fd(f.base_end), f.progress + "%", late(lateBy(f))]));
+  table("Milestones", ["Milestone", "Date", "Original date", "Status"], s.M.map(m => [m.name, fd(m.due), fd(m.base_due), m.done ? "Done " + fd(m.done_on) : m.due && m.due < t0 ? late(dd(m.due, t0)) : "Open"]));
+  table("Open risks and issues", ["Risk or issue", "Impact", "Owner", "By"], S.risks.filter(r => r.project_id === p.id && r.status !== "Closed").sort((a, b) => IMP[b.impact] - IMP[a.impact]).map(r => [r.title + (r.note ? "\n" + r.note : ""), r.impact, pplName(r.owner), fd(r.due)]));
+  table("Parts not received yet", ["Part", "Supplier", "Status", "Expected"], itemsOf(p.id, "buy").filter(itOpen).map(x => [x.title, x.data.supplier || "", x.status, fd(x.due)]));
+  const n = d.getNumberOfPages(); for (let i = 1; i <= n; i++) { d.setPage(i); d.setFont("helvetica", "normal"); d.setFontSize(8); d.setTextColor(120); d.text("Dynolt Technologies", X, 290); d.text(`${i} of ${n}`, X + W, 290, { align: "right" }); }
+  d.save(`${(p.code || pName(p)).replace(/[^\w -]+/g, " ").trim()} status ${t0}.pdf`);
+}
+
 /* ---------- supplier Gantt charts ---------- */
 function planBlock(x, own, n, canT) {
   const q = planStat(x), op = plOpen(x, n), r = (a, b) => a || b ? `${fd(a) || "?"} to ${fd(b) || "?"}` : "-";
   return `<div class="pj-plan"><div class="pj-plh"><button class="pj-tg${op ? " on" : ""}" data-pj="pltog" data-id="${x.id}" aria-expanded="${op}">${ic("chevr")}<span class="pj-itm"><b>${esc(x.name)}</b><span class="sub">${[x.part_no, x.supplier, q.now ? "Now: " + q.now.name : "All steps done"].filter(Boolean).map(esc).join(" · ")}</span></span></button>
     ${q.days ? `<span class="pj-h bad">${q.days} d late</span>` : `<span class="pj-h ${q.pct >= 100 ? "done" : "ok"}">${q.pct >= 100 ? "Done" : "On time"}</span>`}<span class="pj-pg sm"><span class="prog"><i style="width:${q.pct}%"></i></span><b>${q.pct}%</b></span>${own ? `<button class="pj-x" data-pj="pldel" data-id="${x.id}" title="Delete" aria-label="Delete ${esc(x.name)}">${ic("x")}</button>` : ""}</div>
-    ${op ? `<div class="tw"><table class="t pj-st"><thead><tr><th>Step</th><th>Planned</th><th>Actual</th><th class="n">Late</th><th class="n">Progress</th>${canT ? "<th></th>" : ""}</tr></thead><tbody>${q.F.map(f => { const lt = lateBy(f), nt = S.tasks.filter(t => t.pj_phase_id === f.id).length; return `<tr><td>${own ? `<a href="#" data-pj="phase" data-id="${f.id}">${esc(f.name)}</a>` : esc(f.name)}${f.flag ? ` <span class="pj-h ${f.flag === "Delay" ? "bad" : "hold"}">${f.flag}</span>` : ""}${nt ? ` <span class="sub">${pl(nt, "task")}</span>` : ""}</td><td>${r(f.start_date, f.end_date)}</td><td>${f.act_start && f.progress < 100 ? `From ${fd(f.act_start)}` : r(f.act_start, f.act_end)}</td><td class="n${lt ? " bad" : ""}">${lt ? lt + " d" : "-"}</td><td class="n">${f.progress}%</td>${canT ? `<td class="n"><button class="pj-x" data-pj="task" data-phase="${f.id}" title="New task for this step" aria-label="New task for ${esc(f.name)}">${ic("plus")}</button></td>` : ""}</tr>`; }).join("")}</tbody></table></div><div class="sub pj-src">${esc(x.file_name || "")} · uploaded ${fd(iso(new Date(x.updated_at)))}</div>` : ""}</div>`;
+    ${op ? `<div class="tw"><table class="t pj-st"><thead><tr><th>Step</th><th>Planned</th><th>Actual</th><th class="n">Late</th><th class="n">Progress</th>${canT ? "<th></th>" : ""}</tr></thead><tbody>${q.F.map(f => { const lt = lateBy(f), nt = S.tasks.filter(t => t.pj_phase_id === f.id).length; return `<tr><td>${own ? `<a href="#" data-pj="phase" data-id="${f.id}">${esc(f.name)}</a>` : esc(f.name)}${f.flag ? ` <span class="pj-h ${f.flag === "Delay" ? "bad" : "hold"}">${f.flag}</span>` : ""}${nt ? ` <span class="sub">${pl(nt, "task")}</span>` : ""}</td><td>${r(f.start_date, f.end_date)}${wasEnd(f)}</td><td>${f.act_start && f.progress < 100 ? `From ${fd(f.act_start)}` : r(f.act_start, f.act_end)}</td><td class="n${lt ? " bad" : ""}">${lt ? lt + " d" : "-"}</td><td class="n">${f.progress}%</td>${canT ? `<td class="n"><button class="pj-x" data-pj="task" data-phase="${f.id}" title="New task for this step" aria-label="New task for ${esc(f.name)}">${ic("plus")}</button></td>` : ""}</tr>`; }).join("")}</tbody></table></div><div class="sub pj-src">${esc(x.file_name || "")} · uploaded ${fd(iso(new Date(x.updated_at)))}</div>` : ""}</div>`;
 }
 function loadReader() {
   if (window.PJX) return Promise.resolve();
@@ -501,12 +660,12 @@ async function saveCharts(btn) {
   try { while (L.length) { const c = L[0], x = upMatch(c); const id = await api().pjSavePlan({ id: x ? x.id : null, project_id: c.pid, name: c.name, part_no: c.part_no, supplier: c.supplier, file_name: c.file.slice(0, 255), steps: upSteps(c, x).steps }); if (id) S.openPl.set(id, true); L.shift(); n++; } }
   catch (e) { toast(errOf(e)); await load(true); reviewCharts(); return; }
   TT().closeModal(); S.up = null; toast(`${pl(n, "chart")} saved`); await load(true); TT().reload();
-  if (pids.size === 1 && S.sel !== [...pids][0]) openP([...pids][0]);
+  if (pids.size === 1) { if (S.sel !== [...pids][0]) openP([...pids][0]); S.ptab = "plan"; TT().render(); }
 }
 
 /* ---------- clicks ---------- */
 function go(k) { S.sel = null; if (!tabOk(k)) k = TABS_OK()[0][0]; if (TABS.some(([x]) => x === k)) { S.tab = k; ls.set("pj-tab", k); } TT().render(); scrollTo(0, 0); }
-function openP(id) { TT().pushHist({ pj: { tab: S.tab, sel: id } }); S.sel = id; TT().render(); scrollTo(0, 0); }
+function openP(id) { TT().pushHist({ pj: { tab: S.tab, sel: id } }); S.sel = id; S.ptab = "over"; TT().render(); scrollTo(0, 0); }
 document.addEventListener("click", async e => {
   const a = e.target.closest && e.target.closest("[data-pj]"); if (!a) return;
   const k = a.dataset.pj, id = +a.dataset.id || null, p = S.sel ? pById(S.sel) : null;
@@ -536,6 +695,15 @@ document.addEventListener("click", async e => {
   if (k === "claim" && id) { a.disabled = true; try { const r = await api().pjClaim(id); TT().closeModal(); toast(`You now manage ${pName(r)}`); await load(true); openP(r.id); } catch (err) { toast(errOf(err)); a.disabled = false; } return; }
   if (k === "edit" && p) { projForm(p); return; }
   if (k === "addphase" && p) { phaseForm(null, p.id); return; }
+  if (k === "ptab") { S.ptab = a.dataset.v; TT().render(); return; }
+  if (k === "setup" && p) { S.pf = ""; S.pfs = ""; planForm(p); return; }
+  if (k === "ppsave") { savePlan(a); return; }
+  if (k === "rebase" && p) { if (await confirmBox("Set as original plan?", "Today's planned dates become the original plan. Slippage is counted from them from now on. The log keeps the earlier date changes.", "Set as original")) await run(() => api().pjRebase(p.id), "Original plan set"); return; }
+  if (k === "report" && p) { a.disabled = true; try { await report(p); } catch (err) { toast(errOf(err)); } a.disabled = false; return; }
+  if (k === "additem" && p) { itemForm(a.dataset.v, null, p.id); return; }
+  if (k === "item" && id) { const x = S.items.find(y => y.id === id); if (!x) return; if (canItem(x)) itemForm(x.kind, x); else if (S.sel !== x.project_id) { openP(x.project_id); S.ptab = x.kind; TT().render(); } else { S.ptab = x.kind; TT().render(); } return; }
+  if (k === "itsave") { saveItem(a); return; }
+  if (k === "itdel") { const x = S.items.find(y => y.id === (S.form || {}).id); if (!x) return; TT().closeModal(); if (await confirmBox("Delete this?", `${esc(x.title)} will be deleted.`, "Delete")) await run(() => api().pjDelItem(x.id), "Deleted"); return; }
   if (k === "upchart") { pickCharts(p); return; }
   if (k === "pltog" && id) { const x = S.plans.find(y => y.id === id); if (x) { S.openPl.set(id, !plOpen(x, plansOf(x.project_id).length)); TT().render(); } return; }
   if (k === "pldel" && id) { const x = S.plans.find(y => y.id === id); if (!x || !canEditP(pById(x.project_id))) return;
@@ -615,6 +783,7 @@ document.addEventListener("change", e => { if (e.target.id === "pj-tp") { S.tp =
 function chip(t) { const p = pById(t.pj_id); if (!p) return ""; const f = t.pj_phase_id ? S.phases.find(x => x.id === t.pj_phase_id) : null; return `<span class="tag pj-tag" title="Project: ${esc(pName(p))}${f ? " · " + esc(f.name) : ""}">${ic("gantt")} ${esc(p.code || p.name)}${f ? ` · ${esc(f.name)}` : ""}</span>`; }
 
 function after() {
+  const tb = $(".pj-tabs"), on = tb && tb.querySelector(".on"); if (on && tb.scrollWidth > tb.clientWidth) tb.scrollLeft = on.offsetLeft - tb.offsetLeft - (tb.clientWidth - on.offsetWidth) / 2;
   const g0 = $(".pj-gcard .gt");
   if (g0) { const lw = parseFloat(getComputedStyle(g0).getPropertyValue("--lw")) || 240, w = Math.floor(g0.clientWidth - lw - 2); if (w > 100 && Math.abs(w - (S.gw || 0)) > 4) { S.gw = w; S.force = true; try { TT().render(); } finally { S.force = false; } return; } }
   const g = $(".pj-gcard .gt"); if (g && !g.dataset.sc) { const t = g.querySelector(".gt-today"); g.dataset.sc = 1; if (t) g.scrollLeft = Math.max(0, parseFloat(t.style.left) - g.clientWidth * 0.35); } }

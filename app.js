@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261224095401";
+const TT_VERSION = "20261224100006";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -81,6 +81,7 @@ const IC = {
   sun: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
+  report: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
   xls: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13l4 5M12 13l-4 5"/>',
   up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   clip: '<path d="m21 11-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13.2 3.2a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/>',
@@ -154,7 +155,9 @@ function makeApi() {
       return out;
     },
     /* Project Tracker (PJT, update 25) */
-    async pjLoad() { const [p, f, m, t, r, sp, pp] = await Promise.all([sb.from("pj_projects").select("*").order("code"), sb.from("pj_phases").select("*").order("sort").order("start_date", { nullsFirst: false }), sb.from("pj_milestones").select("*").order("due", { nullsFirst: false }), sb.rpc("pj_tasks"), sb.from("pj_risks").select("*").order("created_at", { ascending: false }), sb.rpc("pj_pd_span"), sb.rpc("pj_pd_plans")]), pn = await sb.from("pj_plans").select("*").order("name"); return { plans: pn.error ? [] : pn.data || [], pdPlans: pp.error ? [] : pp.data || [], projects: ok(p), phases: ok(f), milestones: ok(m), tasks: ok(t) || [], risks: r.error ? [] : r.data || [], span: sp.error ? [] : sp.data || [] }; },
+    /* the database returns at most 1000 rows at a time, so long lists are read page by page */
+    async pjAll(q) { const out = []; for (let i = 0; ; i += 1000) { const r = await q().range(i, i + 999); if (r.error) return r; out.push(...r.data); if (r.data.length < 1000) return { data: out, error: null }; } },
+    async pjLoad() { const all = this.pjAll; const [p, f, m, t, r, sp, pp] = await Promise.all([sb.from("pj_projects").select("*").order("code"), all(() => sb.from("pj_phases").select("*").order("id")), all(() => sb.from("pj_milestones").select("*").order("id")), sb.rpc("pj_tasks"), sb.from("pj_risks").select("*").order("created_at", { ascending: false }), sb.rpc("pj_pd_span"), sb.rpc("pj_pd_plans")]), [pn, it, lg] = await Promise.all([all(() => sb.from("pj_plans").select("*").order("id")), all(() => sb.from("pj_items").select("*").neq("kind", "log").order("id")), sb.from("pj_items").select("*").eq("kind", "log").order("id", { ascending: false }).limit(1000)]); return { plans: pn.error ? [] : pn.data || [], items: [...(it.error ? [] : it.data), ...(lg.error ? [] : lg.data)], pdPlans: pp.error ? [] : pp.data || [], projects: ok(p), phases: ok(f), milestones: ok(m), tasks: ok(t) || [], risks: r.error ? [] : r.data || [], span: sp.error ? [] : sp.data || [] }; },
     async pjSaveRisk(row) { const { id, ...r } = row; return ok(await (id ? sb.from("pj_risks").update(r).eq("id", id) : sb.from("pj_risks").insert(r)).select().single()); },
     async pjUnclaimed() { return ok(await sb.rpc("pj_unclaimed")) || []; },
     async pjClaim(p_id) { return ok(await sb.rpc("pj_claim", { p_id })); },
@@ -163,12 +166,16 @@ function makeApi() {
     async pjDel(id) { ok(await sb.from("pj_projects").delete().eq("id", id)); },
     async pjMakeProd(p_id) { return ok(await sb.rpc("pj_make_production", { p_id })); },
     async pjSavePhase(row) { const { id, ...r } = row; return ok(await (id ? sb.from("pj_phases").update(r).eq("id", id) : sb.from("pj_phases").insert(r)).select().single()); },
+    async pjSaveItem(row) { const { id, ...r } = row; return ok(await (id ? sb.from("pj_items").update(r).eq("id", id) : sb.from("pj_items").insert(r)).select().single()); },
+    async pjDelItem(id) { ok(await sb.from("pj_items").delete().eq("id", id)); },
+    async pjAddMany(t, rows) { ok(await sb.from(t).insert(rows)); },
+    async pjRebase(pid) { ok(await sb.rpc("pj_rebase", { pid })); },
     async pjSavePlan(p) { return ok(await sb.rpc("pj_save_plan", { p })); },
     async pjDelPlan(id) { ok(await sb.from("pj_plans").delete().eq("id", id)); },
     async pjDelPhase(id) { ok(await sb.from("pj_phases").delete().eq("id", id)); },
     async pjSaveMs(row) { const { id, ...r } = row; return ok(await (id ? sb.from("pj_milestones").update(r).eq("id", id) : sb.from("pj_milestones").insert(r)).select().single()); },
     async pjDelMs(id) { ok(await sb.from("pj_milestones").delete().eq("id", id)); },
-    pjSubscribe(cb) { let c = sb.channel("pj-live"); ["pj_projects", "pj_phases", "pj_milestones", "pj_risks", "pj_plans"].forEach(t => { c = c.on("postgres_changes", { event: "*", schema: "public", table: t }, cb); }); c.subscribe(); },
+    pjSubscribe(cb) { let c = sb.channel("pj-live"); ["pj_projects", "pj_phases", "pj_milestones", "pj_risks", "pj_plans", "pj_items"].forEach(t => { c = c.on("postgres_changes", { event: "*", schema: "public", table: t }, cb); }); c.subscribe(); },
     async insertTask(row) { return ok(await sb.from("tasks").insert(row).select().single()); },
     async updateTask(id, patch) { return ok(await sb.from("tasks").update(patch).eq("id", id).select().single()); },
     async updateMany(ids, patch) { ok(await sb.from("tasks").update(patch).in("id", ids)); },
