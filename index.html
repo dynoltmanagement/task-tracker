@@ -1797,6 +1797,24 @@ html:root body[data-part=projects] .prog i{background:var(--brand)}
 .pj-addc:hover{border-color:var(--brand);background:var(--brand-soft)}
 .pj-addc b{font-size:15px}.pj-addc span{font-size:13px;color:var(--mute);line-height:1.45}
 @media(max-width:600px){.pj-add2{grid-template-columns:1fr}}
+/* supplier Gantt charts */
+.gt-bar.pln{height:9px;top:calc(50% - 6px);border-radius:3px;border:0;background:color-mix(in srgb,var(--brand) 38%,var(--surface))}
+.gt-bar.act{height:9px;top:calc(50% + 6px);border-radius:3px;border:0;background:#1f9d55}.gt-bar.act.late{background:#d64545}
+.pj-key{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)}.pj-key i{width:14px;height:8px;border-radius:2px;background:color-mix(in srgb,var(--brand) 38%,var(--surface))}.pj-key i.a{background:#1f9d55;margin-left:8px}
+.pj-tg svg{width:14px;height:14px;flex:none;transition:transform .18s;vertical-align:-2px;margin-right:4px}.pj-tg.on svg{transform:rotate(90deg)}
+.pj-plan{border-top:1px solid var(--line);padding:10px 0}.pj-ch+.pj-plan{border-top:0}
+.pj-plh{display:flex;align-items:center;gap:12px}.pj-plh>.pj-tg{flex:1;min-width:0;display:flex;align-items:center;gap:6px;border:0;background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer;padding:4px 0}
+.pj-plan .tw{margin-top:8px}.pj-st td{white-space:nowrap}.pj-st td:first-child{white-space:normal;min-width:180px}.pj-st a{color:var(--ink);text-decoration:none;font-weight:500}.pj-st a:hover{color:var(--brand)}.pj-st .pj-x{display:inline-grid}
+.pj-src{margin-top:8px;font-size:12px}
+.mbox:has(.pju){width:min(1080px,100%)}
+.pju-c+.pju-c{margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}
+.pju-h{display:flex;gap:10px;align-items:flex-start}.pju-h .fgrid{flex:1;grid-template-columns:repeat(4,minmax(0,1fr))}
+.pju-n{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:12px 0 8px}
+.pju-t input{width:100%;min-width:0;padding:6px 8px;font-size:13px}.pju-t td{padding:4px 6px}.pju-t td:first-child{min-width:240px}.pju-t input[type=date]{min-width:128px}.pju-t input[type=number]{width:70px}
+.pju-bad{background:color-mix(in srgb,#d64545 10%,transparent);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13.5px}
+@media(max-width:900px){.pju-h .fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.pj-plh{flex-wrap:wrap;gap:6px 10px}.pj-plh>.pj-tg{flex:1 1 100%}.pj-key{display:none}
+  .pju-h .fgrid{grid-template-columns:minmax(0,1fr)}.pju-t thead{display:none}.pju-t,.pju-t tbody{display:block}.pju-t tr{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 0;border-top:1px solid var(--line)}.pju-t td{display:flex;flex-direction:column;gap:3px;padding:0;border:0;min-width:0!important}.pju-t td:first-child,.pju-t td:last-child{grid-column:1/-1}.pju-t td:not(:first-child)::before{content:attr(data-l);font-size:11.5px;color:var(--mute)}.pju-t input[type=number]{width:100%}}
 .gt-bar.pdp{background:repeating-linear-gradient(135deg,color-mix(in srgb,#F2A900 30%,var(--surface)) 0 6px,color-mix(in srgb,#F2A900 18%,var(--surface)) 6px 12px);border-color:color-mix(in srgb,#F2A900 70%,transparent);cursor:default}
 .pj-tv{display:grid;grid-template-columns:1fr 1fr;gap:14px 20px}.pj-tv div{display:flex;flex-direction:column;gap:2px}.pj-tv b{font-weight:600}
 .tabbar.many{overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}.tabbar.many::-webkit-scrollbar{display:none}
@@ -1869,9 +1887,9 @@ html:root body[data-part=projects] .prog i{background:var(--brand)}
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261222182136"></script>
-<script src="app.js?v=20261222182136"></script>
-<script src="pjt.js?v=20261222182136"></script>
-<script src="prod.js?v=20261222182136"></script>
+<script src="pname.js?v=20261224095401"></script>
+<script src="app.js?v=20261224095401"></script>
+<script src="pjt.js?v=20261224095401"></script>
+<script src="prod.js?v=20261224095401"></script>
 </body>
 </html>
