@@ -1886,6 +1886,8 @@ html:root body .tabbar .tbsheet a{flex-direction:row!important;justify-content:f
 .pj-head h2{display:block}
 html:root body #pop>.pop{background:var(--surface)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 @media(max-width:600px){#mf.pf{flex-wrap:wrap;row-gap:8px}#mf.pf>.btn{flex:1 1 auto;white-space:nowrap}#mf.pf>.grow{display:none}}
+html:root body #app[hidden],html:root body #login[hidden]{display:none!important}
+html:root body .login:not([hidden]){min-height:100dvh}
 /* motion: short, the same everywhere */
 @keyframes pgin{from{opacity:.25}to{opacity:1}}@keyframes popin{from{opacity:0;transform:translateY(-6px) scale(.985)}to{opacity:1;transform:none}}
 #page.pgin{animation:pgin .2s ease-out}
@@ -1965,10 +1967,10 @@ details.pd-more::details-content,details.pd-more[open]::details-content{height:a
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261224103505"></script>
-<script src="docs.js?v=20261224103505"></script>
-<script src="app.js?v=20261224103505"></script>
-<script src="pjt.js?v=20261224103505"></script>
-<script src="prod.js?v=20261224103505"></script>
+<script src="pname.js?v=20261224103812"></script>
+<script src="docs.js?v=20261224103812"></script>
+<script src="app.js?v=20261224103812"></script>
+<script src="pjt.js?v=20261224103812"></script>
+<script src="prod.js?v=20261224103812"></script>
 </body>
 </html>
