@@ -31,7 +31,7 @@ const PRI = ["P0", "P1", "P2"];
 const MAT = ["Available", "Partial", "Not Available"];
 
 const FLT0 = { q: "", line: "", stat: "", pri: "", cust: "", inc: "" };
-const S = { loaded: false, loading: false, failed: "", month: mOf(now()), tab: ls.get("pd-tab") || "today", mode: "pplan", sort: ls.get("pd-sort") || "rating",
+const S = { loaded: false, loading: false, failed: "", month: mOf(now()), tab: (ls.get("pd-tab") || "today").replace("quick", "day"), mode: "pplan", sort: ls.get("pd-sort") || "rating",
   day: "", fy: 0, projects: [], plans: [], months: new Map(), saving: 0, quiet: 0, sub: false, drag: null, x: null, xm: "", mouseAt: 0,
   comments: [], views: [], hasCm: false, hasViews: false, pl: ls.get("pd-pl") || "month", pfy: 0, pday: "", yedit: false, targets: new Map(), hasTg: false, loadedAt: 0, dense: ls.get("pd-dense") === "1", ...FLT0 };
 try { Object.assign(S, JSON.parse(ls.get("pd-flt") || "{}")); } catch (e) {}
@@ -66,7 +66,7 @@ const canEdit = () => isPlan(S.mode) ? can("pd_days") : can("pd_actual");
 const edDays = () => S.edit && isPlan(S.mode) && can("pd_days");
 const edQty = () => S.edit && !isPlan(S.mode) && can("pd_actual");
 const canBn = () => can("pd_days") || can("pd_actual");
-const VIEWK = { today: "pd_view_today", quick: "pd_view_quick", plan: "pd_view_plan", day: "pd_view_day", report: "pd_view_report", projects: "pd_view_projects" };
+const VIEWK = { today: "pd_view_today", plan: "pd_view_plan", day: "pd_view_day", report: "pd_view_report", projects: "pd_view_projects" };
 const proj = id => S.projects.find(p => p.id === id) || {};
 const plansOf = m => S.plans.filter(p => p.month === m);
 const planFor = (pid, m) => S.plans.find(p => p.project_id === pid && p.month === m);
@@ -78,7 +78,7 @@ const rangeOf = j => { const w = watts(j.code); return RANGES.find(r => w >= r[2
 const ratingTxt = code => { const m = String(code).match(/(\d+(?:\.\d+)?)\s*(k?w)/i); return m ? m[1] + m[2].toUpperCase() : ""; };
 const meName = () => { const m = TT() && TT().me(); return (m && (m.full_name || m.email)) || ""; };
 const isMine = p => { const f = meName().toLowerCase().split(/\s+/)[0]; return !!f && f.length > 1 && (p.in_charge || "").toLowerCase().split(/[\s,/&]+/).includes(f); };
-/* search and filters, shared by Today, Quick entry, Month plan and Daily entry */
+/* search and filters, shared by Today, Month plan and Daily entry */
 function filt(L) {
   const q = (S.q || "").trim().toLowerCase();
   return L.filter(({ p, j }) => (!S.line || (p.line || j.line || "") === S.line) && (!S.stat || p.status === S.stat) && (!S.pri || (S.pri === "none" ? !p.priority : p.priority === S.pri))
@@ -159,24 +159,24 @@ function busy() {
   const a = document.activeElement;
   return !!(a && a.closest && a.closest("#pd") && a.matches("input, select, textarea")) || !!S.drag;
 }
-const TABS = [["today", "Dashboard", "home"], ["quick", "Quick entry", "bolt"], ["plan", "Plan", "cal"], ["day", "Daily entry", "board"], ["report", "Report", "chart"], ["projects", "Projects", "factory"]];
+const TABS = [["today", "Dashboard", "home"], ["plan", "Plan", "cal"], ["day", "Daily entry", "board"], ["report", "Report", "chart"], ["projects", "Projects", "factory"]];
 function tabList() { return TABS.filter(([k]) => can(VIEWK[k])); }
 /* the tabs and page title for the top bar; app.js draws them */
-function tabs() { const L = tabList(); if (S.tab === "year") S.tab = "report"; const cur = L.some(([k]) => k === S.tab) ? S.tab : (L[0] || [])[0]; return L.map(([k, l, i]) => [k, l, i, k === cur]); }
+function tabs() { const L = tabList(); if (S.tab === "year") S.tab = "report"; if (S.tab === "quick") S.tab = "day"; const cur = L.some(([k]) => k === S.tab) ? S.tab : (L[0] || [])[0]; return L.map(([k, l, i]) => [k, l, i, k === cur]); }
 function head() {
   const L = tabList(), t = L.some(([k]) => k === S.tab) ? S.tab : (L[0] || [""])[0];
-  return { today: ["", ""], quick: ["Quick entry", "Log today's output, dispatch and problems, line by line"], plan: ["Plan", "Yearly, monthly and daily production and dispatch plans"], day: ["Daily entry", "Plan and actuals for every project, day by day"], report: ["Report", "Plan against actual for any period"], projects: ["Projects", "Every project with its rating, customer and finished goods"] }[t] || ["Production & Dispatch Tracker", "What you can see and change is set by your admin."];
+  return { today: ["", ""], plan: ["Plan", "Yearly, monthly and daily production and dispatch plans"], day: ["Daily entry", "Produced, dispatched and problems for each project, day by day"], report: ["Report", "Plan against actual for any period"], projects: ["Projects", "Every project with its rating, customer and finished goods"] }[t] || ["Production & Dispatch Tracker", "What you can see and change is set by your admin."];
 }
 function view() {
   FGC.clear();
   if (!S.loaded) { if (!S.loading && !S.failed) setTimeout(load, 0); return `<div id="pd" class="card pd-empty">${S.failed ? `<b>${esc(S.failed)}</b><p class="sub">If this keeps happening, ask your admin to switch Production on for your account.</p><button class="btn" data-pd="reload">Try again</button>` : `<span class="sub">Loading your planner...</span>`}</div>`; }
   const tabs = tabList();
   if (!tabs.length) return `<div id="pd" class="card pd-empty"><b>Nothing in the production tracker is open to you yet</b><p class="sub">Ask your admin to tick the parts you need in the admin console.</p></div>`;
-  if (S.tab === "year") S.tab = "report";
+  if (S.tab === "year") S.tab = "report"; if (S.tab === "quick") S.tab = "day";
   if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0];
   /* the tabs live in the top bar (bottom bar on phones), like the task tracker's pages */
-  const head = (S.tab === "plan" && S.pl === "month") || S.tab === "day" ? `<div class="pd-top"><div class="pd-mon"><button class="btn sm icon" data-pd="mprev" title="Previous month" aria-label="Previous month">${TT().ic("chevl")}</button><b>${mName(S.month)}</b><button class="btn sm icon" data-pd="mnext" title="Next month" aria-label="Next month">${TT().ic("chevr")}</button>${S.month !== mOf(now()) ? `<button class="btn sm" data-pd="mnow">This month</button>` : ""}</div></div>` : "";
-  const body = { today: vDash, quick: vQuick, plan: vPlanTab, day: vDay, report: vReport, projects: vProjects }[S.tab] || vPlanTab;
+  const head = S.tab === "plan" && S.pl === "month" ? `<div class="pd-top"><div class="pd-mon"><button class="btn sm icon" data-pd="mprev" title="Previous month" aria-label="Previous month">${TT().ic("chevl")}</button><b>${mName(S.month)}</b><button class="btn sm icon" data-pd="mnext" title="Next month" aria-label="Next month">${TT().ic("chevr")}</button>${S.month !== mOf(now()) ? `<button class="btn sm" data-pd="mnow">This month</button>` : ""}</div></div>` : "";
+  const body = { today: vDash, plan: vPlanTab, day: vEntry, report: vReport, projects: vProjects }[S.tab] || vPlanTab;
   return `<div id="pd">${head}${body()}</div>`;
 }
 /* Header that stays on screen: a copy of the dates row pinned under the top bar while the grid scrolls past */
@@ -622,9 +622,18 @@ function vDash() {
     </div></div>
     <div class="pd-dsep"></div>${vToday()}`;
 }
-/* Quick entry: one screen for the floor supervisor to log today's output, dispatch and problems */
+/* Daily entry: one page, two layouts of the same day. Cards for phones and the shop floor, a table for the office.
+   It opens in the one that suits the screen and remembers the choice made with the switch. */
+const cardsOn = () => { const v = ls.get("pd-el"); return v ? v === "cards" : innerWidth <= 860; };
+const entryDay = () => { const t = isoOf(now()), d = S.qday || t; return cardsOn() && d > t ? t : d; };
+function vEntry() {
+  const iso = entryDay(), t = isoOf(now()), c = cardsOn(), last = c && iso >= t;
+  return `<div class="pd-tools pd-ebar"><div class="pd-mon"><button class="btn sm icon" data-pd="qprev" aria-label="Previous day">${TT().ic("chevl")}</button><input type="date" data-pdf="day" value="${iso}"${c ? ` max="${t}"` : ""} aria-label="Date"><button class="btn sm icon" data-pd="qnext" aria-label="Next day"${last ? " disabled" : ""}>${TT().ic("chevr")}</button>${iso === t ? "" : `<button class="btn sm" data-pd="qnow">Today</button>`}</div><span class="grow"></span>
+    <div class="seg" role="group" aria-label="Layout"><button class="${c ? "on" : ""}" aria-pressed="${c}" data-pd="elay" data-v="cards">Cards</button><button class="${c ? "" : "on"}" aria-pressed="${!c}" data-pd="elay" data-v="table">Table</button></div></div>${c ? vQuick() : vDay()}`;
+}
+/* the cards */
 function vQuick() {
-  const iso = S.qday || isoOf(now()), m = iso.slice(0, 8) + "01", d = +iso.slice(8, 10), isToday = iso === isoOf(now()), ok = can("pd_actual");
+  const iso = entryDay(), m = iso.slice(0, 8) + "01", d = +iso.slice(8, 10), isToday = iso === isoOf(now()), ok = can("pd_actual");
   const lines = [...new Set(plansOf(m).filter(counts).map(p => p.line || proj(p.project_id).line).filter(Boolean))].sort();
   const A = filt(plansOf(m).map(p => ({ p, j: proj(p.project_id) }))).map(r => ({ ...r, c: calc(r.p), x: r.p.days[d] || {} }));
   const ex = S.qx || (S.qx = new Set());
@@ -641,7 +650,6 @@ function vQuick() {
       <label class="pd-qbn"><span>Problem today</span><input data-pdt="${r.p.id}:${d}:b" value="${esc(r.x.b || "")}" placeholder="What is stopping production? Leave empty if nothing" maxlength="200"${canBn() ? "" : " disabled"}></label><span class="pd-qok" aria-live="polite"></span></div>`; };
   const tp = sum(L.map(r => counts(r.p) ? r.c.pplan[d] || 0 : 0)), td = sum(L.map(r => counts(r.p) && r.x.s ? r.c.plan[d] || 0 : 0));
   return `<div class="pd-quick">
-    <div class="pd-tools"><div class="pd-mon"><button class="btn sm icon" data-pd="qprev" aria-label="Previous day">${TT().ic("chevl")}</button><b>${isToday ? "Today, " : ""}${fmtD(iso)}</b>${isToday ? "" : `<button class="btn sm icon" data-pd="qnext" aria-label="Next day">${TT().ic("chevr")}</button><button class="btn sm" data-pd="qnow">Today</button>`}</div><span class="grow"></span></div>
     ${lines.length > 1 ? `<div class="pd-chips">${["", ...lines].map(l => `<button class="pd-chip${(S.line || "") === l ? " on" : ""}" data-pd="qline" data-v="${l}">${l || "All lines"}</button>`).join("")}</div>` : ""}
     <div class="pd-tools pd-tf">${fltBar(false)}</div>
     ${!ok ? `<p class="pd-leave">You can see the numbers but your admin has not given you permission to enter them.</p>` : ""}
@@ -661,7 +669,7 @@ function qDayPlan(p, d) {
 }
 function openQPlan(id) {
   const p = S.plans.find(x => x.id === id); if (!p) return;
-  const iso = S.qday || isoOf(now()), d = +iso.slice(8, 10), j = proj(p.project_id), cur = qDayPlan(p, d);
+  const iso = entryDay(), d = +iso.slice(8, 10), j = proj(p.project_id), cur = qDayPlan(p, d);
   TT().openModal(`${esc(j.code)}: plan for ${fmtD(iso)}`, `<div class="pd-form2">
       <label class="f">To produce<input id="qp-pp" inputmode="numeric" value="${cur.pp ?? ""}" placeholder="Not producing"></label>
       <label class="f">To dispatch<input id="qp-dp" inputmode="numeric" value="${cur.dp ?? ""}" placeholder="Not dispatching"></label><span></span></div>`,
@@ -670,7 +678,7 @@ function openQPlan(id) {
 }
 function saveQPlan(id) {
   const p = S.plans.find(x => x.id === id); if (!p) return;
-  const iso = S.qday || isoOf(now()), d = +iso.slice(8, 10), j = proj(p.project_id);
+  const iso = entryDay(), d = +iso.slice(8, 10), j = proj(p.project_id);
   const rd = k => { const v = (document.getElementById(k) || {}).value; return v == null || String(v).trim() === "" ? null : Math.max(0, num(v)); };
   const pp = rd("qp-pp"), dp = rd("qp-dp");
   TT().closeModal();
@@ -696,23 +704,20 @@ function qTot(L, d, tp, td) {
   return `<span>Produced <b>${fmt(ap)}</b> of ${fmt(tp)}</span><span>Dispatched <b>${fmt(ad)}</b> of ${fmt(td)}</span>`;
 }
 function vDay() {
-  const m = S.month, n = dim(m), t = todayD(m);
-  let d = S.day && S.day.slice(0, 8) === m.slice(0, 8) ? +S.day.slice(8) : t > 0 && t < 99 ? t : 1; d = Math.min(d, n);
+  const iso = entryDay(), m = iso.slice(0, 8) + "01", d = +iso.slice(8, 10);
   const lv = leaveName(m, d);
   const L = rowsFor(m).filter(x => counts(x.p) || (x.p.days[d] && (x.p.days[d].ap || x.p.days[d].ad)));
   const rows = L.map(({ p, j }) => { const c = calc(p), x = p.days[d] || {}, pp = counts(p) ? c.pplan[d] || 0 : 0, dp = x.s ? c.plan[d] || 0 : 0;
-    return `<tr data-pdrow="${p.id}"><td><b>${esc(j.code)}</b>${cmBtn(p, d)}<div class="sub">${[p.priority, p.line || j.line, p.status !== "Open" ? p.status : ""].filter(Boolean).map(esc).join(" · ")}</div>${remHtml(p, c, "pr di")}${x.b ? `<div class="pd-bnx">${esc(x.b)}</div>` : ""}</td>
+    return `<tr data-pdrow="${p.id}"><td><b>${esc(j.code)}</b>${cmBtn(p, d)}<div class="sub">${[p.priority, p.line || j.line, p.status !== "Open" ? p.status : ""].filter(Boolean).map(esc).join(" · ")}</div>${remHtml(p, c, "pr di")}</td>
       <td class="n">${pp ? fmt(pp) : "-"}</td>
       ${can("pd_actual") ? `<td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ap" value="${x.ap ?? ""}" placeholder="${pp || ""}" aria-label="Produced ${esc(j.code)}"></td><td class="n">${dp ? fmt(dp) : "-"}</td>
       <td class="n"><input class="pd-in pd-big" inputmode="numeric" data-pdi="${p.id}:${d}:ad" value="${x.ad ?? ""}" placeholder="${dp || ""}" aria-label="Dispatched ${esc(j.code)}"></td>
       <td><input class="pd-in pd-inv" data-pdt="${p.id}:${d}:inv" value="${esc(x.inv || "")}" placeholder="Invoice / DC" aria-label="Invoice for ${esc(j.code)}"></td>` : `<td class="n">${x.ap ? fmt(x.ap) : "-"}</td><td class="n">${dp ? fmt(dp) : "-"}</td><td class="n">${x.ad ? fmt(x.ad) : "-"}</td><td>${esc(x.inv || "-")}</td>`}
-</tr>`; }).join("");
-  return `<div class="card pd-card"><div class="pd-stick"><div class="pd-tools pd-dtools"><label class="f pd-date">Date<input type="date" data-pdf="day" value="${dateOf(m, d)}" min="${dateOf(m, 1)}" max="${dateOf(m, n)}"></label>
-      <button class="btn sm" data-pd="dprev">Previous day</button><button class="btn sm" data-pd="dnext">Next day</button><span class="grow"></span>
-      <span class="pd-dsum" data-pdday-sum>${daySum(L, d)}</span></div>
+      <td>${canBn() ? `<input class="pd-in pd-inv pd-prb" data-pdt="${p.id}:${d}:b" value="${esc(x.b || "")}" placeholder="Problem" maxlength="200" aria-label="Problem on ${esc(j.code)}">` : esc(x.b || "-")}</td></tr>`; }).join("");
+  return `<div class="card pd-card"><div class="pd-stick"><div class="pd-tools pd-dtools"><span class="pd-dsum" data-pdday-sum>${daySum(L, d)}</span></div>
     <div class="pd-tools pd-tf">${fltBar(false)}${UNDO.length ? `<span class="grow"></span><button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}</div></div>
     ${lv ? `<p class="pd-leave">${lv === "Leave" ? "Leave day" : esc(lv)}</p>` : ""}
-    ${L.length ? `<div class="tw pd-fhw"><table class="t pd-dt"><thead><tr><th>Project</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th>Invoice / DC</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="pd-none"><b>${plansOf(m).length ? "Nothing matches the search or filters" : `No open projects in ${mName(m)}`}</b><p class="sub">${plansOf(m).length ? `<button class="linkb" data-pd="fclear">Clear the search and filters</button>` : "Add them in Month plan first."}</p></div>`}
+    ${L.length ? `<div class="tw pd-fhw"><table class="t pd-dt"><thead><tr><th>Project</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th>Invoice / DC</th><th>Problem</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="pd-none"><b>${plansOf(m).length ? "Nothing matches the search or filters" : `No open projects in ${mName(m)}`}</b><p class="sub">${plansOf(m).length ? `<button class="linkb" data-pd="fclear">Clear the search and filters</button>` : "Add them in Month plan first."}</p></div>`}
 </div>`;
 }
 
@@ -1018,8 +1023,8 @@ document.addEventListener("click", async e => {
   else if (k === "selnone") selClear();
   else if (k === "selset") { const v = ($("#pd-barnum") || {}).value || ""; if (v.trim() === "") { toast("Type a quantity first"); return; } applySel("set", v.trim()); }
   else if (k === "leaveok") { TT().closeModal(); toggleLeave(+a.dataset.v); }
-  else if (k === "mprev" || k === "mnext") { S.month = mShift(S.month, k === "mprev" ? -1 : 1); S.day = ""; S.edit = false; rerender(); }
-  else if (k === "mnow") { S.month = mOf(now()); S.day = ""; rerender(); }
+  else if (k === "mprev" || k === "mnext") { S.month = mShift(S.month, k === "mprev" ? -1 : 1); S.edit = false; rerender(); }
+  else if (k === "mnow") { S.month = mOf(now()); rerender(); }
   else if (k === "tprev" || k === "tnext") { S.tday = addD(S.tday || isoOf(now()), k === "tprev" ? -1 : 1); rerender(); }
   else if (k === "tnow") { S.tday = ""; rerender(); }
   else if (k === "sec") { const x = secHidden(), v = a.dataset.v; if (x.has(v)) x.delete(v); else x.add(v); ls.set("pd-secx", JSON.stringify([...x])); selClear(); rerender(); }
@@ -1051,13 +1056,13 @@ document.addEventListener("click", async e => {
     try { const r = await api().pdSaveView({ name: nm.slice(0, 60), cfg }); S.views = [...S.views, r]; TT().closeModal(); rerender(); toast(`View "${nm}" saved`); } catch (err) { toast("Not saved: " + pdErr(err)); } }
   else if (k === "viewdel") { try { await api().pdDelView(id); S.views = S.views.filter(v => v.id !== id); openViews(); rerender(); toast("View deleted"); } catch (err) { toast("Not deleted: " + pdErr(err)); } }
   else if (k === "viewgo") { TT().closeModal(); applyView(id); }
-  else if (k === "qprev" || k === "qnext") { const n = addD(S.qday || isoOf(now()), k === "qprev" ? -1 : 1); S.qday = n >= isoOf(now()) ? "" : n; S.qx = null; rerender(); }
+  else if (k === "qprev" || k === "qnext") { const n = addD(entryDay(), k === "qprev" ? -1 : 1); S.qday = n === isoOf(now()) || (cardsOn() && n > isoOf(now())) ? "" : n; S.qx = null; rerender(); }
   else if (k === "qnow") { S.qday = ""; S.qx = null; rerender(); }
   else if (k === "qline") { S.line = a.dataset.v; saveFlt(); rerender(); }
   else if (k === "qstep" || k === "qset") { const inp = $(`[data-pdi="${a.dataset.i}"]`); if (!inp) return; inp.value = k === "qset" ? a.dataset.v : Math.max(0, num(inp.value || 0) + (+a.dataset.v)); inp.dispatchEvent(new Event("change", { bubbles: true })); }
-  else if (k === "goquick") { S.qday = a.dataset.v === isoOf(now()) ? "" : a.dataset.v; S.tab = "quick"; ls.set("pd-tab", "quick"); navPush(); rerender(); }
-  else if (k === "goday") { S.month = a.dataset.v.slice(0, 8) + "01"; S.day = a.dataset.v; S.tab = "day"; ls.set("pd-tab", "day"); navPush(); rerender(); }
-  else if (k === "dprev" || k === "dnext") { const m = S.month, t = todayD(m); let d = S.day && S.day.slice(0, 8) === m.slice(0, 8) ? +S.day.slice(8) : t > 0 && t < 99 ? t : 1; d += k === "dprev" ? -1 : 1; if (d < 1) { S.month = mShift(m, -1); d = dim(S.month); } else if (d > dim(m)) { S.month = mShift(m, 1); d = 1; } S.day = dateOf(S.month, d); rerender(); }
+  else if (k === "goquick") { S.qday = a.dataset.v === isoOf(now()) ? "" : a.dataset.v; S.tab = "day"; ls.set("pd-tab", "day"); navPush(); rerender(); }
+  else if (k === "goday") { S.qday = a.dataset.v === isoOf(now()) ? "" : a.dataset.v; S.qx = null; S.tab = "day"; ls.set("pd-tab", "day"); navPush(); rerender(); }
+  else if (k === "elay") { ls.set("pd-el", a.dataset.v); S.qday = entryDay() === isoOf(now()) ? "" : entryDay(); S.qx = null; rerender(); }
   else if (k === "gomonth") { S.month = a.dataset.v; S.tab = "plan"; S.pl = "month"; ls.set("pd-tab", "plan"); ls.set("pd-pl", "month"); navPush(); rerender(); }
   else if (k === "goyear") { S.tab = "plan"; S.pl = "year"; S.pfy = 0; ls.set("pd-tab", "plan"); ls.set("pd-pl", "year"); navPush(); rerender(); scrollTo(0, 0); }
   else if (k === "plsub") { S.pl = a.dataset.v; ls.set("pd-pl", S.pl); S.edit = false; S.yedit = false; selClear(); navPush(); rerender(); }
@@ -1285,9 +1290,9 @@ document.addEventListener("change", e => {
     if (raw === "") delete x[f]; else { x[f] = Math.max(0, num(raw)); i.value = x[f]; }
     if (Object.keys(x).length) p.days[d] = x; else delete p.days[d];
     queueSave(p, 300);
-    if (S.tab === "day") {
-      const ds = $("[data-pdday-sum]"); if (ds) { const ids = new Set($$("#pd tbody tr[data-pdrow]").map(r => r.dataset.pdrow)); ds.innerHTML = daySum(rowsFor(S.month).filter(x => ids.has(x.p.id)), +d); } }
-    else if (S.tab === "quick") qPatch(i, +d);
+    if (S.tab === "day" && cardsOn()) qPatch(i, +d);
+    else if (S.tab === "day") {
+      const ds = $("[data-pdday-sum]"); if (ds) { const ids = new Set($$("#pd tbody tr[data-pdrow]").map(r => r.dataset.pdrow)); ds.innerHTML = daySum(rowsFor(p.month).filter(x => ids.has(x.p.id)), +d); } }
     else patchRow(p);
     return;
   }
@@ -1316,11 +1321,11 @@ document.addEventListener("change", e => {
     const [id, d, f] = i.dataset.pdt.split(":"), p = S.plans.find(x => x.id === id); if (!p) return;
     remember(`${proj(p.project_id).code} ${f === "b" ? "problem" : "invoice"} on ${d}`, [p]);
     const v = i.value.trim(), x = { ...(p.days[d] || {}) }; if (v) x[f] = v.slice(0, 200); else delete x[f];
-    if (Object.keys(x).length) p.days[d] = x; else delete p.days[d]; queueSave(p, 300); if (S.tab === "quick") qPatch(i, +d); return;
+    if (Object.keys(x).length) p.days[d] = x; else delete p.days[d]; queueSave(p, 300); if (S.tab === "day" && cardsOn()) qPatch(i, +d); return;
   }
   if (i.matches && i.matches("[data-pdf]")) {
     const k = i.dataset.pdf;
-    if (k === "day") { if (i.value) { S.month = i.value.slice(0, 8) + "01"; S.day = i.value; } }
+    if (k === "day") { if (i.value) { S.qday = i.value === isoOf(now()) ? "" : i.value; S.qx = null; } }
     else if (k === "fy") S.fy = +i.value;
     else if (k === "tday") { if (i.value) S.tday = i.value === isoOf(now()) ? "" : i.value; }
     else if (k === "rday") { if (i.value) S.rp.day = i.value; }
@@ -1799,7 +1804,7 @@ function bell() {
 const bellCount = () => { if (!S.loaded || !can("production")) return 0; const B = bellItems(); return B.unread.length + (B.missed.length ? 1 : 0) + (B.bn.length ? 1 : 0); };
 const bellSeen = () => ls.set(bellKey(), new Date().toISOString());
 function go(spec) {
-  const [k, id, d] = String(spec || "today").split(":");
+  const [k, id, d] = String(spec || "today").replace(/^quick/, "day").split(":");
   if ((k === "edit" || k === "cm") && id) { const p = S.plans.find(x => x.id === id); if (p) S.month = p.month; if (can("pd_view_plan")) { S.tab = "plan"; S.pl = "month"; ls.set("pd-pl", "month"); } }
   else if (VIEWK[k] && can(VIEWK[k])) S.tab = k;
   ls.set("pd-tab", S.tab); S.edit = false;

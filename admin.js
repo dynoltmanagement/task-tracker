@@ -1,6 +1,6 @@
 /* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261224100006";
+const TT_VERSION = "20261224100856";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -19,7 +19,7 @@ const PARTS = [
       ["recurring", "Repeating tasks"], ["blocked_by", "\"Blocked by\" links"], ["attachments", "Attachments"], ["assign_others", "Give tasks to other people"], ["forward", "Forward and split shared tasks"], ["forward_free", "Forward without the assigner's approval"], ["email", "Email tasks"]]],
     ["Team and data", [["share_tracker", "Let team members sign in to see their tasks"], ["categories", "Add and remove categories"], ["import_export", "Import, export, backup and restore"]]]]],
   ["production", "Production & Dispatch Tracker", "", [
-    ["Pages", [["pd_view_today", "Dashboard"], ["pd_view_quick", "Quick entry"], ["pd_view_plan", "Plan (yearly, monthly and daily)"], ["pd_view_day", "Daily entry"], ["pd_view_report", "Report"], ["pd_view_projects", "Projects"]]],
+    ["Pages", [["pd_view_today", "Dashboard"], ["pd_view_plan", "Plan (yearly, monthly and daily)"], ["pd_view_day", "Daily entry"], ["pd_view_report", "Report"], ["pd_view_projects", "Projects"]]],
     ["What they can change", [["pd_plan", "Plans: quantities, status, priority, add or remove projects"], ["pd_days", "Plan days, day quantities, leave days and bottlenecks"], ["pd_actual", "Produced and dispatched quantities, invoices and problems of the day"], ["pd_projects", "Add and edit projects"], ["pd_export", "Download Excel"]]]]],
 ];
 PARTS.push(["projects", "Project Tracker", "Projects comes with it. Each person sees the projects they manage or are on the team of.", [
@@ -31,7 +31,7 @@ const COMMON = [["App", [["notifications", "Notifications bell"], ["install", "D
 const PERMS = [...PARTS.flatMap(x => x[3]), ...COMMON];
 const ALLKEYS = [...PARTS.map(x => x[0]), ...PERMS.flatMap(g => g[1].map(x => x[0]))];
 /* opt-in keys are off unless set to true; every other key is on unless set to false */
-const OPTIN = new Set(["projects", "pj_all", "pj_edit", "production", "pd_view_today", "pd_view_quick", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
+const OPTIN = new Set(["projects", "pj_all", "pj_edit", "production", "pd_view_today", "pd_view_plan", "pd_view_day", "pd_view_report", "pd_view_projects", "pd_plan", "pd_days", "pd_actual", "pd_projects", "pd_export"]);
 const isOn = (P, k) => OPTIN.has(k) ? (P || {})[k] === true : (P || {})[k] !== false;
 
 function makeApi() {
