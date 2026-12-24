@@ -165,7 +165,7 @@ function tabList() { return TABS.filter(([k]) => can(VIEWK[k])); }
 function tabs() { const L = tabList(); if (S.tab === "year") S.tab = "report"; if (S.tab === "quick") S.tab = "day"; const cur = L.some(([k]) => k === S.tab) ? S.tab : (L[0] || [])[0]; return L.map(([k, l, i]) => [k, l, i, k === cur]); }
 function head() {
   const L = tabList(), t = L.some(([k]) => k === S.tab) ? S.tab : (L[0] || [""])[0];
-  return { today: ["", ""], plan: ["Plan", "Yearly, monthly and daily production and dispatch plans"], day: ["Daily entry", "Produced, dispatched and problems for each project, day by day"], report: ["Report", "Plan against actual for any period"], projects: ["Projects", "Every project with its rating, customer and finished goods"] }[t] || ["Production & Dispatch Tracker", "What you can see and change is set by your admin."];
+  return { today: ["", ""], plan: ["Plan", ""], day: ["Daily entry", ""], report: ["Report", ""], projects: ["Projects", ""] }[t] || ["Production & Dispatch Tracker", "What you can see and change is set by your admin."];
 }
 function view() {
   FGC.clear();
@@ -175,7 +175,7 @@ function view() {
   if (S.tab === "year") S.tab = "report"; if (S.tab === "quick") S.tab = "day";
   if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0];
   /* the tabs live in the top bar (bottom bar on phones), like the task tracker's pages */
-  const head = S.tab === "plan" && S.pl === "month" ? `<div class="pd-top"><div class="pd-mon"><button class="btn sm icon" data-pd="mprev" title="Previous month" aria-label="Previous month">${TT().ic("chevl")}</button><b>${mName(S.month)}</b><button class="btn sm icon" data-pd="mnext" title="Next month" aria-label="Next month">${TT().ic("chevr")}</button>${S.month !== mOf(now()) ? `<button class="btn sm" data-pd="mnow">This month</button>` : ""}</div></div>` : "";
+  const head = ""; S.mnav = S.tab === "plan" && S.pl === "month" ? `<div class="pd-top"><div class="pd-mon"><button class="btn sm icon" data-pd="mprev" title="Previous month" aria-label="Previous month">${TT().ic("chevl")}</button><b>${mName(S.month)}</b><button class="btn sm icon" data-pd="mnext" title="Next month" aria-label="Next month">${TT().ic("chevr")}</button>${S.month !== mOf(now()) ? `<button class="btn sm" data-pd="mnow">This month</button>` : ""}</div></div>` : "";
   const body = { today: vDash, plan: vPlanTab, day: vEntry, report: vReport, projects: vProjects }[S.tab] || vPlanTab;
   return `<div id="pd">${head}${body()}</div>`;
 }
@@ -237,7 +237,7 @@ const fyLab = fy => `FY ${fy}-${String(fy + 1).slice(2)}`;
 const fyMonths = fy => Array.from({ length: 12 }, (_, i) => mk(fy, 3 + i));
 const tgOf = (pid, fy) => S.targets.has(pid + ":" + fy) ? S.targets.get(pid + ":" + fy) : null;
 function vPlanTab() {
-  const sub = `<div class="pd-tools pd-plsub"><div class="seg">${PLS.map(([k, l]) => `<button class="${S.pl === k ? "on" : ""}" data-pd="plsub" data-v="${k}">${l}</button>`).join("")}</div></div>`;
+  const sub = `<div class="pd-tools pd-plsub"><div class="seg">${PLS.map(([k, l]) => `<button class="${S.pl === k ? "on" : ""}" data-pd="plsub" data-v="${k}">${l}</button>`).join("")}</div>${S.mnav || ""}</div>`;
   return sub + (S.pl === "year" ? vYearPlan() : S.pl === "day" ? vDayPlan() : vPlan());
 }
 /* Yearly plan: each month's required quantity per project. Typing a month's number makes or updates that month's plan; the month plans add up to the year. */
@@ -405,7 +405,7 @@ function moreMenu() {
   const it = [];
   if (can("pd_plan")) it.push(`<button data-pd="add">Add project</button><button data-pd="copy">Copy last month</button><button data-pd="paste">Paste from Excel</button><button data-pd="freeze">Freeze plan as baseline</button>`);
   it.push(`<button data-pd="dense" aria-pressed="${S.dense}">${S.dense ? "Comfortable rows" : "Compact rows"}</button><button data-pd="printfloor">${TT().ic("print")} Print floor plan</button><button data-pd="hist">${TT().ic("hist")} Change history</button>`);
-  if (can("pd_export")) it.push(`<button data-pd="xlsx">${TT().ic("xls")} Download Excel</button>`);
+  if (can("pd_export")) it.push(`<button data-pd="xlsx">${TT().ic("dl")} Download report</button>`);
   return `<details class="pd-more"><summary class="btn sm">More</summary><div class="pd-menu">${it.join("")}</div></details>`;
 }
 const MODES = [["pplan", "Production plan"], ["plan", "Dispatch plan"], ["ap", "Produced"], ["ad", "Dispatched"]];
@@ -538,7 +538,7 @@ function fgRows(upto, L) {
   return S.projects.filter(j => !ids || ids.has(j.id)).map(j => ({ j, ...fgOf(j.id, upto) })).filter(r => r.qty).sort((a, b) => b.age - a.age || b.qty - a.qty);
 }
 function fgCard(upto, isToday, L) {
-  const F = fgRows(upto, L); if (!F.length) return `<div class="card"><h2>Finished goods in the plant</h2><p class="sub">No finished goods waiting${isToday ? "" : " on that day"}. Opening stock can be entered on the Projects page.</p></div>`;
+  const F = fgRows(upto, L); if (!F.length) return `<div class="card"><h2>Finished goods in the plant</h2><p class="sub">No finished goods waiting${isToday ? "" : " on that day"}.</p></div>`;
   const tot = sum(F.filter(r => r.qty > 0).map(r => r.qty)), old = F.filter(r => r.age > 7).length;
   return `<div class="card"><h2>Finished goods in the plant <span class="sub">${fmt(tot)} units${old ? ` · ${old} waiting over 7 days` : ""}</span></h2><div class="tw"><table class="t pd-fgt"><thead><tr><th>Project</th><th class="n">FG stock</th><th class="n">Oldest unit</th><th>Next dispatch planned</th></tr></thead><tbody>
     ${F.map(r => { const nd = r.qty > 0 ? nextDisp(r.j.id, upto) : null; return `<tr><td><b>${esc(r.j.code)}</b>${r.j.customer ? `<div class="sub">${esc(r.j.customer)}</div>` : ""}</td><td class="n">${r.qty < 0 ? `<span class="pd-neg" title="Dispatched more than produced. Enter the opening stock on the Projects page.">${fmt(r.qty)}</span>` : `<b>${fmt(r.qty)}</b>`}</td>
@@ -612,6 +612,7 @@ function vDash() {
   return `<section class="tz-head pd-hero"><h2>${esc(line)}</h2><div class="tz-stats">${st.map(([l, n, c]) => `<button${gp}><b${c ? ` style="color:${c}"` : ""}>${fmt(n)}</b><span>${l}</span></button>`).join("")}</div></section>
     <div class="pd-dash"><div class="pd-dhead"><h2>${mName(m)} at a glance</h2>${can("pd_view_plan") ? `<button class="linkb" data-pd="gomonth" data-v="${m}">Open the monthly plan</button>` : ""}</div>
     ${kpis(m)}
+    ${(() => { const C = periodCharts(rangeData(m, dateOf(m, dim(m)))); return chartRow(C, ["cum", "req"], 1); })()}
     <div class="pd-dgrid">
       <div class="card"><h2>By rating range</h2>${RG.length ? RG.map(g => `<div class="pd-rrow"><div class="pd-rtop"><b>${esc(g.r[1])}</b><span class="sub">${g.n} project${g.n === 1 ? "" : "s"}</span><span class="grow"></span><span><b>${fmt(g.disp)}</b> <span class="sub">of ${fmt(g.req)} sent · ${pctTxt(g.disp, g.req)}</span></span></div>${bar(g.prod, g.disp, g.req)}</div>`).join("") + `<div class="pd-legend"><span><i class="lg pr"></i>Produced</span><span><i class="lg di"></i>Dispatched</span><span><i class="lg rq"></i>Required</span></div>` : `<p class="sub">Nothing planned this month yet.</p>`}</div>
       <div class="card"><h2>Needs attention <span class="sub">${late.length ? late.length + " behind plan" : ""}</span></h2>
@@ -653,7 +654,7 @@ function vQuick() {
     ${lines.length > 1 ? `<div class="pd-chips">${["", ...lines].map(l => `<button class="pd-chip${(S.line || "") === l ? " on" : ""}" data-pd="qline" data-v="${l}">${l || "All lines"}</button>`).join("")}</div>` : ""}
     <div class="pd-tools pd-tf">${fltBar(false)}</div>
     ${!ok ? `<p class="pd-leave">You can see the numbers but your admin has not given you permission to enter them.</p>` : ""}
-    ${L.length ? `<div class="pd-qlist">${L.map(card).join("")}</div>` : `<div class="card pd-none"><b>Nothing planned${isToday ? " for today" : ""}${S.line ? " on " + esc(S.line) : ""}</b><p class="sub">Add a project below if the line worked on something else.</p></div>`}
+    ${L.length ? `<div class="pd-qlist">${L.map(card).join("")}</div>` : `<div class="card pd-none"><b>Nothing planned${isToday ? " for today" : ""}${S.line ? " on " + esc(S.line) : ""}</b></div>`}
     ${others.length && ok ? `<label class="f pd-qadd">Worked on something else?<select data-pdf="qadd"><option value="">Add a project to ${isToday ? "today" : "this day"}</option>${others.map(r => `<option value="${r.p.id}">${esc(r.j.code)}</option>`).join("")}</select></label>` : ""}
     <div class="pd-qtot" data-qtot>${qTot(L, d, tp, td)}</div></div>`;
 }
@@ -746,15 +747,16 @@ function vReportMonth() {
   const st = STATUS.map(s => [s, R.filter(x => x.p.status === s).length]).filter(([, n]) => n);
   const mx = Math.max(1, ...T.map(x => Math.max(x.plan, x.ap, x.ad)));
   const pct = (a, b) => b ? Math.round(a * 100 / b) + "%" : "-";
+  const C = periodCharts(rangeData(m, dateOf(m, dim(m))));
   return `<div class="card pd-rep">
-    <div class="pd-tools"><div><h2 style="margin:0">Production & dispatch report, ${mName(m)}</h2><p class="sub" style="margin:4px 0 0">${wd} working days${t > 0 && t < 99 ? `, ${wdDone} gone` : ""} · ${st.map(([s, n]) => `${n} ${s.toLowerCase()}`).join(", ")}. On hold, closed and cancelled projects are not counted in required.</p></div><span class="grow"></span>${can("pd_export") ? `<button class="btn pri" data-pd="xlrep">${TT().ic("xls")} Download Excel</button>` : ""}</div>
+    <div class="pd-tools"><div><h2 style="margin:0">Production & dispatch report, ${mName(m)}</h2><p class="sub" style="margin:4px 0 0">${wd} working days${t > 0 && t < 99 ? `, ${wdDone} gone` : ""} · ${st.map(([s, n]) => `${n} ${s.toLowerCase()}`).join(", ")}</p></div><span class="grow"></span>${can("pd_export") ? `<button class="btn pri" data-pd="xlrep">${TT().ic("dl")} Download report</button>` : ""}</div>
     <div class="pd-rsum">
       <div><span>Required</span><b>${fmt(k.req)}</b></div><div><span>Produced</span><b>${fmt(k.prod)}</b><small>${pct(k.prod, k.req)} of required</small></div>
       <div><span>Dispatched</span><b>${fmt(k.disp)}</b><small>${pct(k.disp, k.req)} of required</small></div><div><span>Balance</span><b>${fmt(k.bal)}</b><small>${k.wl ? fmt(k.need) + " a day needed" : "month over"}</small></div>
       <div><span>Production vs plan</span><b>${pctTxt(k.prodDone, k.pdue)}</b><small>to yesterday</small></div><div><span>Dispatch vs plan</span><b>${pctTxt(k.dispDone, k.due)}</b><small>${D.hasBase ? `${pctTxt(sum(D.R.map(r => r.adBDue || 0)), sum(D.R.map(r => r.bdDue)))} vs baseline` : "to yesterday"}</small></div>
       <div><span>FG in plant</span><b>${fmt(sum(D.R.filter(r => r.fg > 0).map(r => r.fg)))}</b><small>on ${fmtD(D.upto).slice(0, -5)}</small></div>
       <div><span>Avg produced</span><b>${fmt(wdDone ? Math.round(k.prod / wdDone) : 0)}</b><small>per working day</small></div><div><span>Avg dispatched</span><b>${fmt(wdDone ? Math.round(k.disp / wdDone) : 0)}</b><small>per working day</small></div></div>
-    <h3 class="pd-h3">Project-wise</h3>
+    </div>${chartRow(C, ["day", "req"], 1)}${chartRow(C, ["cum", "proj", "cust"])}<div class="card pd-rep"><h3 class="pd-h3" style="margin-top:0">Project-wise</h3>
     <div class="tw pd-fhw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Pending</th><th class="n">This month</th><th class="n">Revision</th><th class="n">Total required</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">To plan</th><th class="n">To produce</th><th class="n">To dispatch</th><th class="n">Dispatched %</th><th class="n" title="To yesterday">Production vs plan</th><th class="n" title="To yesterday">Dispatch vs plan</th><th class="n">FG stock</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
     ${R.map(x => `<tr class="click${counts(x.p) ? "" : " dim"}" data-pd="edit" data-id="${x.p.id}"><td><b>${esc(x.j.code)}</b>${x.j.customer ? `<div class="sub">${esc(x.j.customer)}</div>` : ""}</td><td>${x.p.priority ? `<span class="pd-pri ${esc(x.p.priority)}">${esc(x.p.priority)}</span> ` : ""}${esc(x.p.status)}</td>
       <td class="n">${num(x.p.pending) ? fmt(x.p.pending) : "-"}</td><td class="n">${fmt(x.p.required)}</td><td class="n${x.rev < 0 ? " neg" : ""}">${x.rev ? (x.rev > 0 ? "+" : "") + fmt(x.rev) : "-"}</td><td class="n"><b>${fmt(x.c.target)}</b></td>
@@ -763,9 +765,7 @@ function vReportMonth() {
       <td class="pd-rc">${esc([x.p.critical, x.p.remark].filter(Boolean).join(" · ") || "-")}</td></tr>`).join("")}</tbody>
     <tfoot><tr><td><b>Total</b></td><td></td><td class="n">${fmt(sum(R.filter(x => counts(x.p)).map(x => num(x.p.pending))))}</td><td class="n">${fmt(sum(R.filter(x => counts(x.p)).map(x => num(x.p.required))))}</td><td></td><td class="n"><b>${fmt(k.req)}</b></td><td class="n"><b>${fmt(k.pplanned)}</b></td><td class="n"><b>${fmt(k.prod)}</b></td><td class="n"><b>${fmt(k.disp)}</b></td><td class="n"><b>${fmt(sum(R.filter(x => counts(x.p)).map(x => x.c.ptoPlan)))}</b></td><td class="n"><b>${fmt(sum(R.map(x => (remOf(x.p, x.c) || {}).pr || 0)))}</b></td><td class="n"><b>${fmt(k.bal)}</b></td><td class="n">${pct(k.disp, k.req)}</td><td class="n">${pctTxt(k.prodDone, k.pdue)}</td><td class="n">${pctTxt(k.dispDone, k.due)}</td><td class="n"><b>${fmt(sum(D.R.filter(r => r.fg > 0).map(r => r.fg)))}</b></td><td></td><td></td></tr></tfoot></table></div>
     ${attSection(D)}
-    <h3 class="pd-h3">Day-wise</h3>
-    <div class="pd-days">${T.map(x => `<div class="pd-dcol${x.off ? " off" : ""}${x.d === t ? " td" : ""}" title="${x.d} ${MON[mParts(m)[1]]}: plan ${fmt(x.plan)}, produced ${fmt(x.ap)}, dispatched ${fmt(x.ad)}"><div class="pd-dbars"><i class="b1" style="height:${x.plan * 100 / mx}%"></i><i class="b2" style="height:${x.ap * 100 / mx}%"></i><i class="b3" style="height:${x.ad * 100 / mx}%"></i></div><span>${x.d}</span></div>`).join("")}</div>
-    <div class="pd-legend"><span><i class="lg b1"></i>Plan</span><span><i class="lg b2"></i>Produced</span><span><i class="lg b3"></i>Dispatched</span><span><i class="lg off"></i>Leave</span></div></div>`;
+    </div>`;
 }
 const xd = (m, d) => new Date(Date.UTC(+m.slice(0, 4), mParts(m)[1], d));
 /* Report for any period: a day, a week, a month, a financial year or chosen dates */
@@ -827,7 +827,7 @@ function attSection(D) {
   const hd = first => `<thead><tr><th>${first}</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Production vs plan</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th class="n">Dispatch vs plan</th>${B ? `<th class="n" title="The plan as frozen at the start">Baseline dispatch</th><th class="n">Dispatch vs baseline</th>` : ""}</tr></thead>`;
   const by = long ? D.months.map(m => ({ lab: mName(m), a: aggD(D.days.filter(x => x.m === m)) })).filter(x => x.a.n) : done.map(x => ({ lab: `${fmtD(x.iso).slice(0, -5)} <span class="sub">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dOf(x.iso).getDay()]}</span>`, a: aggD([x]) }));
   const W = weeksOf(D.days).map(w => ({ lab: w.lab, a: aggD(w.X) })).filter(w => w.a.n);
-  return `<h3 class="pd-h3">Plan vs actual <span class="sub">days already done${B ? ", against the current plan and the frozen baseline" : ""}. The % counts output on days that had a plan.</span></h3>
+  return `<h3 class="pd-h3">Plan vs actual <span class="sub">days already done${B ? ", against the current plan and the frozen baseline" : ""}</span></h3>
     <div class="pd-attgrid"><div class="tw"><table class="t pd-att-t">${hd(long ? "Month" : "Day")}<tbody>${by.map(x => row(x.lab, x.a)).join("")}</tbody><tfoot>${row("<b>Total</b>", T)}</tfoot></table></div>
     ${W.length > 1 ? `<div class="tw"><table class="t pd-att-t">${hd("Week")}<tbody>${W.map(w => row(w.lab, w.a)).join("")}</tbody></table></div>` : ""}</div>`;
 }
@@ -852,28 +852,25 @@ function vReportRange(g) {
   const basis = byReq ? "req" : "plan", bLab = byReq ? "required" : "planned";
   const bucket = long ? D.months.map(m => { const X = D.days.filter(x => x.m === m); return { k: m, lab: MON[mParts(m)[1]], title: mName(m), off: false, plan: sum(X.map(x => x.plan)), ap: sum(X.map(x => x.ap)), ad: sum(X.map(x => x.ad)) }; })
     : D.days.map(x => ({ k: x.iso, lab: x.d, title: fmtD(x.iso), off: x.off, td: x.iso === t, plan: x.plan, ap: x.ap, ad: x.ad }));
-  const mx = Math.max(1, ...bucket.map(x => Math.max(x.plan, x.ap, x.ad)));
+  const C = periodCharts(D);
   const multi = D.months.length > 1;
   if (!R.length) return `<div class="card"><h2 style="margin:0 0 6px">Production & dispatch report, ${esc(g.label)}</h2><div class="pd-none"><b>Nothing planned, produced or dispatched in this period</b></div></div>`;
   return `<div class="card pd-rep">
-    <div class="pd-tools"><div><h2 style="margin:0">Production & dispatch report, ${esc(g.label)}</h2><p class="sub" style="margin:4px 0 0">${wd.length} working day${wd.length === 1 ? "" : "s"} in the period${wdDone && wdDone < wd.length ? `, ${wdDone} done` : ""} · ${R.length} projects. Planned is the day plan inside the period. Required is the full requirement of ${multi ? "the months it touches" : "the month"}, open projects only.</p></div><span class="grow"></span>${can("pd_export") ? `<button class="btn pri" data-pd="xlrep">${TT().ic("xls")} Download Excel</button>` : ""}</div>
+    <div class="pd-tools"><div><h2 style="margin:0">Production & dispatch report, ${esc(g.label)}</h2><p class="sub" style="margin:4px 0 0">${wd.length} working day${wd.length === 1 ? "" : "s"} in the period${wdDone && wdDone < wd.length ? `, ${wdDone} done` : ""} · ${R.length} projects.</p></div><span class="grow"></span>${can("pd_export") ? `<button class="btn pri" data-pd="xlrep">${TT().ic("dl")} Download report</button>` : ""}</div>
     <div class="pd-rsum">
       <div><span>Planned</span><b>${fmt(tot("plan"))}</b></div><div><span>Produced</span><b>${fmt(tot("ap"))}</b><small>${pct(tot("ap"), tot(basis))} of ${bLab}</small></div>
       <div><span>Dispatched</span><b>${fmt(tot("ad"))}</b><small>${pct(tot("ad"), tot(basis))} of ${bLab}</small></div><div><span>Required${multi ? " (months)" : " (month)"}</span><b>${fmt(tot("req"))}</b><small>${fmt(tot("bal"))} still to dispatch</small></div>
       <div><span>Production vs plan</span><b>${pctTxt(tot("apDue"), tot("dueP"))}</b><small>days done</small></div><div><span>Dispatch vs plan</span><b>${pctTxt(tot("adDue"), tot("dueD"))}</b><small>${D.hasBase ? `${pctTxt(tot("adBDue"), tot("bdDue"))} vs baseline` : "days done"}</small></div>
       <div><span>FG in plant</span><b>${fmt(sum(R.filter(r => r.fg > 0).map(r => r.fg)))}</b><small>on ${fmtD(D.upto).slice(0, -5)}</small></div>
       <div><span>Avg produced</span><b>${fmt(wdDone ? Math.round(tot("ap") / wdDone) : 0)}</b><small>per working day</small></div><div><span>Avg dispatched</span><b>${fmt(wdDone ? Math.round(tot("ad") / wdDone) : 0)}</b><small>per working day</small></div></div>
-    <h3 class="pd-h3">Project-wise</h3>
+    </div>${chartRow(C, ["day", "req"], 1)}${chartRow(C, ["cum", "proj", "cust"])}<div class="card pd-rep"><h3 class="pd-h3" style="margin-top:0">Project-wise</h3>
     <div class="tw pd-fhw"><table class="t pd-rt"><thead><tr><th>Project</th><th>Status</th><th class="n">Production plan</th><th class="n">Dispatch plan</th><th class="n">Produced</th><th class="n">Dispatched</th><th class="n">Dispatched of ${bLab}</th><th class="n">Required${multi ? " (months)" : ""}</th><th class="n">To plan</th><th class="n">To produce</th><th class="n">To dispatch</th><th class="n" title="Days done">Production vs plan</th><th class="n" title="Days done">Dispatch vs plan</th><th class="n">FG stock</th><th class="n">Last dispatch</th><th>Critical points / remark</th></tr></thead><tbody>
     ${R.map(r => { const sts = Object.keys(r.st), pc = r[basis] ? Math.round(r.ad * 100 / r[basis]) : null; return `<tr${counts(r.p) ? "" : ' class="dim"'}><td><b>${esc(r.j.code || "?")}</b>${r.j.customer ? `<div class="sub">${esc(r.j.customer)}</div>` : ""}</td><td>${esc(sts.length > 1 ? sts.join(", ") : sts[0])}</td>
       <td class="n">${r.pplan ? fmt(r.pplan) : "-"}</td><td class="n">${r.plan ? fmt(r.plan) : "-"}</td><td class="n">${fmt(r.ap)}</td><td class="n">${fmt(r.ad)}</td><td class="n"><span class="pd-pct" style="--p:${Math.min(100, pc || 0)}%">${pc === null ? "-" : pc + "%"}</span></td>
       <td class="n">${r.req ? fmt(r.req) : "-"}</td><td class="n">${r.req ? fmt(r.rplan || 0) : "-"}</td><td class="n">${r.req ? fmt(r.rprod || 0) : "-"}</td><td class="n">${r.req ? `<b>${fmt(r.bal)}</b>` : "-"}</td><td class="n">${pctTxt(r.apDue, r.dueP)}</td><td class="n">${pctTxt(r.adDue, r.dueD)}</td><td class="n${r.fg < 0 ? " neg" : ""}">${r.fg ? fmt(r.fg) : "-"}</td><td class="n">${r.last ? fmtD(r.last).slice(0, -5) : "-"}</td><td class="pd-rc">${esc([r.p.critical, r.p.remark].filter(Boolean).join(" · ") || "-")}</td></tr>`; }).join("")}</tbody>
     <tfoot><tr><td><b>Total</b></td><td></td><td class="n"><b>${fmt(tot("pplan"))}</b></td><td class="n"><b>${fmt(tot("plan"))}</b></td><td class="n"><b>${fmt(tot("ap"))}</b></td><td class="n"><b>${fmt(tot("ad"))}</b></td><td class="n">${pct(tot("ad"), tot(basis))}</td><td class="n"><b>${fmt(tot("req"))}</b></td><td class="n"><b>${fmt(sum(R.map(r => r.rplan || 0)))}</b></td><td class="n"><b>${fmt(sum(R.map(r => r.rprod || 0)))}</b></td><td class="n"><b>${fmt(tot("bal"))}</b></td><td class="n">${pctTxt(tot("apDue"), tot("dueP"))}</td><td class="n">${pctTxt(tot("adDue"), tot("dueD"))}</td><td class="n"><b>${fmt(sum(R.filter(r => r.fg > 0).map(r => r.fg)))}</b></td><td></td><td></td></tr></tfoot></table></div>
     ${attSection(D)}
-    ${bucket.length > 1 ? `<h3 class="pd-h3">${long ? "Month-wise" : "Day-wise"}</h3>
-    <div class="pd-days" style="grid-template-columns:repeat(${bucket.length},minmax(0,1fr))">${bucket.map(x => `<div class="pd-dcol${x.off ? " off" : ""}${x.td ? " td" : ""}" title="${esc(x.title)}: plan ${fmt(x.plan)}, produced ${fmt(x.ap)}, dispatched ${fmt(x.ad)}"><div class="pd-dbars"><i class="b1" style="height:${x.plan * 100 / mx}%"></i><i class="b2" style="height:${x.ap * 100 / mx}%"></i><i class="b3" style="height:${x.ad * 100 / mx}%"></i></div><span>${x.lab}</span></div>`).join("")}</div>
-    <div class="pd-legend"><span><i class="lg b1"></i>Plan</span><span><i class="lg b2"></i>Produced</span><span><i class="lg b3"></i>Dispatched</span>${long ? "" : `<span><i class="lg off"></i>Leave</span>`}</div>` : ""}
-    ${D.invs.length ? `<h3 class="pd-h3">Dispatches</h3><div class="tw"><table class="t"><thead><tr><th>Date</th><th>Project</th><th class="n">Qty</th><th>Invoice / DC</th></tr></thead><tbody>${D.invs.slice(0, long ? 0 : 200).map(([d, j, q, inv]) => `<tr><td>${fmtD(d)}</td><td>${esc(j.code)}</td><td class="n">${fmt(q)}</td><td>${esc(inv)}</td></tr>`).join("")}</tbody></table></div>${long ? `<p class="sub">${D.invs.length} dispatches. The full list is in the Excel download.</p>` : ""}` : ""}
+    ${D.invs.length ? `<h3 class="pd-h3">Dispatches</h3><div class="tw"><table class="t"><thead><tr><th>Date</th><th>Project</th><th class="n">Qty</th><th>Invoice / DC</th></tr></thead><tbody>${D.invs.slice(0, long ? 0 : 200).map(([d, j, q, inv]) => `<tr><td>${fmtD(d)}</td><td>${esc(j.code)}</td><td class="n">${fmt(q)}</td><td>${esc(inv)}</td></tr>`).join("")}</tbody></table></div>${long ? `<p class="sub">${D.invs.length} dispatches</p>` : ""}` : ""}
     ${D.bns.length ? `<h3 class="pd-h3">Bottlenecks</h3><div class="tw"><table class="t"><thead><tr><th>Date</th><th>Project</th><th>Bottleneck</th></tr></thead><tbody>${D.bns.map(([d, j, b]) => `<tr><td>${fmtD(d)}</td><td>${esc(j.code)}</td><td>${esc(b)}</td></tr>`).join("")}</tbody></table></div>` : ""}
   </div>`;
 }
@@ -900,7 +897,7 @@ function vProjects() {
   const P = [...S.projects].sort(byRating), used = id => S.plans.filter(p => p.project_id === id).length;
   const ep = can("pd_projects"), dis = ep ? "" : " disabled";
   return `${ep ? "" : "<!--"}<div class="card"><h2>Add a project</h2><div class="pd-form"><label class="f">Project code<input id="pd-ncode" placeholder="e.g. 750W IP67 G3 RR" maxlength="80"></label><label class="f">Customer<input id="pd-ncust" placeholder="e.g. River Mobility"></label><label class="f">Line<select id="pd-nline"><option value="">None</option>${LINES.map(l => `<option>${l}</option>`).join("")}</select></label><button class="btn pri" data-pd="newproj">Add project</button></div></div>${ep ? "" : "-->"}
-    <div class="card"><h2>Your projects <span class="sub">${P.length}</span></h2>${P.length ? `<div class="tw pd-fhw"><table class="t"><thead><tr><th>Project code</th><th>Project name</th><th>Customer</th><th>Line</th><th class="n" title="Finished goods on hand before the first tracked month">Opening FG</th><th class="n">FG now</th><th class="n">Months planned</th><th>In use</th><th></th></tr></thead><tbody>${P.map(j => `<tr data-pj="${j.id}"><td><input data-pjf="code" value="${esc(j.code)}" maxlength="80" aria-label="Code"${dis}></td><td><input data-pjf="name" value="${esc(j.name || "")}" aria-label="Project name"${dis}></td><td><input data-pjf="customer" value="${esc(j.customer || "")}" aria-label="Customer"${dis}></td><td><select data-pjf="line" aria-label="Line"${dis}><option value="">None</option>${LINES.map(l => `<option${j.line === l ? " selected" : ""}>${l}</option>`).join("")}</select></td><td class="n"><input class="pd-fgin" data-pjf="opening_fg" inputmode="numeric" value="${j.opening_fg ?? ""}" placeholder="0" aria-label="Opening FG for ${esc(j.code)}"${dis}></td><td class="n">${(() => { const f = fgOf(j.id, isoOf(now())); return f.qty ? `<span class="${f.qty < 0 ? "pd-neg" : ""}">${fmt(f.qty)}</span>` : "-"; })()}</td><td class="n">${used(j.id)}</td><td><label class="chk"><input type="checkbox" data-pjf="active"${j.active !== false ? " checked" : ""}${dis}> Active</label></td><td>${ep ? "" : "<!--"}<button class="btn sm ghost" data-pd="delproj" data-id="${j.id}"${used(j.id) ? ` title="Used in ${used(j.id)} month plans. Deleting removes those plans too."` : ""}>Delete</button>${ep ? "" : "-->"}</td></tr>`).join("")}</tbody></table></div><p class="sub" style="margin-top:8px">${ep ? `Changes save as you leave a box. Inactive projects stay in old months but are not offered when adding. Opening FG is the finished goods on hand before the first tracked month (${(() => { const f = S.plans.map(p => p.month).sort()[0]; return f ? mName(f) : "the first month"; })()}); FG now adds what was produced and takes off what was dispatched since.` : "Your admin has not given you permission to change projects."}</p>` : `<p class="sub">No projects yet.</p>`}</div>`;
+    <div class="card"><h2>Your projects <span class="sub">${P.length}</span></h2>${P.length ? `<div class="tw pd-fhw"><table class="t"><thead><tr><th>Project code</th><th>Project name</th><th>Customer</th><th>Line</th><th class="n" title="Finished goods on hand before the first tracked month">Opening FG</th><th class="n">FG now</th><th class="n">Months planned</th><th>In use</th><th></th></tr></thead><tbody>${P.map(j => `<tr data-pj="${j.id}"><td><input data-pjf="code" value="${esc(j.code)}" maxlength="80" aria-label="Code"${dis}></td><td><input data-pjf="name" value="${esc(j.name || "")}" aria-label="Project name"${dis}></td><td><input data-pjf="customer" value="${esc(j.customer || "")}" aria-label="Customer"${dis}></td><td><select data-pjf="line" aria-label="Line"${dis}><option value="">None</option>${LINES.map(l => `<option${j.line === l ? " selected" : ""}>${l}</option>`).join("")}</select></td><td class="n"><input class="pd-fgin" data-pjf="opening_fg" inputmode="numeric" value="${j.opening_fg ?? ""}" placeholder="0" aria-label="Opening FG for ${esc(j.code)}"${dis}></td><td class="n">${(() => { const f = fgOf(j.id, isoOf(now())); return f.qty ? `<span class="${f.qty < 0 ? "pd-neg" : ""}">${fmt(f.qty)}</span>` : "-"; })()}</td><td class="n">${used(j.id)}</td><td><label class="chk"><input type="checkbox" data-pjf="active"${j.active !== false ? " checked" : ""}${dis}> Active</label></td><td>${ep ? "" : "<!--"}<button class="btn sm ghost" data-pd="delproj" data-id="${j.id}"${used(j.id) ? ` title="Used in ${used(j.id)} month plans. Deleting removes those plans too."` : ""}>Delete</button>${ep ? "" : "-->"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="sub">No projects yet.</p>`}</div>`;
 }
 
 /* ---------- modals ---------- */
@@ -1036,7 +1033,7 @@ document.addEventListener("click", async e => {
   else if (k === "freeze") askFreeze();
   else if (k === "freezeok") { TT().closeModal(); freezeMonth(); }
   else if (k === "printfloor") openPrint(a.dataset.v || (S.tab === "plan" ? (todayD(S.month) > 0 && todayD(S.month) < 99 ? isoOf(now()) : dateOf(S.month, 1)) : isoOf(now())));
-  else if (k === "printgo") { const d = ($("#pp-day") || {}).value || isoOf(now()), sp = +(($("#pp-span") || {}).value || 1), bl = !!($("#pp-blank") || {}).checked, bl2 = !!($("#pp-line") || {}).checked; TT().closeModal(); printFloor(d, sp, bl, bl2); }
+  else if (k === "printgo") { const d = ($("#pp-day") || {}).value || isoOf(now()), sp = +(($("#pp-span") || {}).value || 1), bl = !!($("#pp-blank") || {}).checked, bl2 = !!($("#pp-line") || {}).checked, cols = ["#pp-cu", "#pp-ic", "#pp-bn"].map(x => !!($(x) || {}).checked); TT().closeModal(); printFloor(d, sp, bl, bl2, ...cols); }
   else if (k === "share") openShare(a.dataset.v || isoOf(now()));
   else if (k === "sharepdf" || k === "dlpdf") { a.disabled = true; a.textContent = "Making the PDF..."; await sharePdf(a.dataset.v, k === "dlpdf"); a.disabled = false; a.innerHTML = k === "dlpdf" ? `${TT().ic("dl")} Download PDF` : `${TT().ic("share")} Share PDF`; }
   else if (k === "copysum") { try { await navigator.clipboard.writeText(dayText(a.dataset.v).replace(/\*/g, "")); toast("Summary copied"); } catch (err) { toast("Could not copy. Select the text and copy it."); } }
@@ -1088,8 +1085,6 @@ document.addEventListener("click", async e => {
   else if (k === "copy") openCopy();
   else if (k === "xlsx") openExport({ from: S.month, to: dateOf(S.month, dim(S.month)), label: mName(S.month) });
   else if (k === "xlrep") openExport(rangeNow());
-  else if (k === "xlgo") { const o = readExport(); TT().closeModal(); buildExcel(XG, o); }
-  else if (k === "xlall" || k === "xlnone") { $$(a.dataset.v === "cols" ? "#mb [data-xlc]" : "#mb [data-xls]").forEach(c => c.checked = k === "xlall"); }
   else if (k === "rmode") { rangeNow(); S.rp.mode = a.dataset.v; rerender(); }
   else if (k === "rprev" || k === "rnext") { const st = k === "rprev" ? -1 : 1, R = S.rp; if (R.mode === "day") R.day = addD(R.day, st); else if (R.mode === "week") R.day = addD(R.day, 7 * st); else if (R.mode === "month") S.month = mShift(S.month, st); rerender(); }
   else if (k === "usepb") { $("#pe-pend").value = a.dataset.v; }
@@ -1375,9 +1370,7 @@ async function flush() {
 addEventListener("beforeunload", e => { if (saveQ.size || S.saving) { saveQ.forEach((t, id) => { clearTimeout(t); const p = S.plans.find(x => x.id === id); if (p) savePlan(p); }); e.preventDefault(); } });
 
 /* ---------- Excel download: pick what goes in; laid out like the Dynolt tracker workbook ---------- */
-let XL = null, XG = null;
-function loadXL() { if (window.ExcelJS) return Promise.resolve(window.ExcelJS); if (XL) return XL; XL = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "vendor/exceljs.min.js"; s.onload = () => res(window.ExcelJS); s.onerror = () => { XL = null; rej(new Error("Could not load the Excel tool")); }; document.head.appendChild(s); }); return XL; }
-const XSECT = [["summary", "Summary boxes", "Required, produced, dispatched, remaining and % completed for the period"], ["projects", "Project-wise table", "One row per project, with the columns ticked below"], ["daywise", "Day-wise totals", "Plan, produced and dispatched for each day (each month for long periods)"],
+const XSECT = [["summary", "Summary numbers", ""], ["charts", "Charts", ""], ["projects", "Project-wise table", "One row per project, with the columns ticked below"], ["daywise", "Day-wise totals", "Plan, produced and dispatched for each day (each month for long periods)"],
   ["gplan", "Plan by day", "Project x day grid of the day plan (by month for long periods)"], ["gprod", "Produced by day", "Project x day grid of produced quantities (by month for long periods)"], ["gdisp", "Dispatched by day", "Project x day grid of dispatched quantities (by month for long periods)"], ["attain", "Plan vs actual", "Production and dispatch against plan (and the frozen baseline), day by day and week by week"], ["fg", "Finished goods", "Finished goods in the plant at the end of the period, with the oldest unit's age"], ["invoices", "Dispatch log", "Every dispatch with its invoice or DC number"], ["bottlenecks", "Bottlenecks", "Day-wise bottlenecks and critical points"]];
 const XCOLS = [
   ["priority", "Priority", 9, "t", r => r.p.priority || ""], ["pend", "PM Pending Qty.", 11, "n", r => r.pend, "open"], ["tm", "TM Required Qty.", 11, "n", r => r.tm, "open"],
@@ -1390,24 +1383,50 @@ const XCOLS = [
   ["prodDays", "Days with Production", 11, "n", r => r.prodDays], ["last", "Last Dispatch", 12, "d", r => r.last || null], ["start", "Expected Start", 12, "d", r => r.p.start_date || null], ["end", "Expected Completion", 12, "d", r => r.p.end_date || null],
   ["material", "Material Status", 24, "w", r => r.p.material || ""], ["remark", "Remark", 34, "w", r => r.p.remark || ""], ["critical", "Critical Points to Track", 34, "w", r => r.p.critical || ""],
   ["name", "Project Name", 34, "w", r => r.j.name || ""], ["customer", "Customer", 26, "w", r => r.j.customer || ""], ["ptype", "Plan Type", 11, "t", r => r.unpl ? "Unplanned" : "Planned"]];
-const XDEF = { s: ["summary", "projects", "daywise", "gprod", "gdisp", "attain", "fg", "invoices", "bottlenecks"], c: ["priority", "pend", "tm", "tgt", "pplanq", "ap", "ad", "rplan", "rprod", "bal", "patt", "datt", "fg", "pct", "need", "status", "line", "incharge", "material", "remark", "critical"], closed: true };
+const XDEF = { s: ["summary", "charts", "projects", "daywise", "gprod", "gdisp", "attain", "fg", "invoices", "bottlenecks"], c: ["priority", "pend", "tm", "tgt", "pplanq", "ap", "ad", "rplan", "rprod", "bal", "patt", "datt", "fg", "pct", "need", "status", "line", "incharge", "material", "remark", "critical"], closed: true };
 function openExport(g) {
-  XG = g; let o = XDEF; try { o = { ...XDEF, ...JSON.parse(ls.get("pd-xl") || "{}") }; } catch (e) {}
-  TT().openModal(`Download Excel: ${g.label}`, `    <div class="row" style="gap:8px"><b class="grow">Sheets</b><button class="linkb" type="button" data-pd="xlall" data-v="sheets">All</button><button class="linkb" type="button" data-pd="xlnone" data-v="sheets">None</button></div>
-    <div class="pd-xs">${XSECT.map(([k, l, d]) => `<label class="pd-xo"><input type="checkbox" data-xls="${k}"${o.s.includes(k) ? " checked" : ""}><span><b>${l}</b><small>${d}</small></span></label>`).join("")}</div>
-    <div class="pd-msec"><div class="row" style="gap:8px"><b class="grow">Project-wise columns</b><button class="linkb" type="button" data-pd="xlall" data-v="cols">All</button><button class="linkb" type="button" data-pd="xlnone" data-v="cols">None</button></div>
-    <div class="pd-xc">${XCOLS.map(([k, l]) => `<label class="chk"><input type="checkbox" data-xlc="${k}"${o.c.includes(k) ? " checked" : ""}> ${l}</label>`).join("")}</div>
-    <label class="chk" style="margin-top:14px"><input type="checkbox" id="xl-closed"${o.closed ? " checked" : ""}> Include closed and cancelled projects (shown in grey, not counted in totals)</label></div>`,
-    `<button class="btn pri" data-pd="xlgo">${TT().ic("xls")} Download</button><button class="btn ghost" data-pd="close">Cancel</button>`);
+  DOC.choose({ key: "pd-rep", title: `Production report, ${g.label}`, formats: ["pdf", "xlsx"], groups: [{ k: "s", title: "Contents", def: XDEF.s, items: XSECT.map(x => [x[0], x[1]]) }, { k: "c", title: "Project-wise columns", only: "xlsx", def: XDEF.c, items: XCOLS.map(x => [x[0], x[1]]) }, { k: "o", title: "Projects", def: ["closed"], items: [["closed", "Include closed and cancelled projects"]] }],
+    go: c => c.f === "xlsx" ? buildExcel(g, { s: c.s, c: c.c, closed: c.o.includes("closed") }) : periodDoc(g, c.s, c.o.includes("closed")) });
 }
-function readExport() {
-  const o = { s: $$("#mb [data-xls]").filter(c => c.checked).map(c => c.dataset.xls), c: $$("#mb [data-xlc]").filter(c => c.checked).map(c => c.dataset.xlc), closed: !!($("#xl-closed") || {}).checked };
-  ls.set("pd-xl", JSON.stringify(o)); return o;
+/* charts of a period, used on the pages and in the documents */
+function periodCharts(D) {
+  const long = D.days.length > 62, B = long ? D.months.map(m => { const X = D.days.filter(x => x.m === m); return { l: MON[mParts(m)[1]], t: mName(m), pp: sum(X.map(x => x.pplan)), plan: sum(X.map(x => x.plan)), ap: sum(X.map(x => x.ap)), ad: sum(X.map(x => x.ad)), done: X.some(x => x.done) }; }) : D.days.map(x => ({ l: String(x.d), t: fmtD(x.iso), pp: x.pplan, plan: x.plan, ap: x.ap, ad: x.ad, done: x.done }));
+  const cum = (k, stop) => { let a = 0; return B.map(x => stop && !x.done ? null : (a += x[k])); }, L = B.map(x => x.l), full = B.map(x => x.t), R = D.R.filter(r => r.ap || r.ad || r.pplan || r.plan);
+  const cu = new Map(); R.forEach(r => { const k = r.j.customer || r.j.code; cu.set(k, (cu.get(k) || 0) + r.ad); }); const CL = [...cu].filter(x => x[1]).sort((a, b) => b[1] - a[1]), top = CL.slice(0, 5), rest = sum(CL.slice(5).map(x => x[1]));
+  const O = D.R.filter(r => r.open), rq = sum(O.map(r => r.tgt)), di = sum(O.map(r => r.ad)), pr = Math.max(0, sum(O.map(r => r.ap)) - di);
+  const S = [{ name: "Dispatch plan", color: "c1" }, { name: "Produced", color: "c2" }, { name: "Dispatched", color: "c3" }], out = {};
+  if (B.length > 1) { out.day = [long ? "Month by month" : "Day by day", { type: "cols", h: 250, labels: L, full, series: [{ ...S[0], values: B.map(x => x.plan) }, { ...S[1], values: B.map(x => x.ap) }, { ...S[2], values: B.map(x => x.ad) }] }, true];
+    out.cum = ["Running total", { type: "lines", h: 230, labels: L, full, series: [{ ...S[0], values: cum("plan") }, { ...S[1], values: cum("ap", 1) }, { ...S[2], values: cum("ad", 1) }] }]; }
+  if (rq) out.req = ["Required quantity", { type: "donut", h: 210, center: [pctTxt(di, rq), "dispatched"], parts: [{ name: "Dispatched", value: di, color: "c3" }, { name: "Produced, not sent", value: Math.min(pr, Math.max(0, rq - di)), color: "c2" }, { name: "To produce", value: Math.max(0, rq - di - pr), color: "rest" }] }];
+  if (R.length) out.proj = ["Plan against actual by project", { type: "hbar", series: S, rows: R.slice().sort((a, b) => b.plan - a.plan || b.ad - a.ad).slice(0, 10).map(r => ({ name: r.j.code, values: [r.plan, r.ap, r.ad] })) }];
+  if (CL.length) out.cust = ["Dispatched by customer", { type: "donut", h: 210, center: [fmt(sum(CL.map(x => x[1]))), "units"], parts: [...top.map(([name, value], i) => ({ name, value, color: "c" + (i + 1) })), ...(rest ? [{ name: "Others", value: rest, color: "rest" }] : [])] }];
+  return out;
 }
+const chartRow = (C, L, wide) => { const X = L.map(k => C[k]).filter(Boolean); return X.length ? `<div class="dv-row${wide ? " wide" : ""}">${X.map(c => DV.card(c[0], c[1])).join("")}</div>` : ""; };
+/* production report as PDF. A day, a week, a month and a year all use this one format. */
+async function periodDoc(g, sec, closed, asFile) {
+  FGC.clear(); const D = rangeData(g.from, g.to), has = k => sec.includes(k), R = D.R.filter(r => closed || r.open || r.ap || r.ad || r.p.status === "On Hold").sort((a, b) => (a.open === b.open ? 0 : a.open ? -1 : 1) || byRating(a.j, b.j)), O = R.filter(r => r.open), T = k => sum(R.map(r => r[k])), To = k => sum(O.map(r => r[k] || 0)), long = D.days.length > 62, one = D.days.length === 1, C = periodCharts(D), n = v => v ? fmt(v) : "-", U = s => s ? xdate(s) : null;
+  const tables = [];
+  if (has("projects")) tables.push({ title: "Project-wise", head: ["Project", "Customer", "Required", "Prod. plan", "Produced", "vs plan", "Disp. plan", "Dispatched", "vs plan", "To dispatch", "FG stock", "Status"], right: [2, 3, 4, 5, 6, 7, 8, 9, 10], w: { 0: 38, 1: 46 },
+    rows: R.map(r => [r.j.code, r.j.customer || "", n(r.tgt), n(r.pplan), n(r.ap), pctTxt(r.apDue, r.dueP), n(r.plan), n(r.ad), pctTxt(r.adDue, r.dueD), r.open ? n(r.bal) : "-", n(r.fg), Object.keys(r.st).join(", ")]), foot: ["Total", "", fmt(To("tgt")), fmt(T("pplan")), fmt(T("ap")), pctTxt(T("apDue"), T("dueP")), fmt(T("plan")), fmt(T("ad")), pctTxt(T("adDue"), T("dueD")), fmt(To("bal")), fmt(sum(R.filter(r => r.fg > 0).map(r => r.fg))), ""] });
+  const BK = long ? D.months.map(m => { const X = D.days.filter(x => x.m === m); return { l: mName(m), s: MON[mParts(m)[1]], X }; }) : D.days.map(x => ({ l: `${fmtD(x.iso).slice(0, -5)} ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dOf(x.iso).getDay()]}`, s: String(x.d), X: [x] }));
+  if (has("daywise") && !one) { let a = 0, b = 0; tables.push({ title: long ? "Month-wise totals" : "Day-wise totals", head: [long ? "Month" : "Day", "Production plan", "Dispatch plan", "Produced", "Dispatched", "Produced so far", "Dispatched so far"], right: [1, 2, 3, 4, 5, 6], rows: BK.map(k => { const s = f => sum(k.X.map(x => x[f])); a += s("ap"); b += s("ad"); return [k.l + (k.X.length === 1 && k.X[0].off ? " (leave)" : ""), n(s("pplan")), n(s("plan")), n(s("ap")), n(s("ad")), fmt(a), fmt(b)]; }), foot: ["Total", fmt(sum(D.days.map(x => x.pplan))), fmt(sum(D.days.map(x => x.plan))), fmt(a), fmt(b), "", ""] }); }
+  const val = (r, X, f) => sum(X.map(x => { const p = planFor(r.j.id, x.m); if (!p) return 0; const y = p.days[x.d] || {}; return f === "plan" ? (counts(p) && y.s ? calc(p).plan[x.d] || 0 : 0) : num(y[f]); }));
+  if (!one) [["gplan", "Dispatch plan", "plan"], ["gprod", "Produced", "ap"], ["gdisp", "Dispatched", "ad"]].forEach(([k, l, f]) => { if (!has(k)) return; const V = R.map(r => [r.j.code, ...BK.map(b => val(r, b.X, f))]).filter(v => v.slice(1).some(Boolean)); tables.push({ title: `${l} by ${long ? "month" : "day"}`, size: BK.length > 20 ? 7 : 8, head: ["Project", ...BK.map(b => b.s), "Total"], right: BK.map((_, i) => i + 1).concat(BK.length + 1), w: BK.length > 20 ? { 0: 30 } : {}, tight: BK.length > 20, rows: V.map(v => [v[0], ...v.slice(1).map(x => x ? fmt(x) : ""), fmt(sum(v.slice(1)))]), foot: ["Total", ...BK.map((_, i) => { const s = sum(V.map(v => v[i + 1])); return s ? fmt(s) : ""; }), fmt(sum(V.map(v => sum(v.slice(1)))))] }); });
+  if (has("attain") && !one) { const W = weeksOf(D.days).map(w => [w.lab, aggD(w.X)]).filter(w => w[1].n); if (W.length) { const q = aggD(D.days), rw = (l, a) => [l, fmt(a.pp), fmt(a.ap), pctTxt(a.apP, a.pp), fmt(a.dp), fmt(a.ad), pctTxt(a.adP, a.dp), ...(D.hasBase ? [fmt(a.bd), pctTxt(a.adB, a.bd)] : [])]; tables.push({ title: "Plan against actual, week by week (days done)", head: ["Week", "Production plan", "Produced", "vs plan", "Dispatch plan", "Dispatched", "vs plan", ...(D.hasBase ? ["Baseline", "vs baseline"] : [])], right: [1, 2, 3, 4, 5, 6, 7, 8], rows: W.map(w => rw(w[0], w[1])), foot: rw("Total", q) }); } }
+  if (has("fg")) tables.push({ title: `Finished goods in the plant on ${fmtD(D.upto)}`, head: ["Project", "Customer", "Units", "Oldest unit (days)"], right: [2, 3], rows: R.filter(r => r.fg).sort((a, b) => b.fgAge - a.fgAge).map(r => [r.j.code, r.j.customer || "", fmt(r.fg), r.fg > 0 ? String(r.fgAge || 0) : "-"]), empty: "No finished goods waiting." });
+  if (has("invoices")) tables.push({ title: "Dispatch log", head: ["Date", "Project", "Customer", "Quantity", "Invoice / DC no."], right: [3], rows: D.invs.map(([d, j, q, inv]) => [fmtD(d), j.code, j.customer || "", fmt(q), inv]), empty: "No dispatches with an invoice number." });
+  if (has("bottlenecks")) tables.push({ title: "Bottlenecks", head: ["Date", "Project", "Bottleneck", "Critical points"], w: { 0: 24, 1: 42 }, rows: D.bns.map(([d, j, b, c]) => [fmtD(d), j.code, b, c]), empty: "No bottlenecks recorded." });
+  const pc = (a, b) => b && a / b < .9 ? "warn" : "";
+  return DOC.build({ title: "Production & dispatch report", sub: `${g.label}   |   ${pl(R.length, "project")}`, landscape: true, file: `Dynolt production report ${one ? g.from : `${g.from} to ${g.to}`}`, asFile,
+    tiles: has("summary") ? [["Required", fmt(To("tgt")), "open projects"], ["Production plan", fmt(T("pplan"))], ["Produced", fmt(T("ap")), `${pctTxt(T("apDue"), T("dueP"))} of plan, days done`, pc(T("apDue"), T("dueP"))], ["Dispatch plan", fmt(T("plan"))], ["Dispatched", fmt(T("ad")), `${pctTxt(T("adDue"), T("dueD"))} of plan, days done`, pc(T("adDue"), T("dueD"))], ["FG in plant", fmt(sum(R.filter(r => r.fg > 0).map(r => r.fg))), fmtD(D.upto)]] : [],
+    charts: has("charts") ? (one ? [C.proj, C.cust] : [C.day, C.cum, C.req, C.proj, C.cust]).filter(Boolean) : [], tables }, "pdf");
+}
+const xdate = s => new Date(s + "T00:00:00Z");
+const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 async function buildExcel(g, o) {
-  if (!o.s.length) { toast("Pick at least one sheet"); return; }
-  try {
-    const X = await loadXL(), D = rangeData(g.from, g.to), wb = new X.Workbook(), long = D.days.length > 62;
+  {
+    const wb = await DOC.workbook(), D = rangeData(g.from, g.to), long = D.days.length > 62;
     const R = D.R.filter(r => o.closed || r.open || r.ap || r.ad || r.p.status === "On Hold").sort((a, b) => (a.open === b.open ? 0 : a.open ? -1 : 1) || byRating(a.j, b.j));
     const NAVY = "FF1F3864", LINE = "FFC9D3E3", AR = "Arial";
     const fill = c => ({ type: "pattern", pattern: "solid", fgColor: { argb: c } });
@@ -1417,11 +1436,7 @@ async function buildExcel(g, o) {
     const sheet = (name, title, widths) => {
       const ws = wb.addWorksheet(name, { views: [{ showGridLines: false }], properties: { defaultRowHeight: 18 } });
       widths.forEach((w, i) => ws.getColumn(i + 1).width = w);
-      const t = ws.getCell("A1"); t.value = title; t.font = { name: AR, size: 15, bold: true, color: { argb: NAVY } }; t.alignment = { vertical: "middle" }; ws.getRow(1).height = 28;
-      ws.getRow(2).height = 8.5;
-      const sel = (col, lab, val, fmt) => { const a = ws.getCell(3, col), b = ws.getCell(3, col + 1); a.value = lab; a.font = { name: AR, size: 10, bold: true }; a.fill = fill("FFD9E1F2"); b.value = val; b.font = { name: AR, size: 11, bold: true, color: { argb: "FF0000FF" } }; b.fill = fill("FFFFF2CC"); if (fmt) b.numFmt = fmt; [a, b].forEach(c => { c.border = bd; c.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; }); };
-      sel(1, "Period", g.from === g.to ? g.label : `${g.label}  (${fmtD(g.from)} to ${fmtD(g.to)})`); ws.mergeCells(3, 2, 3, 6); for (let c = 3; c <= 6; c++) ws.getCell(3, c).border = bd; ws.getRow(3).height = 30;
-      ws.getRow(4).height = 8.5; return ws;
+      DOC.head(wb, ws, title, g.from === g.to ? g.label : `${g.label} (${fmtD(g.from)} to ${fmtD(g.to)})`, widths.length); DOC.page(ws, { repeat: 5 }); return ws;
     };
     const header = (ws, row, labels) => { labels.forEach((l, i) => { const c = ws.getCell(row, i + 1); c.value = l; c.font = { name: AR, size: 10, bold: true, color: { argb: "FFFFFFFF" } }; c.fill = fill(NAVY); c.border = bd; c.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; }); ws.getRow(row).height = 39; };
     const totalRow = (ws, row, n) => { for (let i = 1; i <= n; i++) { const c = ws.getCell(row, i); c.font = { name: AR, size: 10, bold: true }; c.fill = fill("FFDDEBF7"); c.border = bd; c.alignment = { horizontal: i === 2 ? "left" : "center", vertical: "middle" }; } ws.getCell(row, 1).value = "TOTAL"; ws.getRow(row).height = 22; };
@@ -1463,6 +1478,7 @@ async function buildExcel(g, o) {
           it.push(["% Completed", { formula: `IF(N(C6)=0,"",G6/C6)` }, PCT]); tiles(ws, 5, it); }
       } else { const it = [["Total Required", sum(R.filter(r => r.open).map(r => r.tgt))], ["Produced", sum(R.map(r => r.ap))], ["Dispatched", sum(R.map(r => r.ad))], ["Remaining", sum(R.filter(r => r.open).map(r => r.bal))], ["% Completed", { formula: `IF(N(C6)=0,"",G6/C6)` }, PCT]]; tiles(ws, 5, it); }
     }
+    if (o.s.includes("charts")) { const C = periodCharts(D), L = [C.day, C.cum, C.req, C.proj, C.cust].filter(Boolean); if (L.length) await DOC.chartSheet(wb, "Production & dispatch report", g.label, L); }
     if (o.s.includes("daywise")) {
       const ws = sheet(long ? "MONTH-WISE" : "DAY-WISE", `${long ? "MONTH" : "DAY"}-WISE PRODUCTION & DISPATCH - ${g.label}`, long ? [14, 13, 13, 13, 13, 13] : [12, 8, 10, 13, 13, 13, 14, 14]);
       const labs = long ? ["Month", "Planned", "Produced", "Dispatched", "Produced (cumulative)", "Dispatched (cumulative)"] : ["Date", "Day", "Working", "Planned", "Produced", "Dispatched", "Produced (cumulative)", "Dispatched (cumulative)"];
@@ -1524,10 +1540,8 @@ async function buildExcel(g, o) {
     }
     list("invoices", "DISPATCH LOG", "DISPATCH LOG", ["Sl. No.", "Date", "Project Code", "Customer", "Dispatched Qty.", "Invoice / DC No."], [7, 12, 24, 30, 12, 34], D.invs.map(([d, j, q, inv], i) => [i + 1, U(d), j.code, j.customer || "", q, inv]), ["c", "d", "code", "w", "n", "w"]);
     list("bottlenecks", "BOTTLENECKS", "BOTTLENECKS", ["Sl. No.", "Date", "Project Code", "Bottleneck", "Critical Points to Track"], [7, 12, 24, 50, 44], D.bns.map(([d, j, b, c], i) => [i + 1, U(d), j.code, b, c]), ["c", "d", "code", "w", "w"]);
-    const buf = await wb.xlsx.writeBuffer(), a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = `Dynolt_Production_Dispatch_${g.from}_to_${g.to}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    toast("Excel downloaded");
-  } catch (e) { toast((e && e.message) || "Download failed"); }
+    await DOC.saveXl(wb, `Dynolt production report ${g.from} to ${g.to}`);
+  }
 }
 
 /* ---------- undo: your own recent changes in this session (Ctrl+Z or the Undo button) ---------- */
@@ -1661,30 +1675,31 @@ function openViews() {
 /* ---------- print the floor plan ---------- */
 function openPrint(iso) {
   TT().openModal("Print the floor plan", `<div class="pd-form2"><label class="f">From<input type="date" id="pp-day" value="${iso || isoOf(now())}"></label><label class="f">Days<select id="pp-span"><option value="1">That day</option><option value="3">That day and the next two working days</option><option value="6">Six working days</option></select></label><span></span>
-    <label class="chk w"><input type="checkbox" id="pp-blank" checked> Add empty boxes to write what was produced and dispatched</label><label class="chk w"><input type="checkbox" id="pp-line" checked> Start each line on its own section</label></div>`, `<button class="btn pri" data-pd="printgo">${TT().ic("print")} Print</button><button class="btn ghost" data-pd="close">Cancel</button>`);
+    <label class="chk w"><input type="checkbox" id="pp-blank" checked> Empty boxes for produced and dispatched</label><label class="chk w"><input type="checkbox" id="pp-line" checked> Start each line on its own section</label><label class="chk"><input type="checkbox" id="pp-cu" checked> Customer</label><label class="chk"><input type="checkbox" id="pp-ic" checked> In charge</label><label class="chk"><input type="checkbox" id="pp-bn" checked> Bottlenecks</label></div>`, `<button class="btn pri" data-pd="printgo">${TT().ic("print")} Print</button><button class="btn ghost" data-pd="close">Cancel</button>`);
 }
-function printFloor(iso, span, blank, byLine) {
+async function printFloor(iso, span, blank, byLine, cu = true, ic = true, bn = true) {
+  const lg = await DOC.logo(), nc = 1 + (cu ? 1 : 0) + (ic ? 1 : 0);
   const D = []; for (let x = iso, k = 0; D.length < span && k < 40; x = addD(x, 1), k++) { const m = x.slice(0, 8) + "01", d = +x.slice(8, 10); if (D.length && offOf(m).includes(d)) continue; D.push(x); }
   const by = new Map();
   D.forEach(x => { const m = x.slice(0, 8) + "01", d = +x.slice(8, 10); filt(plansOf(m).map(p => ({ p, j: proj(p.project_id) }))).forEach(({ p, j }) => { if (!counts(p)) return; const c = calc(p), y = p.days[d] || {}; const pp = c.pplan[d] || 0, dp = y.s ? c.plan[d] || 0 : 0; if (!pp && !dp && !y.b) return;
     const r = by.get(j.id) || { j, p, line: p.line || j.line || "No line", v: {}, b: [] }; r.v[x] = [pp, dp]; if (y.b) r.b.push(`${+x.slice(8, 10)}: ${y.b}`); by.set(j.id, r); }); });
   const R = [...by.values()].sort((a, b) => (byLine ? a.line.localeCompare(b.line) : 0) || (a.p.priority || "P9").localeCompare(b.p.priority || "P9") || byRating(a.j, b.j));
   const e = esc, dl = x => `${+x.slice(8, 10)} ${MON[+x.slice(5, 7) - 1]} ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dOf(x).getDay()]}`;
-  const one = D.length === 1, cols = 3 + D.length * 2 + 1 + (blank ? (one ? 3 : 1) : 0);
+  const one = D.length === 1, cols = nc + D.length * 2 + (bn ? 1 : 0) + (blank ? (one ? 3 : 1) : 0);
   let body = "", cur = null;
   const tot = R2 => D.map(x => [sum(R2.map(r => (r.v[x] || [0])[0])), sum(R2.map(r => (r.v[x] || [0, 0])[1]))]);
-  const totRow = (lab, R2) => `<tr class="tot"><td colspan="3">${lab}</td>${tot(R2).map(([a, b]) => `<td class="n">${a ? fmt(a) : ""}</td><td class="n">${b ? fmt(b) : ""}</td>`).join("")}<td></td>${blank ? (one ? "<td></td><td></td><td></td>" : "<td></td>") : ""}</tr>`;
+  const totRow = (lab, R2) => `<tr class="tot"><td colspan="${nc}">${lab}</td>${tot(R2).map(([a, b]) => `<td class="n">${a ? fmt(a) : ""}</td><td class="n">${b ? fmt(b) : ""}</td>`).join("")}${bn ? "<td></td>" : ""}${blank ? (one ? "<td></td><td></td><td></td>" : "<td></td>") : ""}</tr>`;
   R.forEach(r => { if (byLine && r.line !== cur) { if (cur !== null) body += totRow(`${e(cur)} total`, R.filter(x => x.line === cur)); cur = r.line; body += `<tr class="ln"><td colspan="${cols}">${e(cur)}</td></tr>`; }
-    body += `<tr><td><b>${e(r.j.code)}</b>${r.p.priority ? ` <span class="pri">${e(r.p.priority)}</span>` : ""}</td><td>${e(r.j.customer || "")}</td><td>${e(r.p.in_charge || "")}</td>${D.map(x => { const [a, b] = r.v[x] || [0, 0]; return `<td class="n"><b>${a ? fmt(a) : ""}</b></td><td class="n">${b ? fmt(b) : ""}</td>`; }).join("")}<td>${e([...r.b, r.p.critical].filter(Boolean).join("; "))}</td>${blank ? (one ? "<td></td><td></td><td></td>" : "<td></td>") : ""}</tr>`; });
+    body += `<tr><td><b>${e(r.j.code)}</b>${r.p.priority ? ` <span class="pri">${e(r.p.priority)}</span>` : ""}</td>${cu ? `<td>${e(r.j.customer || "")}</td>` : ""}${ic ? `<td>${e(r.p.in_charge || "")}</td>` : ""}${D.map(x => { const [a, b] = r.v[x] || [0, 0]; return `<td class="n"><b>${a ? fmt(a) : ""}</b></td><td class="n">${b ? fmt(b) : ""}</td>`; }).join("")}${bn ? `<td>${e([...r.b, r.p.critical].filter(Boolean).join("; "))}</td>` : ""}${blank ? (one ? "<td></td><td></td><td></td>" : "<td></td>") : ""}</tr>`; });
   if (byLine && cur !== null) body += totRow(`${e(cur)} total`, R.filter(x => x.line === cur));
   body += totRow("Total", R);
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Floor plan ${e(D[0])}</title><style>
-    @page{size:A4 landscape;margin:9mm}body{font:10.5px Arial,Helvetica,sans-serif;color:#111;margin:0}h1{font-size:16px;color:#1F3864;margin:0 0 2px}p{margin:0 0 8px;color:#555}
+    @page{size:A4 landscape;margin:9mm}body{font:10.5px Arial,Helvetica,sans-serif;color:#111;margin:0}.hd{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #1F3864;padding-bottom:5px;margin-bottom:8px;color:#555}.hd img{height:20px}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}h1{font-size:16px;color:#1F3864;margin:0 0 2px}p{margin:0 0 8px;color:#555}
     table{border-collapse:collapse;width:100%}th,td{border:1px solid #9AA6BA;padding:4px 5px;vertical-align:top}th{background:#1F3864;color:#fff;font-weight:bold;text-align:center}
     td.n{text-align:right;white-space:nowrap}tr.ln td{background:#D9E1F2;font-weight:bold;font-size:11.5px}tr.tot td{background:#EEF3FA;font-weight:bold}.pri{border:1px solid #9C0006;color:#9C0006;border-radius:3px;padding:0 3px;font-size:9px}
     td:empty{height:20px}thead{display:table-header-group}tr{page-break-inside:avoid}</style></head><body>
-    <h1>Dynolt production floor plan</h1><p>${one ? dl(D[0]) : `${dl(D[0])} to ${dl(D[D.length - 1])}`} · ${R.length} projects · printed ${fmtD(isoOf(now()))} ${pad(now().getHours())}:${pad(now().getMinutes())}${S.q || nFlt() ? " · filtered" : ""}</p>
-    <table><thead><tr><th rowspan="2">Project</th><th rowspan="2">Customer</th><th rowspan="2">In charge</th>${D.map(x => `<th colspan="2">${dl(x)}</th>`).join("")}<th rowspan="2">Bottlenecks / critical points</th>${blank ? (one ? `<th rowspan="2">Produced</th><th rowspan="2">Dispatched</th><th rowspan="2">Remarks</th>` : `<th rowspan="2">Remarks</th>`) : ""}</tr>
+    <div class="hd">${lg ? `<img src="${lg}" alt="Dynolt">` : ""}<span>${TT().esc(meName())}</span></div><h1>Production floor plan</h1><p>${one ? dl(D[0]) : `${dl(D[0])} to ${dl(D[D.length - 1])}`} · ${R.length} projects · printed ${fmtD(isoOf(now()))} ${pad(now().getHours())}:${pad(now().getMinutes())}${S.q || nFlt() ? " · filtered" : ""}</p>
+    <table><thead><tr><th rowspan="2">Project</th>${cu ? `<th rowspan="2">Customer</th>` : ""}${ic ? `<th rowspan="2">In charge</th>` : ""}${D.map(x => `<th colspan="2">${dl(x)}</th>`).join("")}${bn ? `<th rowspan="2">Bottlenecks / critical points</th>` : ""}${blank ? (one ? `<th rowspan="2">Produced</th><th rowspan="2">Dispatched</th><th rowspan="2">Remarks</th>` : `<th rowspan="2">Remarks</th>`) : ""}</tr>
     <tr>${D.map(() => `<th>Make</th><th>Ship</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></body></html>`;
   const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; f.setAttribute("aria-hidden", "true"); document.body.appendChild(f);
   f.onload = () => { setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (err) { toast("Could not open the printer"); } setTimeout(() => f.remove(), 60000); }, 150); };
@@ -1711,38 +1726,19 @@ function dayText(iso) {
 }
 function openShare(iso) {
   const txt = dayText(iso);
-  TT().openModal(`Share the day report, ${fmtD(iso)}`, `
+  let on = DSEC.map(x => x[0]); try { on = JSON.parse(ls.get("pd-dsec")) || on; } catch (e) {}
+  TT().openModal(`Share the day report, ${fmtD(iso)}`, `<div class="dc-l" style="margin-bottom:14px">${DSEC.map(([k, l]) => `<label class="chk"><input type="checkbox" data-dsec="${k}"${on.includes(k) ? " checked" : ""}> ${l}</label>`).join("")}</div>
     <div class="pd-share"><button class="btn pri" data-pd="sharepdf" data-v="${iso}">${TT().ic("share")} Share PDF</button><button class="btn" data-pd="dlpdf" data-v="${iso}">${TT().ic("dl")} Download PDF</button></div>
     <pre class="pd-sumtxt">${esc(txt)}</pre>
     <div class="pd-share"><a class="btn" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Send summary on WhatsApp</a><a class="btn" href="mailto:?subject=${encodeURIComponent("Dynolt production " + fmtD(iso))}&body=${encodeURIComponent(txt.replace(/\*/g, ""))}">Email summary</a><button class="btn" data-pd="copysum" data-v="${iso}">Copy summary</button></div>`,
     `<button class="btn ghost" data-pd="close">Close</button>`);
 }
-let PDFL = null;
-function loadPdf() {
-  if (window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API.autoTable) return Promise.resolve(window.jspdf.jsPDF);
-  if (PDFL) return PDFL;
-  const add = src => new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("Could not load the PDF tool")); document.head.appendChild(s); });
-  PDFL = add("vendor/jspdf.umd.min.js").then(() => add("vendor/jspdf.plugin.autotable.min.js")).then(() => window.jspdf.jsPDF).catch(e => { PDFL = null; throw e; });
-  return PDFL;
-}
-async function dayPdf(iso) {
-  const J = await loadPdf(), D = dayData(iso), T = D.T, doc = new J({ orientation: "landscape", unit: "mm", format: "a4" }), NAVY = [31, 56, 100];
-  doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.setTextColor(...NAVY); doc.text("Dynolt production & dispatch, day report", 12, 15);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(80); doc.text(`${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][dOf(iso).getDay()]} ${fmtD(iso)} · made ${fmtD(isoOf(now()))} ${pad(now().getHours())}:${pad(now().getMinutes())} by ${meName()}`, 12, 21);
-  const tiles = [["Production plan", fmt(T.pp)], ["Produced", `${fmt(T.ap)} (${pctTxt(T.ap, T.pp)})`], ["Dispatch plan", fmt(T.dp)], ["Dispatched", `${fmt(T.ad)} (${pctTxt(T.ad, T.dp)})`], ["Bottlenecks", String(D.B.length)], ["FG in plant", fmt(sum(D.F.map(r => r.qty)))]];
-  tiles.forEach(([l, v], i) => { const x = 12 + i * 46; doc.setFillColor(238, 243, 250); doc.rect(x, 25, 44, 16, "F"); doc.setFontSize(8); doc.setTextColor(90); doc.text(l, x + 3, 30); doc.setFontSize(12); doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.text(v, x + 3, 37.5); doc.setFont("helvetica", "normal"); });
-  const st = { styles: { font: "helvetica", fontSize: 8.5, cellPadding: 1.6, lineColor: [201, 211, 227], lineWidth: 0.1 }, headStyles: { fillColor: NAVY, textColor: 255, fontStyle: "bold" }, alternateRowStyles: { fillColor: [245, 248, 252] }, margin: { left: 12, right: 12 } };
-  const n = v => v ? fmt(v) : "-";
-  doc.autoTable({ ...st, startY: 46, head: [["Project", "Line", "Prod. plan", "Produced", "vs plan", "Disp. plan", "Dispatched", "vs plan", "Invoice / DC", "Bottleneck"]],
-    body: D.R.map(r => [r.code, r.line, n(r.pp), n(r.ap), r.pp ? pctTxt(r.ap, r.pp) : "-", n(r.dp), n(r.ad), r.dp ? pctTxt(r.ad, r.dp) : "-", r.inv, r.b]),
-    foot: [["Total", "", fmt(T.pp), fmt(T.ap), pctTxt(T.ap, T.pp), fmt(T.dp), fmt(T.ad), pctTxt(T.ad, T.dp), "", ""]], footStyles: { fillColor: [221, 235, 247], textColor: 20, fontStyle: "bold" },
-    columnStyles: { 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" }, 6: { halign: "right" }, 7: { halign: "right" }, 9: { cellWidth: 70 } } });
-  if (D.F.length) doc.autoTable({ ...st, startY: doc.lastAutoTable.finalY + 6, head: [["Finished goods in the plant", "Units", "Oldest unit (days)"]], body: D.F.map(r => [r.j.code, fmt(r.qty), r.age ? String(r.age) : "0"]), columnStyles: { 1: { halign: "right" }, 2: { halign: "right" } }, tableWidth: 140 });
-  return new File([doc.output("blob")], `Dynolt_Day_Report_${iso}.pdf`, { type: "application/pdf" });
-}
+const DSEC = [["summary", "Summary numbers"], ["charts", "Charts"], ["projects", "Project-wise"], ["bottlenecks", "Bottlenecks"], ["fg", "Finished goods"], ["invoices", "Dispatch log"]];
+const dayPdf = (iso, sec) => periodDoc({ from: iso, to: iso, label: `${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][dOf(iso).getDay()]} ${fmtD(iso)}` }, sec, false, true);
 async function sharePdf(iso, dl) {
   try {
-    const f = await dayPdf(iso);
+    const sec = $$("#mb [data-dsec]").filter(x => x.checked).map(x => x.dataset.dsec); if (!sec.length) return toast("Pick at least one"); ls.set("pd-dsec", JSON.stringify(sec));
+    const f = await dayPdf(iso, sec);
     if (!dl && navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: `Dynolt production ${fmtD(iso)}`, text: dayText(iso).split("\n").slice(0, 3).join("\n").replace(/\*/g, "") }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
     const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     toast(dl ? "PDF downloaded" : "PDF downloaded. Attach it in WhatsApp or your email.");

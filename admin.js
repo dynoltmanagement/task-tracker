@@ -1,6 +1,6 @@
 /* Dynolt Tracker: admin console. Its own sign-in (separate from the tracker's), admins only. */
 {
-const TT_VERSION = "20261224100856";
+const TT_VERSION = "20261224103505";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
 const cfg = window.TT_CONFIG || {};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -131,7 +131,7 @@ function render() {
 function vAccounts() {
   const s = q.trim().toLowerCase();
   const list = profiles.filter(p => !s || `${p.full_name} ${p.email} ${p.username || ""} ${titleName(p)}`.toLowerCase().includes(s));
-  return `<div class="card glass"><div class="row" style="margin-bottom:12px"><div><h2>Accounts <span class="sub">${profiles.length}</span></h2><div class="sub">Click an account to change its name, email, password, permissions, admin rights or access.</div></div><span class="grow"></span>
+  return `<div class="card glass"><div class="row" style="margin-bottom:12px"><div><h2>Accounts <span class="sub">${profiles.length}</span></h2></div><span class="grow"></span>
     <input type="search" id="aq" placeholder="Search name, email, username or title" value="${esc(q)}" style="max-width:280px" aria-label="Search accounts"></div>
     <div class="tw"><table><thead><tr><th>Name</th><th>Email</th>${titles ? "<th>Job title</th>" : ""}<th>Parts</th><th>Status</th><th class="hide-sm">Joined</th><th class="hide-sm">Last sign-in</th></tr></thead><tbody>
     ${list.map(p => { const u = users.get(p.id), off = offCount(effPerms(p));
@@ -161,7 +161,7 @@ const permBoxes = (prefix, perms) => {
       <div class="ppart-h">${tick === null ? `<span class="ppart-sp"></span>` : `<input type="checkbox" data-${prefix}="${id}" data-part="1" aria-label="${esc(name)}"${on ? " checked" : ""}>`}
         <button type="button" class="ppart-t" data-pexp="${prefix}:${id}" aria-expanded="${open}"><span class="grow"><b>${short ? `${short} <span class="ppart-full">${esc(name)}</span>` : esc(name)}</b><small data-pcount>${tick !== null && !on ? "Not given" : `${n} of ${of} features on`}</small></span><span class="ppart-x">${CHEV}</span></button></div>
       <div class="ppart-b">${G.map(g => grp(g, PART_DEFAULT[id] ? id : null)).join("")}</div></div>`; };
-  return `<div class="row" style="gap:6px;margin-top:6px"><span class="sub grow">Tick the parts this person gets. Use the arrow to choose what they can use in each. Admins always have everything.</span><button class="btn sm" type="button" data-pall="${prefix}" data-v="1">Tick all</button><button class="btn sm" type="button" data-pall="${prefix}" data-v="0">Untick all</button></div>`
+  return `<div class="row" style="gap:6px;margin-top:6px"><span class="sub grow"></span><button class="btn sm" type="button" data-pall="${prefix}" data-v="1">Tick all</button><button class="btn sm" type="button" data-pall="${prefix}" data-v="0">Untick all</button></div>`
     + PARTS.map(([k, l, , G]) => row(k, l, PART_ABBR[k] || "", G, true)).join("")
     + row("common", "Settings for all parts", "", COMMON, null);
 };
@@ -169,7 +169,7 @@ const genPw = () => { const c = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwx
 function vTitles() {
   if (titles === null) return `<div class="card glass"><h2>Job titles</h2><div class="empty">Job titles need the latest database update (update_16.sql). Run it in Supabase, then reload.</div></div>`;
   const count = id => profiles.filter(p => p.job_title_id === id).length, none = profiles.filter(p => !p.job_title_id).length;
-  return `<div class="card glass"><div class="row" style="margin-bottom:12px;align-items:flex-end"><div class="grow"><h2>Job titles <span class="sub">${titles.length}</span></h2><div class="sub">Each title decides which features its people can use. Click a title to change its features, rename it or delete it.</div></div>
+  return `<div class="card glass"><div class="row" style="margin-bottom:12px;align-items:flex-end"><div class="grow"><h2>Job titles <span class="sub">${titles.length}</span></h2></div>
       <div class="pwrow" style="max-width:360px;flex:1 1 280px"><input type="text" id="t-new" placeholder="New job title, e.g. Store Keeper" maxlength="60"><button class="btn pri" data-act="tadd">Add</button></div></div>
     ${none ? `<div class="note">${none === 1 ? "1 account has" : `${none} accounts have`} no job title yet. They are asked for one the next time they open the tracker, or you can set it from Accounts.</div>` : ""}
     <div class="tw"><table><thead><tr><th>Job title</th><th>People</th><th>Features</th><th class="hide-sm">Added</th></tr></thead><tbody>
@@ -181,7 +181,7 @@ function drawTitle(id) {
   const ppl = profiles.filter(p => p.job_title_id === t.id);
   $("#drawer").innerHTML = `<div class="row" style="flex-wrap:nowrap"><div class="grow"><h2 style="font-size:17px">${esc(t.name)}</h2><div class="sub">${ppl.length === 1 ? "1 person" : `${ppl.length} people`} with this title</div></div><button class="btn ghost sm" data-act="dclose" aria-label="Close">Close</button></div>
     <div class="dsec"><h3>Name</h3><div class="pwrow"><input type="text" id="t-name" value="${esc(t.name)}" maxlength="60"><button class="btn" data-act="tname">Save</button></div></div>
-    <div class="dsec"><h3>What people with this title can use</h3>${permBoxes("tp", t.perms)}<div class="sub" style="margin-top:10px">Applies to everyone with this title, the next time the tracker loads for them. You can still adjust one person from Accounts.</div><div style="margin-top:12px"><button class="btn pri" data-act="tperms">Save features</button></div></div>
+    <div class="dsec"><h3>What people with this title can use</h3>${permBoxes("tp", t.perms)}<div style="margin-top:12px"><button class="btn pri" data-act="tperms">Save features</button></div></div>
     <div class="dsec"><h3>People</h3>${ppl.length ? `<div class="tchips">${ppl.map(p => `<button class="chip" data-user="${p.id}">${esc(p.full_name || p.email)}</button>`).join("")}</div>` : `<div class="sub">Nobody has this title yet.</div>`}</div>
     <div class="dsec"><h3>Delete this title</h3><div class="sub" style="margin-bottom:8px">${ppl.length ? "Its people move to the title you pick here. With no title, they are asked for one next time they open the tracker." : "Nobody has this title, so nothing else changes."}</div>
       <div class="pwrow">${ppl.length ? `<select id="t-move"><option value="">No title (ask them)</option>${titles.filter(x => x.id !== t.id).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select>` : ""}<button class="btn danger" data-act="tdel">Delete title</button></div></div>`;
@@ -189,7 +189,7 @@ function drawTitle(id) {
 }
 function vCreate() {
   const d = settings ? settings.allowed_domain : "dynolt.com";
-  return `<div class="card glass" style="max-width:760px"><h2>Create an account</h2><div class="sub">The person can sign in straight away with this email and password, even when self sign-up is switched off. Share the password with them privately and ask them to change it.</div>
+  return `<div class="card glass" style="max-width:760px"><h2>Create an account</h2>
     <div class="fg" style="margin-top:14px">
       <label class="f">Full name<input type="text" id="c-name" placeholder="e.g. Priya Sharma"></label>
       <label class="f">Email<input type="email" id="c-email" placeholder="name@${esc(d)}"></label>
@@ -197,14 +197,14 @@ function vCreate() {
       <label class="f">Password<div class="pwrow"><input type="text" id="c-pw" autocomplete="new-password" placeholder="At least 8 characters"><button class="btn" data-act="gen" data-for="c-pw" type="button">Generate</button></div></label>
       ${titles ? `<label class="f">Job title<span class="sub" style="font-weight:400">pick one, or type a new one</span>${titleList("c-title", "")}</label>` : ""}
       <label class="chk"><input type="checkbox" id="c-admin"> Make this person an admin</label>
-      ${titles ? `<div class="sub">They get the features of their job title. To adjust one person, open them in Accounts after creating the account.</div>` : `<div><b style="font-size:13.5px">What they can use</b>${permBoxes("cp", {})}</div>`}
+      ${titles ? `` : `<div><b style="font-size:13.5px">What they can use</b>${permBoxes("cp", {})}</div>`}
       <div class="row"><button class="btn pri" data-act="create">Create account</button><span class="err" id="c-err"></span></div>
     </div></div>`;
 }
 function vRequests() {
   const P = reqs.filter(r => r.status === "pending"), H = reqs.filter(r => r.status !== "pending").slice(0, 50);
   const st = { approved: "ok", rejected: "red", cancelled: "" };
-  return `<div class="card glass"><h2>Waiting for approval <span class="sub">${P.length}</span></h2><div class="sub">People who asked to change the email they sign in with. Approving changes it at once; they sign in with the new email next time.</div>
+  return `<div class="card glass"><h2>Waiting for approval <span class="sub">${P.length}</span></h2>
     ${P.length ? `<div class="tw"><table style="margin-top:10px"><thead><tr><th>Person</th><th>Current email</th><th>New email</th><th>Asked</th><th></th></tr></thead><tbody>${P.map(r => `<tr><td><b>${esc(pName(r.user_id))}</b></td><td>${esc(r.old_email)}</td><td><b>${esc(r.new_email)}</b></td><td>${esc(ago(r.created_at))}</td>
       <td style="white-space:nowrap;text-align:right"><button class="btn sm pri" data-approve="${r.id}">Approve</button> <button class="btn sm danger" data-reject="${r.id}">Reject</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No requests waiting.</div>`}</div>
     ${H.length ? `<div class="card glass"><h2>History</h2><div class="tw"><table style="margin-top:6px"><thead><tr><th>Person</th><th>From</th><th>To</th><th>Result</th><th>Decided</th></tr></thead><tbody>${H.map(r => `<tr><td>${esc(pName(r.user_id))}</td><td>${esc(r.old_email)}</td><td>${esc(r.new_email)}</td><td><span class="chip ${st[r.status] || ""}">${esc(r.status[0].toUpperCase() + r.status.slice(1))}</span>${r.note ? ` <span class="sub">${esc(r.note)}</span>` : ""}</td><td>${esc(fmt(r.decided_at))}</td></tr>`).join("")}</tbody></table></div></div>` : ""}`;
@@ -212,22 +212,22 @@ function vRequests() {
 function vSettings() {
   const s = settings || {};
   if (!settings) return `<div class="card glass"><h2>Site settings</h2><div class="empty">Site settings need the latest database update (update_11.sql).</div></div>`;
-  return `<div class="card glass" style="max-width:760px"><h2>Site settings</h2><div class="sub">These apply to everyone using the tracker.</div>
+  return `<div class="card glass" style="max-width:760px"><h2>Site settings</h2>
     <div class="fg" style="margin-top:14px">
-      <label class="chk"><input type="checkbox" id="s-signup"${s.allow_signup ? " checked" : ""}><span><b>Anyone with a company email can create their own account</b><br><span class="sub">Off: only admins create accounts, from Create account.</span></span></label>
+      <label class="chk"><input type="checkbox" id="s-signup"${s.allow_signup ? " checked" : ""}><span><b>Anyone with a company email can create their own account</b><br></span></label>
       <label class="f" style="max-width:340px">Company email domain<input type="text" id="s-domain" value="${esc(s.allowed_domain)}"><span class="sub" style="font-weight:400">Only emails ending in @this domain can have an account. Existing accounts are not affected.</span></label>
-      ${"allow_new_titles" in s ? `<label class="chk"><input type="checkbox" id="s-titles"${s.allow_new_titles ? " checked" : ""}><span><b>People can add a new job title when they sign up</b><br><span class="sub">Off: they pick from the titles in Job titles.</span></span></label>` : ""}
-      ${"new_title_from" in s ? `<label class="f" style="margin-top:12px">A new title typed at sign-up starts with the features of<select id="s-tfrom"><option value="">Everything switched on</option>${(titles || []).map(x => `<option value="${x.id}"${String(x.id) === String(s.new_title_from || "") ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select><span class="sub">Change its features afterwards under Job titles.</span></label>` : ""}
-      <label class="chk"><input type="checkbox" id="s-email"${s.allow_email_change ? " checked" : ""}><span><b>People can request to change their email</b><br><span class="sub">Every change still needs an admin's approval.</span></span></label>
-      <label class="chk"><input type="checkbox" id="s-pw"${s.allow_password_change ? " checked" : ""}><span><b>People can change their own password</b><br><span class="sub">Off: they ask an admin, who sets it from Accounts.</span></span></label>
+      ${"allow_new_titles" in s ? `<label class="chk"><input type="checkbox" id="s-titles"${s.allow_new_titles ? " checked" : ""}><span><b>People can add a new job title when they sign up</b><br></span></label>` : ""}
+      ${"new_title_from" in s ? `<label class="f" style="margin-top:12px">A new title typed at sign-up starts with the features of<select id="s-tfrom"><option value="">Everything switched on</option>${(titles || []).map(x => `<option value="${x.id}"${String(x.id) === String(s.new_title_from || "") ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : ""}
+      <label class="chk"><input type="checkbox" id="s-email"${s.allow_email_change ? " checked" : ""}><span><b>People can request to change their email</b><br></span></label>
+      <label class="chk"><input type="checkbox" id="s-pw"${s.allow_password_change ? " checked" : ""}><span><b>People can change their own password</b><br></span></label>
       <div class="row"><button class="btn pri" data-act="savesettings">Save settings</button>${s.updated_at ? `<span class="sub">Last changed ${esc(ago(s.updated_at))}${s.updated_by ? ` by ${esc(pName(s.updated_by))}` : ""}</span>` : ""}</div>
     </div></div>
-    <div class="card glass" style="max-width:760px"><h2>Who can use what</h2><div class="sub">${titles ? "Features follow each person's job title (set them in Job titles). To adjust one person, open them in Accounts." : "To switch pages or features on or off for one person, open them in Accounts."}</div></div>`;
+    `;
 }
 function vMine() {
   return `<div class="grid2"><div class="card glass"><h2>My admin account</h2><div class="sub">${esc(me.full_name || "")} · ${esc(me.email)}</div>
     <div class="fg" style="margin-top:14px"><label class="f">Change my email<input type="email" id="m-email" value="${esc(me.email)}"></label>
-    <div><button class="btn pri" data-act="myemail">Change my email</button></div><div class="sub">Admins change their own email straight away, without approval. Use it the next time you sign in, here and in the tracker.</div></div></div>
+    <div><button class="btn pri" data-act="myemail">Change my email</button></div></div></div>
     <div class="card glass"><h2>Change my password</h2><div class="fg" style="margin-top:10px">
       <label class="f">Current password<input type="password" id="m-p0" autocomplete="current-password"></label>
       <label class="f">New password<input type="password" id="m-p1" autocomplete="new-password"></label>
@@ -240,11 +240,11 @@ function drawUser(id) {
   $("#drawer").innerHTML = `<div class="row" style="flex-wrap:nowrap">${avatar(p)}<div class="grow"><h2 style="font-size:17px">${esc(p.full_name || "(no name)")}</h2><div class="sub">${esc(p.email)}${u ? ` · last sign-in ${esc(ago(u.last_sign_in_at))}` : ""}</div></div><button class="btn ghost sm" data-act="dclose" aria-label="Close">Close</button></div>
     <div class="row" style="gap:6px;margin:10px 0 4px">${p.is_admin ? `<span class="chip ok">Admin</span>` : ""}${dis ? `<span class="chip red">Disabled</span>` : `<span class="chip">Active</span>`}${self ? `<span class="chip">You</span>` : ""}</div>
     <div class="dsec"><h3>Name</h3><div class="pwrow"><input type="text" id="d-name" value="${esc(p.full_name)}"><button class="btn" data-act="dname">Save</button></div></div>
-    <div class="dsec"><h3>Preview</h3><div class="sub" style="margin-bottom:8px">Open the tracker exactly as ${self ? "a normal user" : "they"} see it: the same pages, buttons and limits, filled with sample tasks. Your tasks and theirs stay out of it, and nothing done in preview is saved.</div><button class="btn" data-act="dpreview">Preview tracker as ${esc((p.full_name || p.email).split(" ")[0])}</button></div>
-    ${"username" in p ? `<div class="dsec"><h3>Username</h3><div class="pwrow"><input type="text" id="d-user" value="${esc(p.username || "")}" autocapitalize="none" spellcheck="false"><button class="btn" data-act="duser">Save</button></div><div class="sub" style="margin-top:6px">They can sign in with this or their email.</div></div>` : ""}
-    <div class="dsec"><h3>Email they sign in with</h3><div class="pwrow"><input type="email" id="d-email" value="${esc(p.email)}"><button class="btn" data-act="demail">Change</button></div><div class="sub" style="margin-top:6px">Changes at once, no approval needed. Tell them to sign in with the new email.</div></div>
-    <div class="dsec"><h3>Password</h3><div class="pwrow"><input type="text" id="d-pw" autocomplete="new-password" placeholder="New password, at least 8 characters"><button class="btn" data-act="gen" data-for="d-pw" type="button">Generate</button><button class="btn" data-act="dpw">Set</button></div><div class="sub" style="margin-top:6px">Share it with them privately. Their current password stops working.</div></div>
-    ${titles ? `<div class="dsec"><h3>Job title</h3><div class="pwrow">${titleList("d-title", titleName(p))}<button class="btn" data-act="dtitle">Save</button></div><div class="sub" style="margin-top:6px">${titleName(p) ? "Their features start from this title." : "Not set: they are asked for one the next time they open the tracker."} Typing a new name creates that title.</div></div>` : ""}
+    <div class="dsec"><h3>Preview</h3><button class="btn" data-act="dpreview">Preview tracker as ${esc((p.full_name || p.email).split(" ")[0])}</button></div>
+    ${"username" in p ? `<div class="dsec"><h3>Username</h3><div class="pwrow"><input type="text" id="d-user" value="${esc(p.username || "")}" autocapitalize="none" spellcheck="false"><button class="btn" data-act="duser">Save</button></div></div>` : ""}
+    <div class="dsec"><h3>Email they sign in with</h3><div class="pwrow"><input type="email" id="d-email" value="${esc(p.email)}"><button class="btn" data-act="demail">Change</button></div></div>
+    <div class="dsec"><h3>Password</h3><div class="pwrow"><input type="text" id="d-pw" autocomplete="new-password" placeholder="New password, at least 8 characters"><button class="btn" data-act="gen" data-for="d-pw" type="button">Generate</button><button class="btn" data-act="dpw">Set</button></div></div>
+    ${titles ? `<div class="dsec"><h3>Job title</h3><div class="pwrow">${titleList("d-title", titleName(p))}<button class="btn" data-act="dtitle">Save</button></div></div>` : ""}
     <div class="dsec"><h3>What they can use</h3>${titles && titleName(p) ? `<div class="sub" style="margin-bottom:4px">Starts from <b>${esc(titleName(p))}</b>. Changes here apply to ${self ? "you" : "this person"} only.${Object.keys(p.perms || {}).length ? ` ${Object.keys(p.perms).length} differ from the title.` : ""}</div>` : ""}${permBoxes("dp", titles ? effPerms(p) : p.perms)}<div class="row" style="margin-top:12px;gap:8px"><button class="btn pri" data-act="dperms">Save permissions</button>${titles && titleName(p) && Object.keys(p.perms || {}).length ? `<button class="btn" data-act="dmatch">Match job title</button>` : ""}</div></div>
     <div class="dsec"><h3>Admin rights</h3><div class="sub" style="margin-bottom:8px">${p.is_admin ? "Admins can open this console and manage every account." : "Not an admin."}</div><button class="btn" data-act="dadmin">${p.is_admin ? "Remove admin rights" : "Make admin"}</button></div>
     ${self ? "" : `<div class="dsec"><h3>Access</h3><div class="sub" style="margin-bottom:8px">${dis ? "Disabled: they cannot sign in. Their tracker is kept." : "Disabling stops them signing in, without deleting anything."}</div><button class="btn${dis ? "" : " danger"}" data-act="ddisable">${dis ? "Enable sign-in" : "Disable sign-in"}</button></div>

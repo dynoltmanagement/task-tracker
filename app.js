@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261224100856";
+const TT_VERSION = "20261224103505";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -97,8 +97,8 @@ const IC = {
   board: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   eyeoff: '<path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.9M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M3 3l18 18M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
-  chevl: '<path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/>',
-  chevr: '<path d="m13 17 5-5-5-5M6 17l5-5-5-5"/>',
+  chevl: '<path d="m15 18-6-6 6-6"/>',
+  chevr: '<path d="m9 18 6-6-6-6"/>',
   chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/>',
   print: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
@@ -557,8 +557,8 @@ function renderShell() {
   $$("[data-pname]").forEach(e => { const n = PNAME[partOf(v) || curPart] || (firstPart() || {}).name || ""; if (window.PNFIT) PNFIT.set(e, n); else e.textContent = n; });
   if (pt) {
     $("#nav").innerHTML = pt.length > 1 ? pt.map(([k, l, i, on]) => `<a href="#${v}" data-${tk}="tab" data-v="${k}" class="${on ? "on" : ""}" title="${l}">${ic(i)}<span class="nl">${l}</span></a>`).join("") : "";
-    const tb = $("#tabbar"); tb.innerHTML = pt.length > 1 ? pt.map(([k, l, i, on]) => `<a href="#${v}" data-${tk}="tab" data-v="${k}" class="${on ? "on" : ""}">${ic(i)}${l}</a>`).join("") : ""; tb.style.gridTemplateColumns = pt.length > 6 ? `repeat(${pt.length},minmax(66px,1fr))` : `repeat(${Math.max(pt.length, 1)},1fr)`; tb.classList.toggle("many", pt.length > 6);
-    if (pt.length > 6) requestAnimationFrame(() => { const o = tb.querySelector("a.on"); if (o) tb.scrollLeft = Math.max(0, o.offsetLeft - (tb.clientWidth - o.offsetWidth) / 2); });
+    const tb = $("#tabbar"); const lk = ([k, l, i, on]) => `<a href="#${v}" data-${tk}="tab" data-v="${k}" class="${on ? "on" : ""}">${ic(i)}${l}</a>`, many = pt.length > 5, A1 = many ? pt.slice(0, 4) : pt, A2 = many ? pt.slice(4) : [];
+    tb.innerHTML = pt.length > 1 ? A1.map(lk).join("") + (many ? `<button type="button" data-tbmore class="${A2.some(x => x[3]) ? "on" : ""}" aria-haspopup="true">${ic("more")}More</button><div class="tbsheet">${A2.map(lk).join("")}</div>` : "") : ""; tb.style.gridTemplateColumns = `repeat(${Math.max(A1.length + (many ? 1 : 0), 1)},1fr)`; tb.classList.remove("many", "open");
   } else $("#nav").innerHTML = nav.map(([k, c], i) => `${i === mi ? `<div class="navlabel">Manage</div>` : ""}<a href="#${k}" class="${v === k ? "on" : ""}" title="${VIEWS[k][0]}">${ic(VIEWS[k][1])}<span class="nl">${VIEWS[k][0]}</span>${c ? `<span class="cnt${k === "today" ? " hot" : ""}">${c}</span>` : ""}</a>`).join("")
     ;
   fitNav();
@@ -590,17 +590,21 @@ function render() {
   document.body.dataset.page = v; document.body.dataset.part = partOf(v) || curPart || "tasks"; paintThemeColor(); setTimeout(paintInstall, 0); setTimeout(saveState, 0);
   renderShell();
   const T = tasks.filter(inScope);
-  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", "Due dates by day"], reports: ["Reports", "How the team is delivering"], team: ["Team", "The people you give tasks to. They sign in only if you let them."], templates: ["Templates", "Reusable tasks with their checklist"], settings: ["Settings", "Categories, data and how the tracker works"], profile: ["My profile", "Your photo, account and password"], accounts: ["Accounts", "Admin only. Everyone who has signed up; you see names, never their tasks."], more: ["More", ""], production: (window.PD && PD.head ? PD.head() : ["", ""]).map((x, i) => i || x ? x : greeting()) };
+  const titles = { today: [greeting(), ""], tasks: ["Tasks", `${T.filter(needsAction).length} open · ${T.filter(t => flag(t) === "Overdue").length} overdue`], calendar: ["Calendar", ""], reports: ["Reports", ""], team: ["Team", ""], templates: ["Templates", ""], settings: ["Settings", ""], profile: ["My profile", ""], accounts: ["Accounts", ""], more: ["More", ""], production: (window.PD && PD.head ? PD.head() : ["", ""]).map((x, i) => i || x ? x : greeting()) };
   if (v === "projects") titles.projects = window.PJ && PJ.head ? PJ.head() : ["Projects", ""];
   if (v === "profile" && !firstPart()) titles.profile = ["Nothing is open to you yet", "Ask your admin to give you the Task tracker, Production or both."];
-  $("#ptitle").textContent = titles[v][0]; $("#psub").textContent = titles[v][1];
+  $("#ptitle").textContent = titles[v][0]; $("#psub").textContent = titles[v][1]; $("#psub").hidden = !titles[v][1];
   const ae = document.activeElement, keep = ae && ae.id === "q2" ? ae.selectionStart : null;
-  if (v === "projects") { if (!window.PJ) { $("#page").innerHTML = ""; setTimeout(() => { if (window.PJ && view() === "projects") render(); }, 60); } else if (!PJ.busy()) { $("#page").innerHTML = PJ.view(); PJ.after(); } paintTitleGate(); return; }
-  if (v === "production") { if (!window.PD) { $("#page").innerHTML = ""; setTimeout(() => { if (window.PD && view() === "production") render(); }, 60); } else if (!PD.busy()) { $("#page").innerHTML = PD.view(); PD.after(); } paintTitleGate(); return; }
-  $("#page").innerHTML = { today: viewToday, tasks: viewTasks, calendar: viewCalendar, reports: viewReports, team: viewTeam, templates: viewTemplates, settings: viewSettings, more: viewMore, profile: viewProfile }[v]();
+  if (v === "projects") { if (!window.PJ) { $("#page").innerHTML = ""; setTimeout(() => { if (window.PJ && view() === "projects") render(); }, 60); } else if (!PJ.busy()) { $("#page").innerHTML = PJ.view(); PJ.after(); pageIn(); } paintTitleGate(); return; }
+  if (v === "production") { if (!window.PD) { $("#page").innerHTML = ""; setTimeout(() => { if (window.PD && view() === "production") render(); }, 60); } else if (!PD.busy()) { $("#page").innerHTML = PD.view(); PD.after(); pageIn(); } paintTitleGate(); return; }
+  $("#page").innerHTML = { today: viewToday, tasks: viewTasks, calendar: viewCalendar, reports: viewReports, team: viewTeam, templates: viewTemplates, settings: viewSettings, more: viewMore, profile: viewProfile }[v](); pageIn();
   if (keep !== null && $("#q2")) { const i = $("#q2"); i.focus(); i.setSelectionRange(keep, keep); }
   paintTitleGate();
 }
+document.addEventListener("click", e => { const tb = $("#tabbar"), b = e.target.closest && e.target.closest("[data-tbmore]"); if (b) tb.classList.toggle("open"); else if (tb) tb.classList.remove("open"); });
+/* a new page fades in; redrawing the same page does not */
+let pgKey = "";
+function pageIn() { const s = v => v ? JSON.stringify(v) : "", v = view(), k = v + (v === "production" && window.PD && PD.state ? s(PD.state()) : v === "projects" && window.PJ ? s(PJ.state()) : ""), p = $("#page"); if (k === pgKey || !p) return; const first = !pgKey; pgKey = k; if (first) return; p.classList.remove("pgin"); void p.offsetWidth; p.classList.add("pgin"); }
 /* Switches and the top navigation: the dark pill (or the green underline) glides to the new choice and
    bounces as it lands. Both edges are springs; the first and last options bounce off the end of the switch.
    White text is a copy of the labels clipped to the pill, so letters turn white only where the pill covers them. */
@@ -611,7 +615,7 @@ function fluid() {
   const hosts = [...document.querySelectorAll(".seg:not(.flov), #nav, .apps:not(.flov)")];
   hosts.forEach((host, i) => {
     if (!host.offsetParent) return;
-    const nav = host.id === "nav", on = nav ? host.querySelector("a.on .nl") : host.querySelector(":scope > button.on, :scope > a.on");
+    const nav = host.id === "nav", on = nav ? [...host.querySelectorAll("a.on .nl, a.on .i")].find(x => x.offsetWidth || x.getBoundingClientRect().width) : host.querySelector(":scope > button.on, :scope > a.on");
     if (!on) return;
     const key = (host.classList.contains("apps") ? "apps" : view()) + "|" + (host.id || host.className.replace(/\bfl\b/g, "").trim()) + "|" + [...host.children].filter(c => c.matches("button, a")).map(c => c.textContent.replace(/[\d\s]+/g, "")).join(",");
     const tgt = flBox(host, on);
@@ -775,13 +779,14 @@ function checkAlerts() {
   else if (nOd.length > 1) showAlert("od", `${pl(nOd.length, "task")} overdue`, nOd.slice(0, 3).map(o => o.t.title).join(", ") + (nOd.length > 3 ? "..." : ""), { flag: "Overdue" });
 }
 let alertN = 0;
+const alertOut = el => { if (!el || !el.isConnected) return; el.classList.add("out"); setTimeout(() => el.remove(), 220); };
 function showAlert(kind, title, body, go) {
   const box = $("#alerts"), id = "al" + (++alertN);
   const act = go.pd ? `data-alpd="${esc(go.pd)}"` : go.open ? `data-alopen="${go.open}"` : go.scope ? `data-alscope="${go.scope}"` : `data-alflag="${go.flag}"`;
   box.insertAdjacentHTML("afterbegin", `<div class="alert ${kind}" id="${id}" role="status"><span class="ai">${ic(go.pd ? "factory" : kind === "od" ? "flag" : "bell")}</span><span class="grow"><b>${esc(title)}</b><span>${esc(body)}</span></span><span class="aa"><button class="btn sm pri" ${act} data-alid="${id}">${go.open || go.pd ? "Open" : "View"}</button><button class="btn icon ghost sm" data-alx="${id}" aria-label="Dismiss">${ic("x")}</button></span></div>`);
   [...box.children].slice(4).forEach(x => x.remove());
-  const el = $("#" + id); let t = setTimeout(() => el && el.remove(), 15000);
-  el.addEventListener("mouseenter", () => clearTimeout(t)); el.addEventListener("mouseleave", () => { t = setTimeout(() => el.remove(), 6000); });
+  const el = $("#" + id); let t = setTimeout(() => alertOut(el), 7000);
+  el.addEventListener("mouseenter", () => clearTimeout(t)); el.addEventListener("mouseleave", () => { t = setTimeout(() => alertOut(el), 3000); });
   sysNotify(title, body, go.open || null, go.pd ? "production" : "");
 }
 async function sysNotify(title, body, taskId, hash) {
@@ -895,7 +900,7 @@ document.addEventListener("click", e => { const b = e.target.closest && e.target
 function viewToday() {
   const T = tasks.filter(inScope), O = T.filter(isOpen);
   let h = scopeBar();
-  if (!tasks.length) return h + quickAdd() + `<div class="card" style="margin-top:20px"><h2>Welcome. This tracker is private to you.</h2><p class="sub" style="margin:0 0 12px">Your team members do not need a login and cannot see it.</p><div class="row"><a class="btn pri" href="#team">${ic("team")} Add your team</a><button class="btn" data-act="new">${ic("plus")} Create the first task</button><button class="btn" data-goto="settings#data">${ic("xls")} Import from Excel</button></div></div>`;
+  if (!tasks.length) return h + quickAdd() + `<div class="card" style="margin-top:20px"><h2>Start your tracker</h2><div class="row"><a class="btn pri" href="#team">${ic("team")} Add your team</a><button class="btn" data-act="new">${ic("plus")} Create the first task</button><button class="btn" data-goto="settings#data">${ic("xls")} Import from Excel</button></div></div>`;
   const late = T.filter(t => flag(t) === "Overdue"), aw = T.filter(t => awaiting(t) && mine(t)), drops = T.filter(t => dropReq(t) && mine(t)), frs = frToDecide();
   const waitN = aw.length + drops.length + frs.length, week = O.filter(t => { const d = left(t); return d !== null && d >= 0 && d <= 7; }).length;
   const k = [["Late", late.length, "od", { flag: "Overdue" }], ["Waiting on you", waitN, "aw", { flag: "Awaiting validation" }], ["Due in 7 days", week, "soon", { flag: "Due soon" }], ["Open", O.length, "", { view: "open" }]];
@@ -919,7 +924,7 @@ function viewToday() {
   h += `<section aria-labelledby="h-week"><div class="tz-sh"><h3 id="h-week">This week</h3><a href="#calendar">Calendar</a></div><div class="tz-week">${DN.map((dn, i) => { const day = addDays(mon, i), its = T.filter(t => needsAction(t) && t.due_date === day);
     return `<div class="tz-day${day === t0 ? " today" : ""}"><div class="dh">${dn}<b>${+day.slice(8)}</b></div>${its.slice(0, 3).map(t => `<a href="#today" data-open="${t.id}" class="${segKind(t)}" title="#${t.no} ${esc(t.title)}">#${t.no} ${esc(t.title)}</a>`).join("")}${its.length > 3 ? `<a href="#calendar" class="more">+${its.length - 3} more</a>` : ""}</div>`; }).join("")}</div></section></div>`;
   /* right: what is waiting on you, team load, latest */
-  h += `<aside class="tz-side"><section class="tz-wait" aria-labelledby="h-wait"><h3 id="h-wait">Waiting on you</h3><p>${waitN ? "Nothing moves until you decide." : "Nothing is waiting for your decision."}</p>`;
+  h += `<aside class="tz-side"><section class="tz-wait" aria-labelledby="h-wait"><h3 id="h-wait">Waiting on you</h3><p>${waitN ? "" : "Nothing waiting."}</p>`;
   h += aw.slice(0, 3).map(t => `<div class="tz-wi"><div class="k">${esc(t.person_id ? pName(t.person_id) : "Someone")} marked done</div><a class="ti" href="#today" data-open="${t.id}">#${t.no} ${esc(t.title)}</a><div class="row2"><button class="go" data-val="${t.id}">Validate and close</button><button class="no" data-open="${t.id}">Open</button></div></div>`).join("");
   h += frs.slice(0, 3).map(r => { const t = tById(r.task_id); return `<div class="tz-wi"><div class="k">Forward request from ${esc(r.by_name || "someone")}</div><a class="ti" href="#today" data-open="${t.id}">#${t.no} ${esc(t.title)} → ${esc(r.to_name)}</a><div class="row2"><button class="go" data-fra="${r.id}">Approve</button><button class="no" data-frd="${r.id}">Decline</button></div></div>`; }).join("");
   h += drops.slice(0, 3).map(t => `<div class="tz-wi"><div class="k">Asked to drop${t.person_id ? " by " + esc(pName(t.person_id)) : ""}</div><a class="ti" href="#today" data-open="${t.id}">#${t.no} ${esc(t.title)}</a><div class="row2"><button class="go" data-open="${t.id}">Review</button></div></div>`).join("");
@@ -980,8 +985,8 @@ async function installApp() {
   const steps = ios ? `<ol class="isteps"><li>Open this site in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (the square with an arrow pointing up).</li><li>Scroll and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>`
     : android ? `<ol class="isteps"><li>Open this site in <b>Chrome</b>, <b>Edge</b> or <b>Samsung Internet</b>.</li><li>Tap the browser menu (three dots or lines).</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>, then confirm.</li></ol>`
     : `<ol class="isteps"><li>Open this site in <b>Microsoft Edge</b> or <b>Google Chrome</b>.</li><li>Click the install icon at the right end of the address bar (a small screen with an arrow), or open the menu (three dots) and choose <b>Apps</b> then <b>Install this site as an app</b>.</li><li>Click <b>Install</b>. Dynolt Tracker opens in its own window and appears in the Start menu.</li></ol>`;
-  openModal("Download the app", `<div class="iapp"><img src="icon-192.png" alt="" width="64" height="64"><div><b>Dynolt Tracker</b><div class="sub">Opens in its own window, with its own icon, like any other app.</div></div></div>${steps}
-    <p class="sub" style="margin:12px 0 0">The app always shows the latest version of the site. When the site is updated, the app updates on its own the next time it opens. No downloads from an app store.</p>`, `<button class="btn" data-act="mclose">Close</button>`);
+  openModal("Download the app", `<div class="iapp"><img src="icon-192.png" alt="" width="64" height="64"><div><b>Dynolt Tracker</b></div></div>${steps}
+    `, `<button class="btn" data-act="mclose">Close</button>`);
 }
 
 /* =========================================================== Tasks */
@@ -1099,7 +1104,7 @@ function viewBoard(R) {
     <div class="bm">${LAY.board === "status" && t.person_id && mine(t) ? `<span class="who">${av(pName(t.person_id), 1)}${esc(pName(t.person_id))}</span>` : ""}${!mine(t) ? `<span class="chip c-blue">Shared</span>` : ""}${(() => { const s = subInfo(t); return s ? `<span class="tag">${s.done}/${s.total} sub</span>` : ""; })()}${cl(t).length ? `<span class="tag">${ic("check")} ${cl(t).filter(x => x.done).length}/${cl(t).length}</span>` : ""}</div>
     ${needsAction(t) ? `<div class="bcb">${chargeBar(t)}</div>` : ""}<div class="bd">${t.due_date ? `<span class="sub">${esc(dueText(t))}</span>` : ""}${countdown(t)}</div></div>`;
   return `<div class="board">${cols.map(c => `<div class="bcol" data-col="${c.key}"><div class="bh">${c.av ? av(c.label, 1) : `<i class="dot" style="background:${SCOL[c.label] || (c.label === "Awaiting validation" ? "var(--s-aw)" : "var(--faint)")}"></i>`}<b>${esc(c.label)}</b><span class="sub">${c.items.length}</span></div><div class="bl">${c.items.map(card).join("") || `<div class="bempty">Drop tasks here</div>`}</div></div>`).join("")}</div>
-  <p class="tiny" style="margin-top:8px">${R.length} shown · drag a card to another column to ${LAY.board === "person" ? "reassign it" : "change its status"} · tap a card to open it</p>`;
+  <p class="tiny" style="margin-top:8px">${R.length} shown</p>`;
 }
 async function boardDrop(id, col) {
   const t = tById(id); if (!t) return;
@@ -1169,13 +1174,9 @@ function viewReports() {
   let h = `<div class="toolbar"><div class="seg">${[[30, "30 days"], [90, "90 days"], [180, "6 months"], [365, "12 months"]].map(([d, l]) => `<button class="${repDays === d ? "on" : ""}" data-rep="${d}">${l}</button>`).join("")}</div><span class="grow"></span><button class="btn" data-act="exportrep">${ic("xls")} Export report</button></div>`;
   h += `<div class="kpis">${[["Created", all.created, ""], ["Completed", all.closed, "green"], ["On time", all.onTime === null ? "n/a" : all.onTime + "%", all.onTime !== null && all.onTime < 70 ? "red" : "green"], ["Avg days to close", all.avg ?? "n/a", ""], ["Overdue now", all.od, all.od ? "red" : "", "od"], ["Dropped", all.dropped, ""]].map(x => x[3] ? `<button class="kpi ${x[2]}" data-goto="tasks" data-gof="Overdue" title="Open the overdue tasks"><b>${x[1]}</b><span>${x[0]}</span></button>` : `<div class="kpi ${x[2]}"><b>${x[1]}</b><span>${x[0]}</span></div>`).join("")}</div>`;
   const rows = [...team().map(p => [p.name, T.filter(t => t.person_id === p.id)]), ["Unassigned", T.filter(t => !t.person_id)]].filter(r => r[1].length).map(([n, G]) => [n, stats(G, since)]);
-  h += `<div class="grid2"><div class="card"><h2>By person <span class="sub">completed in the last ${repDays} days</span></h2><p class="tiny mhint" style="margin:-4px 0 6px">Swipe the table sideways to see On time, Avg days and To validate.</p><div class="tw"><table class="t"><thead><tr><th>Person</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Completed</th><th>On time</th><th class="n">Avg days</th><th class="n">To validate</th></tr></thead><tbody>${rows.map(([n, s]) => `<tr><td><span class="row" style="gap:8px">${av(n, 1)}${esc(n)}</span></td><td class="n">${s.open}</td><td class="n${s.od ? " hot" : ""}">${s.od}</td><td class="n">${s.closed}</td><td>${s.onTime === null ? `<span class="sub">n/a</span>` : `<div class="row" style="gap:8px;flex-wrap:nowrap"><div class="meter grow"><i style="width:${s.onTime}%;background:${s.onTime < 70 ? "var(--red)" : "var(--brand)"}"></i></div><b style="font-size:12.5px">${s.onTime}%</b></div>`}</td><td class="n">${s.avg ?? "-"}</td><td class="n">${s.av}</td></tr>`).join("") || `<tr><td colspan="7" class="sub">No data yet.</td></tr>`}</tbody></table></div><p class="tiny" style="margin-top:10px">On time = completed on or before the due date. Avg days = from creation to completion.</p></div>`;
-  const months = []; for (let i = 5; i >= 0; i--) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i); months.push(iso(d).slice(0, 7)); }
-  const md = months.map(mk => [mk, T.filter(t => t.created_at.slice(0, 7) === mk).length, T.filter(t => t.completed_on && t.completed_on.slice(0, 7) === mk).length]);
-  const mx = Math.max(1, ...md.map(r => Math.max(r[1], r[2])));
-  h += `<div class="card"><h2>Created vs completed <span class="sub">last 6 months</span></h2><div class="bars">${md.map(([mk, c, d]) => `<div class="m"><div class="pair"><div class="b" style="height:${c / mx * 100}%;background:var(--faint)"><span>${c || ""}</span></div><div class="b" style="height:${d / mx * 100}%;background:var(--brand)"><span>${d || ""}</span></div></div><span class="lbl">${MON[+mk.slice(5) - 1]}</span></div>`).join("")}</div><div class="legend"><span><i class="dot" style="background:var(--faint)"></i> Created</span><span><i class="dot" style="background:var(--brand)"></i> Completed</span></div></div></div>`;
-  const cg = {}; T.filter(isOpen).forEach(t => { const c = t.category || "No category"; cg[c] = cg[c] || [0, 0]; cg[c][0]++; if (flag(t) === "Overdue") cg[c][1]++; });
-  h += `<div class="card" style="margin-top:16px"><h2>Open work by category</h2><div class="tw"><table class="t"><thead><tr><th>Category</th><th class="n">Open</th><th class="n">Overdue</th><th style="width:45%"></th></tr></thead><tbody>${Object.entries(cg).sort((a, b) => b[1][0] - a[1][0]).map(([c, [o, d]]) => `<tr><td>${esc(c)}</td><td class="n">${o}</td><td class="n${d ? " hot" : ""}">${d}</td><td><div class="meter"><i style="width:${o / Math.max(1, ...Object.values(cg).map(v => v[0])) * 100}%"></i></div></td></tr>`).join("") || `<tr><td colspan="4" class="sub">No open tasks.</td></tr>`}</tbody></table></div></div>`;
+  h += `<div class="grid2"><div class="card"><h2>By person <span class="sub">completed in the last ${repDays} days</span></h2><div class="tw"><table class="t"><thead><tr><th>Person</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Completed</th><th>On time</th><th class="n">Avg days</th><th class="n">To validate</th></tr></thead><tbody>${rows.map(([n, s]) => `<tr><td><span class="row" style="gap:8px">${av(n, 1)}${esc(n)}</span></td><td class="n">${s.open}</td><td class="n${s.od ? " hot" : ""}">${s.od}</td><td class="n">${s.closed}</td><td>${s.onTime === null ? `<span class="sub">n/a</span>` : `<div class="row" style="gap:8px;flex-wrap:nowrap"><div class="meter grow"><i style="width:${s.onTime}%;background:${s.onTime < 70 ? "var(--red)" : "var(--brand)"}"></i></div><b style="font-size:12.5px">${s.onTime}%</b></div>`}</td><td class="n">${s.avg ?? "-"}</td><td class="n">${s.av}</td></tr>`).join("") || `<tr><td colspan="7" class="sub">No data yet.</td></tr>`}</tbody></table></div></div>`;
+  h += `</div>`; const C = taskCharts(T, repDays > 200 ? 12 : 6);
+  h = h.replace('<div class="grid2"><div class="card"><h2>By person', `<div class="dv-row wide">${[C.flow, C.state].map(c => DV.card(...c)).join("")}</div><div class="dv-row">${[C.person, C.cat].map(c => DV.card(...c)).join("")}</div><div class="rep-t"><div class="card"><h2>By person`);
   return h;
 }
 
@@ -1191,7 +1192,7 @@ function viewTeam() {
     <label class="f">Name<input id="p-name" placeholder="e.g. John Doe"></label>
     <label class="f">Email (optional, for emailing tasks)<input id="p-email" type="email" placeholder="name@dynolt.com"></label>
     <div class="f w"><span>Teams</span><div class="teamchk" id="p-teams">${TT.map(x => `<label class="chk"><input type="checkbox" value="${esc(x)}"${teamSel === x ? " checked" : ""}> ${esc(x)}</label>`).join("")}<input id="p-newteam" placeholder="${TT.length ? "Or type a new team name" : "Team name, e.g. Quality (optional)"}"></div></div>
-    <label class="chk w"><input type="checkbox" id="p-shared"> Let this person sign in and see their own tasks (off keeps the tracker fully private)</label>
+    <label class="chk w"><input type="checkbox" id="p-shared"> Let this person sign in and see their own tasks</label>
     ${partsReady() || !people.length ? `<label class="chk w" id="p-parts-l"><input type="checkbox" id="p-parts"> Also let them see the checklist items and subtasks you give them inside other people's tasks</label>` : ""}</div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savep">Add</button><button class="btn" data-act="cancelp" hidden>Cancel</button><span class="grow"></span><button class="btn danger" data-act="delp" hidden>Remove</button></div>
     <div class="confirm" id="pcf"><span>Remove this person? Their tasks stay, marked Unassigned.</span><button class="btn danger sm" data-act="delpyes">Remove</button><button class="btn sm" data-act="delpno">Keep</button></div></div>`;
@@ -1199,7 +1200,7 @@ function viewTeam() {
   const notIds = new Set(S.map(a => a.id));
   const colRow = a => notIds.has(a.id) ? `<div class="colr" data-q="${esc((sgName(a) + " " + a.email).toLowerCase())}">${sgRow(a, false)}</div>`
     : `<div class="colr onteam" data-q="${esc((sgName(a) + " " + a.email).toLowerCase())}" hidden><div class="sgi">${av(sgName(a), 1)}<div class="grow"><b>${esc(sgName(a))}</b><div class="sub">${esc(a.email)}</div></div><span class="chip c-ok">On your team</span></div></div>`;
-  const colleagues = () => sugg.length ? `<div class="card sugg" id="colleagues" style="margin-top:16px"><h2>Colleagues <span class="sub">${S.length ? `${S.length} not on your team` : "everyone is on your team"}</span></h2><p class="sub" style="margin:-6px 0 10px">People who signed up to this tracker with your company email. Add the ones you work with${teamSel ? ` (they go into ${esc(teamSel)})` : ""}. Adding is optional.</p>
+  const colleagues = () => sugg.length ? `<div class="card sugg" id="colleagues" style="margin-top:16px"><h2>Colleagues <span class="sub">${S.length ? `${S.length} not on your team` : "everyone is on your team"}</span></h2>
     <div class="search colsearch">${ic("search")}<input id="colq" type="search" placeholder="Search colleagues by name or email" aria-label="Search colleagues" autocomplete="off"></div>
     <div class="sglist" id="collist">${sugg.map(colRow).join("")}</div><div class="empty" id="colnone" hidden>No colleague matches. They may not have signed up yet, or they use a different email domain.</div></div>` : "";
   h += `<div class="toolbar teambar"><div class="seg tseg">${[["", `All <span>${team().length}</span>`], ...TT.map(x => [x, `${esc(x)} <span>${team().filter(p => pTeams(p).includes(x)).length}</span>`])].map(([k, l]) => `<button class="${teamSel === k ? "on" : ""}" data-teamsel="${esc(k)}">${l}</button>`).join("")}</div>
@@ -1237,7 +1238,7 @@ async function savePerson() {
 /* =========================================================== Templates */
 function viewTemplates() {
   const tplCards = () => `<div class="pgrid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">${templates.map(t => `<div class="pcard"><b>${esc(t.name)}</b><div class="sub">${esc(t.title)}</div><div class="row" style="gap:6px">${t.category ? `<span class="tag">${esc(t.category)}</span>` : ""}${(t.checklist || []).length ? `<span class="tag">${ic("check")} ${(t.checklist || []).length} items</span>` : ""}${t.recurrence ? `<span class="tag">${ic("repeat")} ${esc(REPEAT.find(r => r[0] === t.recurrence)[1])}</span>` : ""}</div><div class="row"><button class="btn sm pri" data-usetpl="${t.id}">Use</button><span class="grow"></span><button class="btn sm ghost" data-deltpl="${t.id}" aria-label="Delete template">${ic("x")}</button></div></div>`).join("")}</div>`;
-  let h = `<div class="grid2"><div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Your templates</h2>${laySeg("templates", [["list", "List", "list"], ["cards", "Cards", "tpl"]])}</div>${templates.length && LAY.templates === "cards" ? tplCards() : templates.length ? `<div class="tw"><table class="t"><thead><tr><th>Name</th><th>Category</th><th class="n">Checklist</th><th>Repeats</th><th></th></tr></thead><tbody>${templates.map(t => `<tr><td><b>${esc(t.name)}</b><div class="sub">${esc(t.title)}</div></td><td>${esc(t.category || "")}</td><td class="n">${(t.checklist || []).length}</td><td>${esc((REPEAT.find(r => r[0] === (t.recurrence || "")) || ["", ""])[1])}</td><td style="white-space:nowrap;text-align:right"><button class="btn sm pri" data-usetpl="${t.id}">Use</button> <button class="btn sm ghost" data-deltpl="${t.id}" aria-label="Delete template">${ic("x")}</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No templates yet. Create one in New template, or open any task and choose More, then Save as template.</div>`}</div>`;
+  let h = `<div class="grid2"><div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Your templates</h2>${laySeg("templates", [["list", "List", "list"], ["cards", "Cards", "tpl"]])}</div>${templates.length && LAY.templates === "cards" ? tplCards() : templates.length ? `<div class="tw"><table class="t tpl-t"><thead><tr><th>Name</th><th>Category</th><th class="n">Checklist</th><th>Repeats</th><th></th></tr></thead><tbody>${templates.map(t => `<tr><td><b>${esc(t.name)}</b><div class="sub">${esc(t.title)}</div></td><td>${esc(t.category || "")}</td><td class="n">${(t.checklist || []).length}</td><td>${esc((REPEAT.find(r => r[0] === (t.recurrence || "")) || ["", ""])[1])}</td><td style="white-space:nowrap;text-align:right"><button class="btn sm pri" data-usetpl="${t.id}">Use</button> <button class="btn sm ghost" data-deltpl="${t.id}" aria-label="Delete template">${ic("x")}</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No templates yet. Create one in New template, or open any task and choose More, then Save as template.</div>`}</div>`;
   h += `<div class="card"><h2>New template</h2><div class="fgrid">
     <label class="f w">Template name<input id="tp-name" placeholder="e.g. PPAP submission"></label>
     <label class="f w">Task title<input id="tp-title" placeholder="e.g. PPAP documents for ..."></label>
@@ -1258,7 +1259,7 @@ function viewProfile() {
   const R = emailReq && emailReq.status === "pending" ? emailReq : null, last = emailReq && !R && emailReq.decided_at && Date.now() - new Date(emailReq.decided_at) < 14 * 864e5 ? emailReq : null;
   const emailCard = allow("change_email") ? `<div class="card"><h2>Change my email</h2>
     ${R ? `<p class="sub" style="margin-top:-4px">Waiting for admin approval: <b>${esc(R.new_email)}</b>. Keep signing in with ${esc(me.email)} until it is approved.</p><button class="btn" data-act="emcancel">Cancel request</button>`
-      : `<p class="sub" style="margin-top:-4px">An admin approves every change. Until then you keep signing in with your current email.</p>
+      : `
     ${last ? `<p class="sub">${last.status === "approved" ? `Your last request was approved.` : last.status === "rejected" ? `Your request for ${esc(last.new_email)} was rejected${last.note ? `: ${esc(last.note)}` : ""}.` : ""}</p>` : ""}
     <div class="row nowrap"><input type="email" id="a-newemail" placeholder="name@${esc((site && site.allowed_domain) || "dynolt.com")}" aria-label="New email"><button class="btn pri" data-act="emreq">Request change</button></div>`}</div>` : "";
   return `<div class="grid2"><div class="stack">
@@ -1266,18 +1267,18 @@ function viewProfile() {
     <h3 class="ph3">Profile picture</h3>
     <div class="seg avseg" role="tablist">${[["photo", "Photo"], ["avatar", "Avatar"]].map(([k, l]) => `<button class="${mode === k ? "on" : ""}" data-avmode="${k}" role="tab" aria-selected="${mode === k}">${l}</button>`).join("")}</div>
     <div class="avbody">${mode === "photo" ? `<div class="row" style="gap:8px"><label class="btn pri">${ic("up")} ${a.startsWith("data:") ? "Change photo" : "Upload a photo"}<input type="file" id="a-photo" accept="image/*" hidden></label>${a.startsWith("data:") ? rm("photo") : ""}</div><p class="sub" style="margin:8px 0 0">JPG or PNG. It is cropped to a circle.${a.startsWith("data:") ? "" : " Until you add one, your initials show."}</p>`
-      : mode === "avatar" ? `<div class="avgrid">${PRESETS.map((_, i) => `<button class="avpick${cur === i ? " on" : ""}" data-avpick="${i}" aria-label="Avatar ${i + 1}" aria-pressed="${cur === i}">${presetSvg(i)}</button>`).join("")}</div>${cur >= 0 ? `<div style="margin-top:12px">${rm("avatar")}</div>` : `<p class="sub" style="margin:10px 0 0">Until you pick one, your initials show.</p>`}`
-      : `<p class="sub" style="margin:0">Showing your initials. Upload a photo or pick an avatar to change it.</p>`}</div></div>
+      : mode === "avatar" ? `<div class="avgrid">${PRESETS.map((_, i) => `<button class="avpick${cur === i ? " on" : ""}" data-avpick="${i}" aria-label="Avatar ${i + 1}" aria-pressed="${cur === i}">${presetSvg(i)}</button>`).join("")}</div>${cur >= 0 ? `<div style="margin-top:12px">${rm("avatar")}</div>` : ``}`
+      : ``}</div></div>
   <div class="card"><h2>Your account</h2><div class="fgrid"><label class="f w">Your name<input id="a-name" value="${esc(me.full_name)}"${allow("change_name") ? "" : " disabled"}></label><label class="f w">Email<input value="${esc(me.email)}" disabled></label></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savename">Save name</button></div>
     ${me.has_title && jobTitles !== null ? `<div class="f w" style="margin-top:16px"><span>Job title</span><div class="jtrow"><b>${esc((titleOf(me.job_title_id) || {}).name || "Not set")}</b><span class="sub">Only your admin can change it.</span></div></div>` : ""}
     ${me.has_user ? `<div class="f w" style="margin-top:16px"><span>Username for signing in</span>${allow("change_username") ? `<div class="row nowrap"><input id="a-user" value="${esc(me.username || "")}" autocapitalize="none" spellcheck="false" aria-label="Username"><button class="btn" data-act="saveuser">Save username</button></div>` : `<input value="${esc(me.username || "")}" disabled aria-label="Username">`}</div>
-    <p class="sub" style="margin:6px 0 0">Sign in with this or your email.${allow("change_username") ? " 3 to 30 letters, numbers, dots, dashes or underscores." : " Ask your admin to change it."}</p>` : ""}</div>
+    ` : ""}</div>
   </div><div class="stack">
   ${emailCard}
   ${allow("change_password") ? `<div class="card"><h2>Change password</h2><div class="fgrid"><label class="f w">Current password<input type="password" id="a-p0" autocomplete="current-password"></label><label class="f">New password<input type="password" id="a-p1" autocomplete="new-password"></label><label class="f">Repeat it<input type="password" id="a-p2" autocomplete="new-password"></label></div>
-    <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savepw">Change password</button><span class="sub" style="font-size:12.5px">Forgot it? Sign out and use "Forgot password?"</span></div></div>` : `<div class="card"><h2>Password</h2><p class="sub" style="margin:-4px 0 0">To change your password, ask your admin.</p></div>`}
-  ${allow("delete_account") ? `<div class="card danger-zone"><h2>Delete my account</h2><p class="sub" style="margin:-4px 0 10px">Removes your login and your whole tracker for good: tasks, team list, categories, templates and their history. Download a backup first if you may need any of it.</p>
+    <div class="row" style="margin-top:12px"><button class="btn pri" data-act="savepw">Change password</button></div></div>` : `<div class="card"><h2>Password</h2><p class="sub" style="margin:-4px 0 0">To change your password, ask your admin.</p></div>`}
+  ${allow("delete_account") ? `<div class="card danger-zone"><h2>Delete my account</h2><p class="sub" style="margin:-4px 0 10px">Deletes your login and your whole tracker for good.</p>
     <button class="btn danger" data-act="delacct">${ic("x")} Delete my account</button></div>` : ""}
   </div></div>`;
 }
@@ -1285,34 +1286,26 @@ function notifCard() {
   const has = "Notification" in window, perm = has ? Notification.permission : "unsupported";
   const sys = perm === "granted" ? `<label class="chk"><input type="checkbox" id="a-sys"${ls.get("tt-sys") !== "off" ? " checked" : ""}> Also alert me on this device when the tracker is in the background</label>`
     : perm === "denied" ? `<p class="sub" style="margin:0">Alerts on this device are blocked. Allow notifications for this site in your browser settings, then reload.</p>`
-    : perm === "default" ? `<div class="row" style="gap:10px"><button class="btn" data-act="sysask">${ic("bell")} Allow alerts on this device</button><span class="sub">Shows them even when the tracker is in the background.</span></div>`
+    : perm === "default" ? `<div class="row" style="gap:10px"><button class="btn" data-act="sysask">${ic("bell")} Allow alerts on this device</button></div>`
     : `<p class="sub" style="margin:0">This browser cannot show alerts outside the page. On iPhone, install the app first (Download app), then allow alerts here.</p>`;
   return `<div class="card" id="notifcard"><h2>Notifications</h2><div class="stack" style="gap:12px">
     <label class="chk"><input type="checkbox" id="a-pops"${ls.get("tt-pops") !== "off" ? " checked" : ""}> Pop up when a task goes overdue or a new task, checklist item or subtask is given to me</label>
-    ${sys}<p class="tiny" style="margin:0">Alerts come while the tracker is open, in a tab or as the installed app, including in the background. Closed fully, it catches up the next time you open it.</p></div></div>`;
+    ${sys}</div></div>`;
 }
 function viewSettings() {
   return `<div class="grid2"><div class="stack">
   <div class="card" id="catcard"><h2>Categories</h2><div class="row" style="gap:6px">${cats.map(c => `<span class="tag" style="padding:4px 4px 4px 10px;gap:4px">${esc(c.name)} <button class="btn icon ghost sm" style="width:24px;min-height:24px" data-delcat="${c.id}" aria-label="Remove ${esc(c.name)}">${ic("x")}</button></span>`).join("") || `<span class="sub">No categories yet.</span>`}</div>
     <div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="a-cat" placeholder="New category, e.g. CQA"><button class="btn" data-act="addcat">Add</button></div></div>
   ${allow("notifications") ? notifCard() : ""}</div>
-  <div class="stack"><div class="card" id="data"><h2>Your data</h2><p class="sub" style="margin-top:-4px">Download a full backup now and then and keep it somewhere safe, such as OneDrive. If anything is ever lost, use <b>Restore from backup</b> with that file.</p>
+  <div class="stack"><div class="card" id="data"><h2>Your data</h2>
     <div class="row"><button class="btn pri" data-act="backup">${ic("xls")} Download full backup</button><button class="btn" data-act="restore">${ic("up")} Restore from backup</button><button class="btn" data-act="export">${ic("xls")} Custom Excel export</button><button class="btn" data-act="import">${ic("up")} Import from Excel</button></div>${impUndoCard()}</div>
-  <div class="card"><h2>How it works</h2><ol style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.7">
-    <li>Your tracker is private. A person sees a task only when you tick "can see this task", and a checklist item only when you turn on its eye.</li>
-    <li>Team members can be just names. Add their @dynolt.com email when you want to email them or let them sign in.</li>
-    <li>You choose what each person can change on a task they can see: status, checklist, updates, due date and more. Only you see the change history.</li>
-    <li>When you mark a task Completed, it closes straight away. When the person you gave it to marks it Completed from their own login, it stays open, marked "Awaiting validation", until you check the work and press <b>Validate &amp; close</b>.</li>
-    <li>Only you can drop a task, and dropping needs a reason. Others can ask you to drop it. Closed work stays under the Closed tab.</li>
-    <li>Repeating tasks create the next one when completed.</li>
-    <li>"Blocked by" links a task to another that must finish first.</li>
-    <li class="kbhint">Press <b>/</b> to search and <b>N</b> for a new task.</li></ol></div></div></div>`;
+  </div></div>`;
 }
 function viewMore() {
-  const items = [["profile", "My profile", "Photo, account, password"], ["calendar", "Calendar", "Due dates by day"], ["reports", "Reports", "How the team is delivering"], ["production", "Production", "Production and dispatch plan, entries and reports"], ["team", "Team", "People you give tasks to"], ["templates", "Templates", "Reusable tasks"], ["settings", "Settings", "Categories, backup, how it works"]].filter(([k]) => !PAGE_PERM[k] || allow(k));
-  if (isAdmin()) items.push(["admin.html", "Admin console", "Accounts, permissions, sign-up, email requests"]);
+  const items = [["profile", "My profile", ""], ["calendar", "Calendar", ""], ["reports", "Reports", ""], ["production", "Production", ""], ["team", "Team", ""], ["templates", "Templates", ""], ["settings", "Settings", ""]].filter(([k]) => !PAGE_PERM[k] || allow(k));
+  if (isAdmin()) items.push(["admin.html", "Admin console", ""]);
   return `<div class="tlist">${items.map(([k, l, s]) => `<a href="${k.endsWith(".html") ? k : "#" + k}" class="trow" style="grid-template-columns:28px 1fr;text-decoration:none;color:var(--ink)">${ic(k.endsWith(".html") ? "invite" : VIEWS[k][1])}<span><b>${l}</b><br><span class="sub">${s}</span></span></a>`).join("")}
-    ${allow("install") ? `<button class="trow" data-act="install" style="grid-template-columns:28px 1fr;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:inherit;cursor:pointer"${isStandalone() ? " hidden" : ""}>${ic("dl")}<span><b>Download app</b><br><span class="sub">Put the tracker on your home screen</span></span></button>` : ""}
+    ${allow("install") ? `<button class="trow" data-act="install" style="grid-template-columns:28px 1fr;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:inherit;cursor:pointer"${isStandalone() ? " hidden" : ""}>${ic("dl")}<span><b>Download app</b><br><span class="sub"></span></span></button>` : ""}
     <button class="trow out" data-act="signout" style="grid-template-columns:28px 1fr;width:100%;text-align:left;background:none;border:0;color:var(--ink);font:inherit;cursor:pointer">${ic("out")}<span><b>Sign out</b><br><span class="sub">${esc(me.email)}</span></span></button></div>`;
 }
 
@@ -1402,18 +1395,18 @@ function drawPanel(preset) {
       ${who.some(x => !x.shared) ? `<p class="sub" style="margin:2px 0 8px">${t.assignee_can_see === false ? `Ticking this lets ${esc(who.filter(x => !x.shared).map(x => x.name).join(", "))} sign in with their email and see it.` : `${esc(who.filter(x => !x.shared).map(x => x.name).join(", "))} can sign in from the moment you save.`}</p>` : ""}
       <div class="rights"${t.assignee_can_see === false ? ' style="opacity:.5"' : ""}><div class="rh"><span class="sub">${esc(p.name)} may:</span><span class="grow"></span><button type="button" class="linkb" data-rset="none">None</button><button type="button" class="linkb" data-rset="def">Default</button><button type="button" class="linkb" data-rset="all">All</button></div>
       <div class="rgrid">${RIGHTS.map(([k, l]) => `<label class="chk"><input type="checkbox" data-right="${k}"${canArr0(t).includes(k) ? " checked" : ""}${t.assignee_can_see === false ? " disabled" : ""}> ${esc(l)}</label>`).join("")}</div>
-      <p class="tiny" style="margin:6px 0 0">Nothing ticked means view only. Only you can change the assignee, validate, drop or delete.</p></div></div>`;
+      </div></div>`;
   }
   /* checklist, each item optionally for a person */
   const tm = own ? team() : [];
-  h += `<div class="sec"><h3>${ic("check")} Checklist <span class="sub">${c.length ? `${cd} of ${c.length} done` : isNew ? "quick steps you tick off" : ""}</span>${cn("checklist") && c.length && cd < c.length ? ` <button type="button" class="linkb" data-act="tickall">Tick all</button>` : ""}</h3>${c.length ? `<div class="prog"><i style="width:${cd / c.length * 100}%"></i></div>` : ""}<div class="cl">${c.map((x, i) => `<div class="cli${x.done ? " done" : ""}"><input type="checkbox" data-cli="${i}"${x.done ? " checked" : ""}${cn("checklist") || myItem(t0, x) ? "" : " disabled"} aria-label="Done"><span class="clt">${esc(x.text)}${myItem(t0, x) ? ` <span class="chip c-blue">yours</span>` : ""}${x.due ? ` <span class="chip ${!x.done && x.due < TODAY() ? "c-red" : ""}" title="Due">${esc(fmt(x.due))}</span>` : ""}${x.note ? ` <span class="sub" title="${esc(x.note)}">&#9998;</span>` : ""}</span>${t0.id && (own || cn("checklist") || myItem(t0, x)) ? `<button type="button" class="btn icon ghost sm cldet" data-cldet="${i}" title="Open this item: due date, remarks, person" aria-label="Open item">${ic("cal")}</button>` : ""}${own && tm.length ? `<select class="clp" data-clp="${i}" aria-label="Person for this item">${opt(tm.map(p => [p.id, p.name]), x.person_id || (mine(t) && guessItemPid(t, x)) || "", "Anyone")}</select>${(() => { const p = people.find(q => q.id === (x.person_id || guessItemPid(t, x))); if (!p || p.id === t.person_id) return "";
+  h += `<div class="sec"><h3>${ic("check")} Checklist <span class="sub">${c.length ? `${cd} of ${c.length} done` : isNew ? "" : ""}</span>${cn("checklist") && c.length && cd < c.length ? ` <button type="button" class="linkb" data-act="tickall">Tick all</button>` : ""}</h3>${c.length ? `<div class="prog"><i style="width:${cd / c.length * 100}%"></i></div>` : ""}<div class="cl">${c.map((x, i) => `<div class="cli${x.done ? " done" : ""}"><input type="checkbox" data-cli="${i}"${x.done ? " checked" : ""}${cn("checklist") || myItem(t0, x) ? "" : " disabled"} aria-label="Done"><span class="clt">${esc(x.text)}${myItem(t0, x) ? ` <span class="chip c-blue">yours</span>` : ""}${x.due ? ` <span class="chip ${!x.done && x.due < TODAY() ? "c-red" : ""}" title="Due">${esc(fmt(x.due))}</span>` : ""}${x.note ? ` <span class="sub" title="${esc(x.note)}">&#9998;</span>` : ""}</span>${t0.id && (own || cn("checklist") || myItem(t0, x)) ? `<button type="button" class="btn icon ghost sm cldet" data-cldet="${i}" title="Open this item: due date, remarks, person" aria-label="Open item">${ic("cal")}</button>` : ""}${own && tm.length ? `<select class="clp" data-clp="${i}" aria-label="Person for this item">${opt(tm.map(p => [p.id, p.name]), x.person_id || (mine(t) && guessItemPid(t, x)) || "", "Anyone")}</select>${(() => { const p = people.find(q => q.id === (x.person_id || guessItemPid(t, x))); if (!p || p.id === t.person_id) return "";
         if (p.see_parts && p.shared) return `<span class="cleye on locked" title="${esc(p.name)} sees every item you give them (Team page setting)">${ic("eye")}</span>`;
         return `<button type="button" class="cleye${x.share ? " on" : ""}" data-cleye="${i}" title="${x.share ? `${esc(p.name)} can see this task and tick this item. Tap to hide it from them` : `Let ${esc(p.name)} see this task and tick this item`}" aria-label="${x.share ? "Hide from" : "Show to"} ${esc(p.name)}" aria-pressed="${!!x.share}">${ic("eye")}</button>`; })()}` : itemWho(x) ? (x.person_email && !myPids().includes(x.person_id) ? `<a class="tag" href="mailto:${esc(x.person_email)}?subject=${encodeURIComponent("#" + t0.no + " " + t0.title + ": " + x.text)}" title="Email ${esc(itemWho(x))} (${esc(x.person_email)})">${ic("mail")} ${esc(itemWho(x))}</a>` : `<span class="tag">${esc(itemWho(x))}${myPids().includes(x.person_id) ? " (you)" : ""}</span>`) : ""}${cn("checklist") ? `<button type="button" data-clx="${i}" aria-label="Remove item">${ic("x")}</button>` : ""}</div>`).join("")}</div>
     ${cn("checklist") ? `<div class="row" style="margin-top:6px;flex-wrap:nowrap"><input id="e-clnew" placeholder="Add a checklist item and press Enter"><button type="button" class="btn" data-act="cladd">Add</button></div>` : ""}</div>`;
   /* new task: list subtasks now; they are created together with the task */
   if (isNew && !t.parent_id && allow("subtasks")) {
     const S = t._subs || [];
-    h += `<div class="sec"><h3>${ic("tasks")} Subtasks <span class="sub">${S.length ? `${pl(S.length, "subtask")}, created with the task` : canAssign() ? "separate tasks with their own person, date and status" : "separate tasks with their own date and status"}</span></h3>
+    h += `<div class="sec"><h3>${ic("tasks")} Subtasks <span class="sub">${S.length ? `${pl(S.length, "subtask")}, created with the task` : canAssign() ? "" : ""}</span></h3>
       ${S.length ? `<div class="nsubs">${S.map((x, i) => `<div class="nsub"><span class="no">${i + 1}</span><span class="grow"><b>${esc(x.title)}</b><span class="sub">${esc([x.person_id ? pName(x.person_id) : "", x.due_date ? "Due " + fmt(x.due_date) : "Same due date as the task"].filter(Boolean).join(" · "))}</span></span><button type="button" class="btn icon ghost sm" data-nsubdel="${i}" aria-label="Remove ${esc(x.title)}">${ic("x")}</button></div>`).join("")}</div>` : ""}
       <div class="nsubadd${canAssign() ? "" : " np"}"><input id="e-subnew" placeholder="Add a subtask and press Enter">${canAssign() ? `<select id="e-subwho" aria-label="Who does this subtask">${opt(team().map(p => [p.id, p.name]), "", "Anyone")}</select>` : ""}<input type="date" id="e-subdue" aria-label="Subtask due date"><button type="button" class="btn" data-act="nsubadd">Add</button></div></div>`;
   }
@@ -1423,7 +1416,7 @@ function drawPanel(preset) {
     h += `<div class="sec"><h3>${ic("tasks")} Subtasks <span class="sub">${K.length ? `${K.filter(k => k.status === "Completed").length} of ${K.length} done` : ""}</span></h3>
       ${K.length ? `<div class="subs">${K.sort((x, y) => x.no - y.no).map(k => `<a href="#tasks" data-open="${k.id}" class="subt"><span class="no">#${k.no}</span><span class="grow">${esc(k.title)}</span>${k.person_id ? av(pName(k.person_id), 1) : ""}${countdown(k)}</a>`).join("")}</div>` : ""}
       ${f ? `<div class="note" style="margin-top:8px">Forwarded into other people's trackers: <b>${f.done} of ${f.total} done</b>${f.overdue ? `, ${f.overdue} overdue` : ""}. You see progress only, not their tasks.</div>` : ""}
-      ${own ? "" : `<p class="sub" style="margin:8px 0 0">Subtasks you add here go into your own tracker, linked to this task. The owner sees how many are done.</p>`}
+      ${own ? "" : ``}
       <div class="row" style="gap:8px;margin-top:8px"><button type="button" class="btn" data-act="addsub">${ic("plus")} Add subtask</button><button type="button" class="btn" data-act="splitsub">Split into several</button></div></div>`;
   }
   if (own && !isNew && allow("attachments")) h += `<div class="sec"><h3>${ic("clip")} Attachments <span class="sub">optional · up to ${MAX_MB} MB each</span></h3><div class="files" id="files"><span class="sub">Loading...</span></div><label class="btn" style="margin-top:4px">${ic("up")} Add files<input type="file" id="e-files" multiple hidden></label></div>`;
@@ -1461,7 +1454,7 @@ async function loadFiles(t) {
   const own = mine(t);
   try {
     const F2 = await api.files(t.owner_id, t.id); if (editing !== t || !$("#files")) return;
-    $("#files").innerHTML = F2.map(f => `<div class="fi">${ic("clip")}<span>${esc(f.name.replace(/^\d+_/, ""))}</span><span class="tiny">${f.metadata && f.metadata.size ? Math.max(1, Math.round(f.metadata.size / 1024)) + " KB" : ""}</span><button class="btn sm" data-fopen="${esc(f.name)}">Open</button>${own ? `<button class="btn sm ghost" data-fdel="${esc(f.name)}" aria-label="Delete file">${ic("x")}</button>` : ""}</div>`).join("") || (own ? `<span class="sub">No files attached. Optional: add photos or reports if useful.</span>` : "");
+    $("#files").innerHTML = F2.map(f => `<div class="fi">${ic("clip")}<span>${esc(f.name.replace(/^\d+_/, ""))}</span><span class="tiny">${f.metadata && f.metadata.size ? Math.max(1, Math.round(f.metadata.size / 1024)) + " KB" : ""}</span><button class="btn sm" data-fopen="${esc(f.name)}">Open</button>${own ? `<button class="btn sm ghost" data-fdel="${esc(f.name)}" aria-label="Delete file">${ic("x")}</button>` : ""}</div>`).join("") || (own ? `<span class="sub">No files attached.</span>` : "");
     if (!own && $("#filesec")) $("#filesec").hidden = !F2.length;
   } catch (e) { if (own) el.innerHTML = `<span class="sub">Attachments could not load: ${esc(errMsg(e))}</span>`; }
 }
@@ -1579,7 +1572,7 @@ function askSightEmails(list, cb) {
   const dom = (site && site.allowed_domain) || (rules && rules.domain) || "dynolt.com";
   openModal("Email to sign in with", `<p style="margin-top:0">${list.length === 1 ? `${esc(list[0].name)} needs` : "These people need"} a company email to sign in and see this task. This is asked only once.</p>
     <div class="fgrid">${list.map(p => `<label class="f w">${esc(p.name)}<input type="email" data-sight="${p.id}" placeholder="name@${esc(dom)}"></label>`).join("")}</div>
-    <p class="sub" style="margin:10px 0 0">You can change it later from Edit on the Team page.</p>`,
+    `,
     `<button class="btn pri" data-act="sightok">Save and let them see it</button><button class="btn" data-act="sightno">Cancel</button>`);
 }
 async function sightOk() {
@@ -1767,7 +1760,7 @@ function dupModal(e, inc) {
   DUP = { e, inc, items };
   const who = e.person_id ? pName(e.person_id) : "Unassigned";
   openModal(`Already in your tracker: #${e.no}`, `<p style="margin-top:0">This looks like task <b>#${e.no} ${esc(e.title)}</b> (${esc(who)}, ${esc(e.status)}${e.due_date ? ", due " + esc(dueText(e)) : ""}${needsAction(e) ? "" : ", closed"}).</p>
-    ${items.length ? `<p class="sub" style="margin:0 0 6px">Tick what to add to #${e.no}. New information is ticked; anything that would replace an existing value is not.</p><div class="difs">${items.map(diffRow).join("")}</div>` : `<div class="note">Nothing new to add. Everything you entered is already on #${e.no}.</div>`}`,
+    ${items.length ? `<div class="difs">${items.map(diffRow).join("")}</div>` : `<div class="note">Nothing new to add. Everything you entered is already on #${e.no}.</div>`}`,
     `${items.length ? `<button class="btn pri" data-act="dupmerge">Update #${e.no}</button>` : `<button class="btn pri" data-act="dupopen">Open #${e.no}</button>`}<button class="btn" data-act="dupnew">Create a new task anyway</button><button class="btn ghost" data-act="dupcancel">Back</button>`);
 }
 
@@ -1857,7 +1850,7 @@ function splitModal(parent, mode) {
 function drawSplit() {
   const { parent, mode, rows } = SPL, fwdMode = mode === "fwd", T = team();
   openModal(fwdMode ? `Forward #${parent.no}` : `Subtasks for #${parent.no}`, `<p style="margin-top:0"><b>#${parent.no} ${esc(parent.title)}</b>${parent.due_date ? ` · due ${esc(dueText(parent))}` : ""}</p>
-    ${fwdMode ? `<p class="sub" style="margin:0 0 10px">Forward the whole task to one person, or add rows to split it into parts for different people. The new tasks go into <b>your</b> tracker, linked to this one. The owner sees how many are done, not your tracker.</p>` : `<p class="sub" style="margin:0 0 10px">Each row becomes a subtask in your tracker, linked to #${parent.no}.</p>`}
+    ${fwdMode ? `` : ``}
     <div class="splits">${rows.map((r, i) => `<div class="splitrow${fwdMode || canAssign() ? "" : " np"}"><input data-sp="title" data-i="${i}" value="${esc(r.title)}" placeholder="${fwdMode && rows.length === 1 ? "Task" : "Part " + (i + 1)}" aria-label="Title">${fwdMode || canAssign() ? `<select data-sp="person_id" data-i="${i}" aria-label="Person">${opt(T.map(p => [p.id, p.name]), r.person_id, fwdMode ? "Choose person" : (mine(parent) ? "Unassigned" : "Me"))}</select>` : ""}<input type="date" data-sp="due" data-i="${i}" value="${esc(r.due)}" aria-label="Due date">${rows.length > 1 ? `<button type="button" class="btn icon ghost" data-sprm="${i}" aria-label="Remove row">${ic("x")}</button>` : ""}</div>`).join("")}</div>
     <button type="button" class="btn" style="margin-top:8px" data-act="spadd">${ic("plus")} ${fwdMode && rows.length === 1 ? "Split into parts" : "Add another part"}</button>
     ${fxHtml()}
@@ -1914,7 +1907,7 @@ function bulkForward() {
     <div class="note" style="margin-top:12px">${shared.length ? `<div><b>${pl(shared.length, "task")} shared with you</b> will be copied into your tracker for this person, linked to the original. The owner sees progress, not your tracker.</div>` : ""}${own.length ? `<div${shared.length ? ' style="margin-top:6px"' : ""}><b>${pl(own.length, "task")} in your tracker</b> will be reassigned to this person${own.some(t => t.person_id) ? "; you will be asked for a reason" : ""}.</div>` : ""}</div>
     ${shared.some(t => can(t, "notes")) ? `<label class="chk" style="margin-top:10px"><input type="checkbox" id="bf-note" checked> Add an update on each original saying who it was forwarded to</label>` : ""}
     ${seeTick("bf-see")}
-    <p class="sub" style="margin:10px 0 0">Leave the due date empty to keep each task's own due date.</p>${fxHtml()}`, `<button class="btn pri" data-act="bfgo">Forward ${pl(S.length, "task")}</button>`);
+    ${fxHtml()}`, `<button class="btn pri" data-act="bfgo">Forward ${pl(S.length, "task")}</button>`);
 }
 async function bulkForwardGo() {
   const pid = +$("#bf-person").value, due = $("#bf-due").value, note = $("#bf-note") && $("#bf-note").checked, see = !!($("#bf-see") && $("#bf-see").checked);
@@ -1945,8 +1938,8 @@ async function bulkForwardGo() {
 }
 
 /* =========================================================== modal helpers */
-function openModal(title, body, foot) { $("#mt").textContent = title; $("#mb").innerHTML = body; $("#mf").innerHTML = foot; $("#modal").classList.add("open"); }
-function closeModal() { $("#modal").classList.remove("open"); $("#mb").innerHTML = ""; }
+function openModal(title, body, foot) { $("#mt").textContent = title; $("#mb").innerHTML = body; $("#mf").innerHTML = foot; $("#mb").scrollTop = 0; $("#modal").classList.add("open"); }
+function closeModal() { $("#modal").classList.remove("open"); clearTimeout(closeModal.t); closeModal.t = setTimeout(() => { if (!$("#modal").classList.contains("open")) $("#mb").innerHTML = ""; }, 190); }
 
 /* ---------- email ---------- */
 function mailText(list) {
@@ -2063,7 +2056,7 @@ function openPersonMail(pid, keep) {
   const extra = t => { const c = cl(t).filter(x => !x.done), k = kids(t).filter(isOpen); const b = []; if (c.length) b.push(`${c.length} checklist item${c.length > 1 ? "s" : ""}`); if (k.length) b.push(`${k.length} subtask${k.length > 1 ? "s" : ""}`); return b.join(", "); };
   const mineIn = t => { const c = cl(t).filter(x => !x.done && itemPid(t, x) === pid).length, k = kids(t).filter(x => x.person_id === pid && isOpen(x)).length; const b = []; if (k) b.push(`${k} subtask${k > 1 ? "s" : ""}`); if (c) b.push(`${c} checklist item${c > 1 ? "s" : ""}`); return b.join(", "); };
   const row = (t, kind, sub) => `<label class="pmrow"><input type="checkbox" data-pm="${kind}:${t.id}"${!was || was.has(`${kind}:${t.id}`) ? " checked" : ""}><span class="grow"><b>#${t.no} ${esc(t.title)}</b><span class="sub">${t.due_date ? `Due ${esc(dueText(t))}` : "No due date"}${sub ? " · " + esc(sub) : ""}</span></span>${flag(t) === "Overdue" ? `<span class="chip c-red">Overdue</span>` : ""}</label>`;
-  openModal(`Email ${p.name}`, `<p class="sub" style="margin:-4px 0 12px">Everything open for ${esc(p.name.split(" ")[0])} is ticked. Untick anything to leave out of the email.</p>
+  openModal(`Email ${p.name}`, `
     <div class="row" style="gap:6px;margin-bottom:8px"><button type="button" class="btn sm" data-pmall="1">Tick all</button><button type="button" class="btn sm" data-pmall="0">Untick all</button></div>
     ${own.length ? `<div class="pmgrp"><h3>Their tasks <span class="sub">${own.length}</span></h3>${own.map(t => row(t, "own", extra(t))).join("")}</div>` : ""}
     ${parts.length ? `<div class="pmgrp"><h3>Their part in other tasks <span class="sub">${parts.length}</span></h3>${parts.map(t => row(t, "part", `${mineIn(t)}${t.person_id ? " in " + pName(t.person_id) + "'s task" : ""}`)).join("")}</div>` : ""}`,
@@ -2161,8 +2154,8 @@ function exportModal(onlySelected) {
     <label class="f">Due from<input type="date" id="x-df"></label><label class="f">Due to<input type="date" id="x-dt"></label>
     <label class="f">Added from<input type="date" id="x-af"></label><label class="f">Added to<input type="date" id="x-at"></label></div></fieldset>`}
   <fieldset class="fs"><legend>Columns</legend><div class="opts">${COLS.map(c => ck("x-col", c[0], c[1], cols.includes(c[0]))).join("")}</div></fieldset>
-  <fieldset class="fs"><legend>Extra sheets</legend><div class="opts">${ck("x-sheet", "summary", "Summary by person", saved.summary !== false)}${ck("x-sheet", "history", "History of these tasks", !!saved.history)}</div></fieldset>
-  <label class="f">File name<input id="x-name" value="Dynolt_Tasks_${TODAY()}"></label>
+  <fieldset class="fs"><legend>Extra sheets</legend><div class="opts">${ck("x-sheet", "charts", "Charts", saved.charts !== false)}${ck("x-sheet", "summary", "Summary by person", saved.summary !== false)}${ck("x-sheet", "history", "History of these tasks", !!saved.history)}</div></fieldset>
+  <label class="f">File name<input id="x-name" value="Dynolt task list ${TODAY()}"></label>
   <p class="sub" id="x-count" style="margin:10px 0 0"></p>`,
     `<button class="btn pri" data-act="xlgo">${ic("xls")} Download Excel</button><button class="btn ghost" data-act="xlreset">Reset choices</button>`);
   updateXCount();
@@ -2185,17 +2178,27 @@ function xPick() {
 function updateXCount() { const n = xPick().length, el = $("#x-count"); if (el) el.textContent = `${n} task${n === 1 ? "" : "s"} will be exported.`; }
 function styleHeader(ws, n) {
   const r = ws.getRow(1); r.height = 22;
-  for (let i = 1; i <= n; i++) { const c = r.getCell(i); c.font = { name: "Arial", bold: true, color: { argb: "FFFFFFFF" }, size: 10 }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A1A1A" } }; c.alignment = { vertical: "middle", wrapText: true }; }
+  for (let i = 1; i <= n; i++) { const c = r.getCell(i); c.font = { name: "Arial", bold: true, color: { argb: "FFFFFFFF" }, size: 10 }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1F3864" } }; c.alignment = { vertical: "middle", wrapText: true }; }
   ws.views = [{ state: "frozen", ySplit: 1 }];
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: n } };
 }
+/* logo, title and details above a list; the list itself starts at row 5 */
+async function dress(wb, ws, title, sub, n) { await DOC.wbLogo(wb); ws.spliceRows(1, 0, [], [], [], []); ws.autoFilter = n > 1 ? { from: { row: 5, column: 1 }, to: { row: 5, column: n } } : undefined; ws.views = [{ state: "frozen", ySplit: 5, showGridLines: false }]; DOC.head(wb, ws, title, sub, n); DOC.page(ws, { repeat: 5 });
+  for (let i = 6; i <= ws.rowCount; i++) for (let c = 1; c <= n; c++) ws.getCell(i, c).border = { bottom: { style: "thin", color: { argb: "FFD5DCE6" } } }; }
 function bodyFont(ws) { ws.eachRow((row, i) => { if (i > 1) row.eachCell({ includeEmpty: true }, c => { c.font = Object.assign({ name: "Arial", size: 10 }, c.font && c.font.bold ? { bold: true } : {}); c.alignment = Object.assign({ vertical: "top", wrapText: true }, c.alignment || {}); }); }); }
-async function download(wb, name) {
-  const buf = await wb.xlsx.writeBuffer();
-  const blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name.replace(/[^\w\- ]+/g, "_") + ".xlsx"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+const download = (wb, name) => DOC.saveXl(wb, name);
+/* charts of a list of tasks, used on the Reports page and in the documents */
+function taskCharts(T, months) {
+  const O = T.filter(needsAction), n = f => O.filter(f).length, od = t => flag(t) === "Overdue", so = t => !od(t) && !awaiting(t) && flag(t) === "Due soon";
+  const by = f => { const m = new Map(); O.forEach(t => { const k = f(t); m.set(k, [...(m.get(k) || []), t]); }); return [...m].map(([name, G]) => ({ name, values: [G.filter(od).length, G.filter(so).length, G.filter(t => !od(t) && !so(t)).length] })).sort((a, b) => b.values.reduce((x, y) => x + y, 0) - a.values.reduce((x, y) => x + y, 0)); };
+  const S = [{ name: "Overdue", color: "bad" }, { name: `Due in ${SOON_DAYS} days`, color: "warn" }, { name: "Others open", color: "c1" }];
+  const C = { state: ["Open tasks", { type: "donut", h: 210, center: [String(O.length), "not closed"], parts: [["Overdue", od, "bad"], [`Due in ${SOON_DAYS} days`, so, "warn"], ["Awaiting validation", awaiting, "c7"], ["On hold", t => !od(t) && !so(t) && !awaiting(t) && t.status === "On Hold", "rest"], ["On track", t => !od(t) && !so(t) && !awaiting(t) && t.status !== "On Hold", "good"]].map(([name, f, color]) => ({ name, value: n(t => f(t) && !(name === "Awaiting validation" && od(t))), color })) }],
+    person: ["Open work by person", { type: "hbar", stacked: true, series: S, rows: by(t => pName(t.person_id) || "Unassigned").slice(0, 12) }], cat: ["Open work by category", { type: "hbar", stacked: true, series: S, rows: by(t => t.category || "No category").slice(0, 12) }] };
+  if (months) { const M = []; for (let i = months - 1; i >= 0; i--) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i); M.push(iso(d).slice(0, 7)); }
+    C.flow = ["Created and completed", { type: "cols", h: 240, labels: M.map(m => MON[+m.slice(5) - 1]), full: M.map(m => MON[+m.slice(5) - 1] + " " + m.slice(0, 4)), series: [{ name: "Created", color: "c1", values: M.map(m => T.filter(t => t.created_at.slice(0, 7) === m).length) }, { name: "Completed", color: "c3", values: M.map(m => T.filter(t => t.completed_on && t.completed_on.slice(0, 7) === m).length) }] }]; }
+  return C;
 }
-function tasksSheet(wb, list, colKeys, title) {
+async function tasksSheet(wb, list, colKeys, title) {
   const cols = COLS.filter(c => colKeys.includes(c[0]));
   const ws = wb.addWorksheet(title || "Tasks");
   ws.columns = cols.map(c => ({ header: c[1], key: c[0], width: c[2] }));
@@ -2207,72 +2210,77 @@ function tasksSheet(wb, list, colKeys, title) {
     else if (!needsAction(t)) r.eachCell({ includeEmpty: true }, c => c.font = { name: "Arial", size: 10, color: { argb: "FF808080" } });
     const fi = cols.findIndex(c => c[0] === "flag"); if (fi >= 0) r.getCell(fi + 1).font = { name: "Arial", size: 10, bold: true, color: { argb: f === "Overdue" ? "FFB42318" : f === "Due soon" ? "FF8A5300" : f === "Awaiting validation" ? "FFA33F00" : "FF333333" } };
   });
-  styleHeader(ws, cols.length); bodyFont(ws);
+  styleHeader(ws, cols.length); bodyFont(ws); await dress(wb, ws, title || "Task list", pl(list.length, "task"), cols.length);
   return ws;
 }
-function summarySheet(wb, list) {
+async function summarySheet(wb, list) {
   const ws = wb.addWorksheet("Summary by person");
   ws.columns = [["Person", 22], ["Tasks", 9], ["Open", 9], ["Overdue", 10], ["Due in 10 days", 15], ["Awaiting validation", 19], ["Completed", 11], ["Dropped", 10]].map(([h, w]) => ({ header: h, width: w }));
   const G = {}; list.forEach(t => { const k = pName(t.person_id) || "Unassigned"; (G[k] = G[k] || []).push(t); });
   Object.keys(G).sort().forEach(k => { const L = G[k]; ws.addRow([k, L.length, L.filter(isOpen).length, L.filter(t => flag(t) === "Overdue").length, L.filter(t => flag(t) === "Due soon").length, L.filter(awaiting).length, L.filter(t => t.status === "Completed").length, L.filter(t => t.status === "Dropped").length]); });
   const tr = ws.addRow(["Total", list.length, list.filter(isOpen).length, list.filter(t => flag(t) === "Overdue").length, list.filter(t => flag(t) === "Due soon").length, list.filter(awaiting).length, list.filter(t => t.status === "Completed").length, list.filter(t => t.status === "Dropped").length]);
-  styleHeader(ws, 8); bodyFont(ws); tr.eachCell(c => c.font = { name: "Arial", size: 10, bold: true });
+  styleHeader(ws, 8); bodyFont(ws); tr.eachCell(c => c.font = { name: "Arial", size: 10, bold: true }); await dress(wb, ws, "Summary by person", pl(list.length, "task"), 8);
 }
 async function historySheet(wb, list) {
   const H = await api.historyFor(list.map(t => t.id)), ws = wb.addWorksheet("Task history");
   ws.columns = [["Task no.", 9], ["Task", 40], ["Date and time", 18], ["By", 18], ["Update", 70]].map(([h, w]) => ({ header: h, width: w }));
   const map = new Map(list.map(t => [t.id, t]));
   H.forEach(u => { const t = map.get(u.task_id); if (t) { const r = ws.addRow([t.no, t.title, xdt(u.created_at), u.author_name || "", u.body]); r.getCell(3).numFmt = "dd-mmm-yy hh:mm"; } });
-  styleHeader(ws, 5); bodyFont(ws);
+  styleHeader(ws, 5); bodyFont(ws); await dress(wb, ws, "Task history", pl(list.length, "task"), 5);
 }
-function aboutSheet(wb, lines) {
+async function aboutSheet(wb, lines) {
   const ws = wb.addWorksheet("About this file"); ws.columns = [{ width: 24 }, { width: 70 }];
   [["Generated by", me.full_name || me.email], ["Generated on", fmtTime(new Date().toISOString())], ...lines].forEach(l => ws.addRow(l));
-  ws.getColumn(1).font = { name: "Arial", bold: true, size: 10 }; ws.getColumn(2).font = { name: "Arial", size: 10 };
+  ws.getColumn(1).font = { name: "Arial", bold: true, size: 10 }; ws.getColumn(2).font = { name: "Arial", size: 10 }; ws.getColumn(2).alignment = { wrapText: true, vertical: "top" };
+  await DOC.wbLogo(wb); ws.spliceRows(1, 0, [], [], [], []); ws.views = [{ showGridLines: false }]; DOC.head(wb, ws, "About this file", "", 2); DOC.page(ws, { portrait: true });
 }
 async function exportGo() {
   const list = xPick(); if (!list.length) return toast("No tasks match these choices");
   const cols = $$('#mb [name="x-col"]:checked').map(i => i.value); if (!cols.length) return toast("Pick at least one column");
   const sheets = $$('#mb [name="x-sheet"]:checked').map(i => i.value);
-  ls.set("tt-xl", JSON.stringify({ cols, summary: sheets.includes("summary"), history: sheets.includes("history") }));
+  ls.set("tt-xl", JSON.stringify({ cols, summary: sheets.includes("summary"), charts: sheets.includes("charts"), history: sheets.includes("history") }));
   const btn = $('[data-act="xlgo"]'); btn.disabled = true; btn.textContent = "Preparing...";
   try {
     const X = await loadExcel(), wb = new X.Workbook(); wb.creator = me.full_name || "Dynolt Tracker";
-    tasksSheet(wb, list, cols);
-    if (sheets.includes("summary")) summarySheet(wb, list);
+    if (sheets.includes("charts")) { const C = taskCharts(list); if (list.some(needsAction)) await DOC.chartSheet(wb, "Task list", pl(list.length, "task"), [C.state, C.person, C.cat]); }
+    await tasksSheet(wb, list, cols);
+    if (sheets.includes("summary")) await summarySheet(wb, list);
     if (sheets.includes("history")) await historySheet(wb, list);
     const desc = $("#x-sel") ? [["Tasks", `${list.length} selected tasks`]] : [["Tasks", ($("#mb [name=x-view]:checked") || {}).value || "open"], ["People", $$('#mb [name="x-person"]:checked').map(i => i.parentElement.textContent.trim()).join(", ")], ["Status", $$('#mb [name="x-status"]:checked').map(i => i.value).join(", ")], ["Categories", $$('#mb [name="x-cat"]:checked').map(i => i.value).join(", ")], ["Flag", $("#x-flag").selectedOptions[0].textContent + ($("#x-urgent").checked ? ", urgent only" : "")]];
-    aboutSheet(wb, [...desc, ["Rows", String(list.length)]]);
-    await download(wb, $("#x-name").value || "Dynolt_Tasks");
+    await aboutSheet(wb, [...desc, ["Rows", String(list.length)]]);
+    await download(wb, $("#x-name").value || "Dynolt task list");
     closeModal(); toast(`Excel downloaded with ${list.length} tasks`);
   } catch (e) { toast(errMsg(e)); } finally { if (btn) { btn.disabled = false; btn.innerHTML = `${ic("xls")} Download Excel`; } }
 }
-async function exportReport() {
-  try {
-    const X = await loadExcel(), wb = new X.Workbook(), T = tasks.filter(mine), since = addDays(TODAY(), -repDays);
-    const ws = wb.addWorksheet("By person");
-    ws.columns = [["Person", 22], ["Open", 9], ["Overdue", 10], [`Completed (${repDays} days)`, 18], ["On time %", 11], ["Avg days to close", 17], ["Awaiting validation", 19], ["Created", 10]].map(([h, w]) => ({ header: h, width: w }));
-    [...team().map(p => [p.name, T.filter(t => t.person_id === p.id)]), ["Unassigned", T.filter(t => !t.person_id)]].filter(r => r[1].length).forEach(([n, G]) => { const s = stats(G, since); ws.addRow([n, s.open, s.od, s.closed, s.onTime, s.avg, s.av, s.created]); });
-    const a = stats(T, since), tr = ws.addRow(["All", a.open, a.od, a.closed, a.onTime, a.avg, a.av, a.created]);
-    styleHeader(ws, 8); bodyFont(ws); tr.eachCell(c => c.font = { name: "Arial", size: 10, bold: true });
-    tasksSheet(wb, T.filter(t => t.completed_on && t.completed_on >= since).sort((x, y) => x.completed_on < y.completed_on ? 1 : -1), ["no", "title", "person", "category", "due", "completed", "validated", "added"], "Completed in period");
-    tasksSheet(wb, T.filter(isOpen).sort((x, y) => urgency(x) - urgency(y)), ["no", "title", "person", "category", "status", "flag", "due", "countdown", "update"], "Open now");
-    aboutSheet(wb, [["Period", `Last ${repDays} days (from ${fmt(since)})`], ["On time", "Completed on or before the due date"], ["Avg days to close", "From creation to completion"]]);
-    await download(wb, `Dynolt_Task_Report_${TODAY()}`); toast("Report downloaded");
-  } catch (e) { toast(errMsg(e)); }
+/* period report on tasks: the same format as the production report */
+function exportReport() {
+  DOC.choose({ key: "tt-rep", title: `Task report, last ${repDays} days`, formats: ["pdf", "xlsx"], groups: [{ k: "s", title: "Contents", def: ["tiles", "state", "flow", "personc", "catc", "person", "late", "done"], items: [["tiles", "Summary numbers"], ["state", "Chart: open tasks"], ["flow", "Chart: created and completed"], ["personc", "Chart: open work by person"], ["catc", "Chart: open work by category"], ["person", "By person"], ["late", "Overdue tasks"], ["open", "All open tasks"], ["done", "Completed tasks"]] }], go: c => reportDoc(c) });
+}
+async function reportDoc(c) {
+  const T = tasks.filter(mine), since = addDays(TODAY(), -repDays), a = stats(T, since), has = k => c.s.includes(k), C = taskCharts(T, repDays > 200 ? 12 : 6), pcx = v => v === null ? "n/a" : v + "%", U = t => pName(t.person_id) || "Unassigned";
+  const G = [...team().map(p => [p.name, T.filter(t => t.person_id === p.id)]), ["Unassigned", T.filter(t => !t.person_id)]].filter(r => r[1].length).map(([n, L]) => [n, stats(L, since)]), row = (n, s) => [n, s.open, s.od, s.closed, pcx(s.onTime), s.avg ?? "n/a", s.av];
+  const late = T.filter(t => flag(t) === "Overdue").sort((x, y) => urgency(x) - urgency(y)), open = T.filter(isOpen).sort((x, y) => urgency(x) - urgency(y)), done = T.filter(t => t.completed_on && t.completed_on >= since).sort((x, y) => x.completed_on < y.completed_on ? 1 : -1);
+  const list = L => L.map(t => ["#" + t.no, t.title, U(t), t.category || "", t.status, xd(t.due_date), t.latest_update || ""]);
+  await DOC.build({ title: "Task report", short: "task report", sub: `${fmt(since)} to ${fmt(TODAY())}`, landscape: true, file: `Dynolt task report ${since} to ${TODAY()}`,
+    tiles: has("tiles") ? [["Created", String(a.created)], ["Completed", String(a.closed)], ["On time", pcx(a.onTime), "of completed tasks with a due date", a.onTime !== null && a.onTime < 70 ? "bad" : ""], ["Days to close", String(a.avg ?? "n/a"), "average"], ["Open now", String(a.open)], ["Overdue now", String(a.od), "", a.od ? "bad" : ""]] : [],
+    charts: [has("state") && C.state, has("flow") && C.flow, has("personc") && C.person, has("catc") && C.cat].filter(Boolean),
+    tables: [has("person") && { title: "By person", name: "BY PERSON", head: ["Person", "Open", "Overdue", "Completed", "On time", "Days to close", "To validate"], rows: G.map(([n, s]) => row(n, s)), foot: row("All", a), right: [1, 2, 3, 4, 5, 6] },
+      has("late") && { title: "Overdue tasks", name: "OVERDUE", head: ["No.", "Task", "Person", "Category", "Status", "Due", "Latest update"], rows: list(late), w: { 0: 14, 1: 84, 2: 40, 4: 24, 5: 22 }, empty: "No overdue tasks." },
+      has("open") && { title: "Open tasks", name: "OPEN", head: ["No.", "Task", "Person", "Category", "Status", "Due", "Latest update"], rows: list(open), w: { 0: 14, 1: 84, 2: 40, 4: 24, 5: 22 }, empty: "No open tasks." },
+      has("done") && { title: "Completed tasks", name: "COMPLETED", head: ["No.", "Task", "Person", "Category", "Due", "Completed"], rows: done.map(t => ["#" + t.no, t.title, U(t), t.category || "", xd(t.due_date), xd(t.completed_on)]), w: { 0: 14, 1: 110 }, empty: "Nothing completed in this period." }].filter(Boolean) }, c.f);
 }
 async function backup() {
   toast("Preparing backup...");
   try {
     const X = await loadExcel(), wb = new X.Workbook(), T = tasks.filter(mine).sort((a, b) => a.no - b.no);
-    tasksSheet(wb, T, COLS.map(c => c[0]), "All tasks");
-    const wp = wb.addWorksheet("Team"); wp.columns = [["Name", 22], ["Email", 30], ["Can see own tasks", 18]].map(([h, w]) => ({ header: h, width: w })); team().forEach(p => wp.addRow([p.name, p.email || "", p.shared ? "Yes" : "No"])); styleHeader(wp, 3); bodyFont(wp);
-    const wc = wb.addWorksheet("Categories"); wc.columns = [{ header: "Category", width: 24 }]; cats.forEach(c => wc.addRow([c.name])); styleHeader(wc, 1);
-    const wt = wb.addWorksheet("Templates"); wt.columns = [["Name", 24], ["Title", 40], ["Category", 14], ["Repeats", 14], ["Checklist", 50]].map(([h, w]) => ({ header: h, width: w })); templates.forEach(t => wt.addRow([t.name, t.title, t.category || "", t.recurrence || "", (t.checklist || []).map(x => x.text).join("\n")])); styleHeader(wt, 5); bodyFont(wt);
+    await tasksSheet(wb, T, COLS.map(c => c[0]), "All tasks");
+    const wp = wb.addWorksheet("Team"); wp.columns = [["Name", 22], ["Email", 30], ["Can see own tasks", 18]].map(([h, w]) => ({ header: h, width: w })); team().forEach(p => wp.addRow([p.name, p.email || "", p.shared ? "Yes" : "No"])); styleHeader(wp, 3); bodyFont(wp); await dress(wb, wp, "Team", "", 3);
+    const wc = wb.addWorksheet("Categories"); wc.columns = [{ header: "Category", width: 24 }]; cats.forEach(c => wc.addRow([c.name])); styleHeader(wc, 1); bodyFont(wc); await dress(wb, wc, "Categories", "", 1);
+    const wt = wb.addWorksheet("Templates"); wt.columns = [["Name", 24], ["Title", 40], ["Category", 14], ["Repeats", 14], ["Checklist", 50]].map(([h, w]) => ({ header: h, width: w })); templates.forEach(t => wt.addRow([t.name, t.title, t.category || "", t.recurrence || "", (t.checklist || []).map(x => x.text).join("\n")])); styleHeader(wt, 5); bodyFont(wt); await dress(wb, wt, "Templates", "", 5);
     await historySheet(wb, T);
-    aboutSheet(wb, [["Contents", "Complete backup of your tracker"], ["Tasks", String(T.length)], ["To restore", 'Settings, then "Restore from backup", then pick this file. Only what is missing is added back.']]);
+    await aboutSheet(wb, [["Contents", "Complete backup of your tracker"], ["Tasks", String(T.length)], ["To restore", 'Settings, then "Restore from backup", then pick this file. Only what is missing is added back.']]);
     restoreSheet(wb, T);
-    await download(wb, `Dynolt_Tracker_Backup_${TODAY()}`); toast("Backup downloaded. Keep it somewhere safe");
+    await download(wb, `Dynolt tracker backup ${TODAY()}`); toast("Backup downloaded. Keep it somewhere safe");
   } catch (e) { toast(errMsg(e)); }
 }
 
@@ -2316,7 +2324,7 @@ function restoreSheet(wb, T) {
 }
 let RST = null;
 function restoreModal() {
-  openModal("Restore from backup", `<p class="sub" style="margin-top:0">Pick a file made with "Download full backup". Nothing already in your tracker is changed or duplicated; only what is missing is added back.</p>
+  openModal("Restore from backup", `
     <label class="f">Backup file<input type="file" id="rst-file" accept=".xlsx"></label><div id="rst-area" style="margin-top:12px"></div>`, `<button class="btn pri" data-act="rstgo" disabled>Restore</button>`);
 }
 async function rstFile(file) {
@@ -2343,7 +2351,7 @@ async function rstFile(file) {
         <tr><td>Templates to add back</td><td class="n">${missTp.length}</td></tr></tbody></table>
       ${missT.length ? `<div class="tlist" style="max-height:180px;overflow:auto;padding:6px 12px;margin-top:10px">${missT.slice(0, 50).map(t => `<div style="padding:3px 0">#${t.no} ${esc(t.title)} <span class="sub">· ${esc(t.status)}</span></div>`).join("")}${missT.length > 50 ? `<div class="sub">and ${missT.length - 50} more</div>` : ""}</div>
       ${missT.some(t => t.status === "Completed" || t.status === "Dropped") ? `<label class="chk" style="margin-top:8px"><input type="checkbox" id="rst-closed" checked> Also restore the ${missT.filter(t => t.status === "Completed" || t.status === "Dropped").length} closed ones</label>` : ""}` : ""}
-      <p class="sub" style="margin:10px 0 0">Restored tasks get new numbers. Their updates come back with the original date and author written at the start.</p>`;
+      `;
     $('[data-act="rstgo"]').disabled = !(missT.length || missP.length || missC.length || missTp.length);
   } catch (e) { area.innerHTML = `<div class="note err">Could not read the file: ${esc(errMsg(e))}</div>`; }
 }
@@ -2421,7 +2429,7 @@ async function readXlsxValues(buf) {
 }
 const SYN = { title: ["task", "title", "task name", "description", "activity", "action point"], person: ["assigned to", "assigned", "assignee", "person"], person2: ["in charge", "incharge", "responsible", "owner"], category: ["category", "categories", "dept", "department", "type"], priority: ["priority", "urgent"], status: ["status", "state"], due: ["due date", "due", "target date", "deadline", "target"], time: ["due time", "time", "deadline time", "target time"], waiting: ["waiting on", "dependency", "blocker", "waiting"], update: ["latest update", "remarks", "remark", "update", "comments", "comment", "notes"] };
 function importModal() {
-  openModal("Import tasks from Excel", `<p class="sub" style="margin-top:0">Upload an .xlsx or .csv file with a header row. Every sheet in the workbook is read. Columns are matched by name: Task, Assigned To (or In Charge), Category, Priority, Status, Due Date, Due Time, Waiting On (or Dependency), Remarks.</p>
+  openModal("Import tasks from Excel", `<p class="sub" style="margin-top:0">Columns read: Task, Assigned To, Category, Priority, Status, Due Date, Due Time, Waiting On, Remarks.</p>
     <label class="f">File<input type="file" id="imp-file" accept=".xlsx,.csv"></label><div id="imp-area" style="margin-top:12px"></div>`, `<button class="btn pri" data-act="impgo" disabled>Import</button>`);
 }
 const normStatus = s => { s = String(s || "").toLowerCase().replace(/\s+/g, ""); if (!s) return "Not Started"; if (/complet|done|closed/.test(s)) return "Completed"; if (/hold/.test(s)) return "On Hold"; if (/drop|cancel/.test(s)) return "Dropped"; if (/notst|notsar|open|new|pending/.test(s)) return "Not Started"; return "In Progress"; };
@@ -2508,7 +2516,7 @@ function impPreview() {
     ${fresh.length ? `<div class="tlist" style="max-height:220px;overflow:auto"><div class="tw"><table class="t"><thead><tr><th>Task</th><th>Person</th><th>Status</th><th>Due</th><th class="n">Updates</th></tr></thead><tbody>${fresh.slice(0, 40).map(g => `<tr><td>${esc(g.title)}</td><td>${esc(g.person)}</td><td>${esc(g.status)}</td><td>${esc(fmt(g.due || ""))}</td><td class="n">${g.notes.length}</td></tr>`).join("")}</tbody></table></div></div>${fresh.length > 40 ? `<p class="tiny">and ${fresh.length - 40} more</p>` : ""}
     ${done ? `<label class="chk" style="margin-top:8px"><input type="checkbox" id="imp-skipdone" checked> Skip the ${done} new ones that are already Completed or Dropped</label>` : ""}` : `<p class="sub" style="margin:0">None.</p>`}
     <h4 style="margin:16px 0 6px">Already in your tracker <span class="sub">${dups.length}</span></h4>
-    ${dups.length ? `<p class="sub" style="margin:0 0 6px">For each one, choose what to do. "Add new info" only fills empty fields and adds remarks that are not there yet.</p>
+    ${dups.length ? `
     <div class="tlist" style="max-height:300px;overflow:auto"><div class="tw"><table class="t"><thead><tr><th>In the file</th><th>In your tracker</th><th>New information</th><th>Action</th></tr></thead><tbody>${dups.map((d, i) => `<tr><td>${esc(d.g.title)}</td><td>#${d.e.no} ${esc(d.e.title.slice(0, 40))}</td><td class="sub">${esc(summary(d.items))}</td><td><select data-dupact="${i}" style="min-height:32px;font-size:13px">${d.items.some(x => x.kind === "add") ? `<option value="merge"${d.act === "merge" ? " selected" : ""}>Add new info to #${d.e.no}</option>` : d.items.length ? `<option value="merge"${d.act === "merge" ? " selected" : ""}>Update #${d.e.no}</option>` : ""}<option value="new">Create as a new task</option><option value="skip"${d.act === "skip" ? " selected" : ""}>Skip</option></select></td></tr>`).join("")}</tbody></table></div></div>
     <label class="chk" style="margin-top:8px"><input type="checkbox" id="imp-replace"> Also replace values that differ (status, due date, assignee and so on) with the ones from the file</label>` : `<p class="sub" style="margin:0">None.</p>`}
     ${newNames.length ? `<label class="chk" style="margin-top:12px"><input type="checkbox" id="imp-newp" checked> Add ${pl(newNames.length, "new team member")}: ${esc(newNames.join(", "))}</label>` : ""}`;
@@ -3021,7 +3029,7 @@ setSw(+ls.get("tt-sw") || SW_DEF); if (ls.get("tt-mini") === "1") setMini(true);
 function badgeCheck() {
   const root = document.documentElement, x = window.innerWidth - 36, y = window.innerHeight - 30;
   const el = document.elementFromPoint(x, y);
-  const foreign = !!el && el !== document.body && el !== root && !el.closest("#app,#login,#shade,#panel,#modal,#toast,#pop");
+  const foreign = !!el && el !== document.body && el !== root && !el.closest("#app,#login,#shade,#panel,#modal,#toast,#pop,#alerts,.alert,.upd,.dv-tip,#titlegate,#pd-bar,#pvbar,.toast");
   if (foreign !== root.classList.contains("has-badge")) root.classList.toggle("has-badge", foreign);
 }
 [300, 1200, 2500, 5000, 9000, 15000].forEach(t => setTimeout(badgeCheck, t));
