@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261228184350";
+const TT_VERSION = "20261228184849";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -3114,7 +3114,8 @@ addEventListener("online", () => checkUpdate(false));
 /* Jelly press: every button squashes as it is pressed and wobbles back like jelly when let go. */
 (() => {
   const SEL = "button, .btn, a.app, .nav a, .tabbar a, .melink, .mavlink, .pd-chip, summary.btn, .seg > button, .tab, .fab, .linkb, .chip, [role=button]";
-  const skip = el => !el || el.disabled || el.closest("input, textarea, select, .pd-wrap td, .modal-body table");
+  const ROWS = ".trow, .irow, .pmrow, .tz-next a, .tz-load, .pd-attrow, .pd-bnrow, .pd-name, .pj-lr, .pj-sgr, .pj-trw, .pj-it, .pj-tg, tr.click";
+  const skip = el => !el || el.disabled || el.closest("input, textarea, select, .pd-wrap td, .modal-body table") || el.matches(ROWS);
   let held = null;
   const release = () => { const el = held; held = null; if (!el) return; el.classList.remove("tt-jp"); el.classList.remove("tt-jr"); void el.offsetWidth; el.classList.add("tt-jr"); clearTimeout(el._jt); el._jt = setTimeout(() => el.classList.remove("tt-jr"), 700); };
   document.addEventListener("pointerdown", e => { if (e.button > 0) return; const el = e.target.closest && e.target.closest(SEL); if (skip(el)) return; held = el; el.classList.remove("tt-jr"); el.classList.add("tt-jp"); }, true);

@@ -1767,7 +1767,7 @@ html:root body[data-part=projects] .prog i{background:var(--brand)}
 .pj-hn b{font-size:30px;font-weight:700;line-height:1.1}.pj-hn span{font-size:12px;color:var(--mute)}
 .pj-hn b.warn{color:#a56700}[data-mode=dark] .pj-hn b.warn{color:#f0b44c}
 .pj-btn{width:100%;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:8px}
-.pj-btn:hover{background:var(--soft)}
+
 .pj-list .pj-btn{padding-left:6px;padding-right:6px}
 .pj-dia{width:10px;height:10px;transform:rotate(45deg);border-radius:2px;background:var(--ink);flex:none;margin:0 4px}
 .pj-dia.late{background:#d64545}.pj-dia.done{background:#1f9d55}
@@ -1939,10 +1939,11 @@ html:root body input[type=range]::-moz-range-track{height:6px;border-radius:99px
 html:root body input[type=range]::-moz-range-progress{height:6px;border-radius:99px;background:var(--brand)}
 html:root body input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:var(--surface);border:3px solid var(--brand)}
 /* Clickable rows: no block highlight; the name underlines instead */
-:is(.trow,.irow,.pmrow,.tz-next a,#pd .pd-attrow,#pd .pd-bnrow,.pj-sgr,.pj-trw,.pj-lr,table.t tr.click){-webkit-tap-highlight-color:transparent}
-.trow:not(.closed) .tt,a.trow > span > b,button.trow > span > b,.irow .grow b,.pmrow .grow b,.tz-next a .tt,#pd .pd-attrow .grow b,#pd .pd-bnrow > b,.pj-sgr .pj-ln b,.pj-trw .pj-tt,table.t tr.click td b{text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px;text-decoration-thickness:1.5px;transition:text-decoration-color .15s ease}
-.trow:not(.closed):is(:hover,:focus-visible,:active) .tt,a.trow:is(:hover,:focus-visible,:active) > span > b,button.trow:is(:hover,:focus-visible,:active) > span > b,.irow:is(:hover,:focus-visible,:active) .grow b,.pmrow:is(:hover,:focus-visible,:active) .grow b,.tz-next a:is(:hover,:focus-visible,:active) .tt,#pd .pd-attrow:is(:hover,:focus-visible,:active) .grow b,#pd .pd-bnrow:is(:hover,:focus-visible,:active) > b,.pj-sgr:is(:hover,:focus-visible,:active) .pj-ln b,.pj-trw:is(:hover,:focus-visible,:active) .pj-tt,table.t tr.click:is(:hover,:focus-visible,:active) td b{text-decoration-color:currentColor}
-@media(hover:none){.trow:not(.closed):hover .tt,a.trow:hover > span > b,button.trow:hover > span > b,.irow:hover .grow b,.pmrow:hover .grow b,.tz-next a:hover .tt,#pd .pd-attrow:hover .grow b,#pd .pd-bnrow:hover > b,.pj-sgr:hover .pj-ln b,.pj-trw:hover .pj-tt,table.t tr.click:hover td b{text-decoration-color:transparent}.trow:not(.closed):active .tt,a.trow:active > span > b,button.trow:active > span > b,.irow:active .grow b,.pmrow:active .grow b,.tz-next a:active .tt,#pd .pd-attrow:active .grow b,#pd .pd-bnrow:active > b,.pj-sgr:active .pj-ln b,.pj-trw:active .pj-tt,table.t tr.click:active td b{text-decoration-color:currentColor}}
+:is(.trow,.irow,.pmrow,.tz-next a,.tz-load,#pd .pd-attrow,#pd .pd-bnrow,#pd .pd-name,.pj-lr,.pj-sgr,.pj-trw,.pj-it,.pj-tg,table.t tr.click){-webkit-tap-highlight-color:transparent}
+:is(.trow,.irow,.pmrow,.tz-next a,.tz-load,#pd .pd-attrow,#pd .pd-bnrow,#pd .pd-name,.pj-lr,.pj-sgr,.pj-trw,.pj-it,.pj-tg,table.t tr.click).tt-jp{transform:none!important}
+.trow:not(.closed) .tt,a.trow > span > b,button.trow > span > b,.irow .grow b,.pmrow .grow b,.tz-next a .tt,.tz-load .nm,#pd .pd-attrow .grow b,#pd .pd-bnrow > b,#pd .pd-name .pd-nm1 > b,.pj-sgr .pj-ln b,.pj-trw .pj-tt,.pj-it .pj-itm > b,.pj-tg .pj-itm > b,table.t tr.click td b{text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px;text-decoration-thickness:1.5px;transition:text-decoration-color .15s ease}
+.trow:not(.closed):is(:hover,:focus-visible,:active) .tt,a.trow:is(:hover,:focus-visible,:active) > span > b,button.trow:is(:hover,:focus-visible,:active) > span > b,.irow:is(:hover,:focus-visible,:active) .grow b,.pmrow:is(:hover,:focus-visible,:active) .grow b,.tz-next a:is(:hover,:focus-visible,:active) .tt,.tz-load:is(:hover,:focus-visible,:active) .nm,#pd .pd-attrow:is(:hover,:focus-visible,:active) .grow b,#pd .pd-bnrow:is(:hover,:focus-visible,:active) > b,#pd .pd-name:is(:hover,:focus-visible,:active) .pd-nm1 > b,.pj-sgr:is(:hover,:focus-visible,:active) .pj-ln b,.pj-trw:is(:hover,:focus-visible,:active) .pj-tt,.pj-it:is(:hover,:focus-visible,:active) .pj-itm > b,.pj-tg:is(:hover,:focus-visible,:active) .pj-itm > b,table.t tr.click:is(:hover,:focus-visible,:active) td b{text-decoration-color:currentColor}
+@media(hover:none){.trow:not(.closed):hover .tt,a.trow:hover > span > b,button.trow:hover > span > b,.irow:hover .grow b,.pmrow:hover .grow b,.tz-next a:hover .tt,.tz-load:hover .nm,#pd .pd-attrow:hover .grow b,#pd .pd-bnrow:hover > b,#pd .pd-name:hover .pd-nm1 > b,.pj-sgr:hover .pj-ln b,.pj-trw:hover .pj-tt,.pj-it:hover .pj-itm > b,.pj-tg:hover .pj-itm > b,table.t tr.click:hover td b{text-decoration-color:transparent}.trow:not(.closed):active .tt,a.trow:active > span > b,button.trow:active > span > b,.irow:active .grow b,.pmrow:active .grow b,.tz-next a:active .tt,.tz-load:active .nm,#pd .pd-attrow:active .grow b,#pd .pd-bnrow:active > b,#pd .pd-name:active .pd-nm1 > b,.pj-sgr:active .pj-ln b,.pj-trw:active .pj-tt,.pj-it:active .pj-itm > b,.pj-tg:active .pj-itm > b,table.t tr.click:active td b{text-decoration-color:currentColor}}
 </style>
 </head>
 <body>
@@ -2002,10 +2003,10 @@ html:root body input[type=range]::-moz-range-thumb{width:12px;height:12px;border
 
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261228184350"></script>
-<script src="docs.js?v=20261228184350"></script>
-<script src="app.js?v=20261228184350"></script>
-<script src="pjt.js?v=20261228184350"></script>
-<script src="prod.js?v=20261228184350"></script>
+<script src="pname.js?v=20261228184849"></script>
+<script src="docs.js?v=20261228184849"></script>
+<script src="app.js?v=20261228184849"></script>
+<script src="pjt.js?v=20261228184849"></script>
+<script src="prod.js?v=20261228184849"></script>
 </body>
 </html>
