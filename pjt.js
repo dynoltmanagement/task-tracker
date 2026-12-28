@@ -443,7 +443,7 @@ function phaseForm(f, pid, plan) {
     ${field(pn ? "Planned start" : "Start", `<input type="date" id="ff-start" value="${esc(d.start_date || "")}">`)}
     ${field(pn ? "Planned end" : "End", `<input type="date" id="ff-end" value="${esc(d.end_date || "")}">`)}${pn ? field("Actual start", `<input type="date" id="ff-as" value="${esc(d.act_start || "")}">`) + field("Actual end", `<input type="date" id="ff-ae" value="${esc(d.act_end || "")}">`) : ""}
     ${field("In charge", `<input id="ff-who" value="${esc(d.in_charge || "")}">`)}
-    ${field(`Progress <output id="ff-pv">${d.progress}%</output>`, `<input type="range" id="ff-prog" min="0" max="100" step="5" value="${d.progress}">`)}</div>`,
+    ${field(`Progress <output id="ff-pv">${d.progress}%</output>`, `<input type="range" id="ff-prog" min="0" max="100" step="5" value="${d.progress}" style="--p:${(d.progress || 0) / 100}">`)}</div>`,
     `<button class="btn pri" data-pj="fsave">${f ? "Save" : pn ? "Add step" : "Add phase"}</button><button class="btn" data-act="mclose">Cancel</button>${f ? `<button class="btn danger" data-pj="fdel" style="margin-left:auto">Delete</button>` : ""}`);
   S.form = { kind: "f", id: f ? f.id : null, pid, plan: d.plan_id };
   setTimeout(() => $("#ff-name") && $("#ff-name").focus(), 50);
@@ -809,7 +809,7 @@ function stageDoc(p) {
 }
 document.addEventListener("input", e => { const t = e.target; if (t.id === "tl-start") S.tls = t.value; if (S.form && S.form.kind === "tl" && !S.form.id && (t.id === "tl-start" || t.dataset.tlw)) toolEnds();
   if (t.id === "ps-t") { const { rows, bad } = pasteRows(); $("#ps-n").innerHTML = t.value.trim() ? `${pl(rows.length, "row")} to add${bad ? ` · <b class="bad">${pl(bad, "cell")} could not be read and will be left empty</b>` : ""}` : ""; const b = $('[data-pj="pssave"]'); b.disabled = !rows.length; b.textContent = rows.length ? `Add ${pl(rows.length, "row")}` : "Add"; }
-  if (t.id === "ff-ae" && t.value && $("#ff-prog")) { $("#ff-prog").value = 100; $("#ff-pv").textContent = "100%"; } });
+  if (t.id === "ff-ae" && t.value && $("#ff-prog")) { $("#ff-prog").value = 100; $("#ff-prog").style.setProperty("--p", 1); $("#ff-pv").textContent = "100%"; } });
 document.addEventListener("change", e => { const t = e.target; if (t.id === "sg-src") { S.sgs = t.value; setupForm(pById(S.form.pid)); } if (t.id === "tl-type" && S.form && !S.form.id) { S.tty = t.value; toolForm(pById(S.form.pid)); } });
 
 /* ---------- starting a plan: template or another project ---------- */
@@ -1060,7 +1060,7 @@ document.addEventListener("input", e => {
   if (e.target.id === "px-q") { const q = e.target.value.trim().toLowerCase(); $$("[data-pxrow]").forEach(r => r.hidden = q && !r.dataset.pxrow.includes(q)); }
   if (e.target.id === "pf-tq") { const q = e.target.value.trim().toLowerCase(); $$("[data-tfrow]").forEach(r => r.hidden = q && !r.dataset.tfrow.includes(q)); }
   if (e.target.id === "pl-q") { const q = e.target.value.trim().toLowerCase(); $$("[data-plrow]").forEach(r => r.hidden = q && !r.dataset.plrow.includes(q)); }
-  if (e.target.id === "ff-prog") { const o = $("#ff-pv"); if (o) o.textContent = e.target.value + "%"; }
+  if (e.target.id === "ff-prog") { e.target.style.setProperty("--p", e.target.value / 100); const o = $("#ff-pv"); if (o) o.textContent = e.target.value + "%"; }
 });
 
 
