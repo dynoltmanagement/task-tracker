@@ -309,5 +309,58 @@ async function read(file) {
 function shift(c, ym) { if (!c.from) return; const [y, m] = ym.split("-").map(Number), o = c.from.slice(0, 7).split("-").map(Number), n = (y - o[0]) * 12 + m - o[1]; if (!n) return;
   const mv = s => { if (!s) return s; let [a, b, d] = s.split("-").map(Number); const k = a * 12 + b - 1 + n, yy = Math.floor(k / 12), mm = k % 12; return mk(yy, mm, Math.min(d, new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate())); };
   c.steps.forEach(s => ["start_date", "end_date", "act_start", "act_end"].forEach(k => s[k] = mv(s[k]))); c.from = mv(c.from); }
-window.PJX = { read, shift };
+
+/* ---------- plain tables (BOM, parts lists, registers) ----------
+   Every format comes back as sheets of rows of text, so one mapping screen serves Excel, CSV and PDF. */
+const txt = v => { if (v == null) return ""; if (v instanceof Date) return v.toISOString().slice(0, 10); if (typeof v === "object") return clean(v.richText ? v.richText.map(t => t.text).join("") : v.result !== undefined ? v.result : v.text !== undefined ? v.text : v.hyperlink || ""); return clean(v); };
+async function tableExcel(buf) {
+  await load("vendor/exceljs.min.js"); const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(buf); } catch (e) { throw new Error("This Excel file could not be opened. If it has a password, remove it. If it is an old .xls, save it as .xlsx"); }
+  const out = [];
+  for (const ws of wb.worksheets) { if (ws.state !== "visible") continue; const R = [], nr = Math.min(ws.rowCount, 5000), nc = Math.min(ws.columnCount, 120);
+    for (let r = 1; r <= nr; r++) { const row = ws.getRow(r), L = []; for (let c = 1; c <= nc; c++) { const x = row.getCell(c); L.push(txt(x.isMerged && x.master.address !== x.address ? null : x.value)); } while (L.length && !L[L.length - 1]) L.pop(); if (L.some(Boolean)) R.push(L); }
+    if (R.length) out.push({ name: ws.name, rows: R }); }
+  return out;
+}
+function tableCsv(t) { const sep = (t.split("\n")[0].match(/;/g) || []).length > (t.split("\n")[0].match(/,/g) || []).length ? ";" : t.includes("\t") ? "\t" : ",", R = []; let r = [], c = "", q = false;
+  t = t.replace(/\r\n?/g, "\n"); for (let i = 0; i < t.length; i++) { const h = t[i]; if (q) { if (h === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += h; } else if (h === '"' && !c) q = true; else if (h === sep) { r.push(clean(c)); c = ""; } else if (h === "\n") { r.push(clean(c)); R.push(r); r = []; c = ""; } else c += h; }
+  r.push(clean(c)); R.push(r); return [{ name: "Sheet", rows: R.filter(x => x.some(Boolean)) }]; }
+/* a PDF has no cells: words are grouped into lines by height, and lines into columns by where the header words sit */
+async function tablePdf(buf, hint) {
+  let lib; try { lib = await import(new URL("vendor/pdf.min.mjs", document.baseURI).href); } catch (e) { throw new Error("Could not load the PDF reader. Check your connection, or update this browser."); }
+  lib.GlobalWorkerOptions.workerSrc = new URL("vendor/pdf.worker.min.mjs", document.baseURI).href;
+  let pdf; try { pdf = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise; } catch (e) { throw new Error(e && e.name === "PasswordException" ? "This PDF has a password. Upload a copy without one." : "This PDF could not be opened."); }
+  const lines = []; let letters = 0;
+  for (let n = 1; n <= Math.min(pdf.numPages, 60); n++) { const pg = await pdf.getPage(n), vp = pg.getViewport({ scale: 1 }), tc = await pg.getTextContent(), I = [];
+    tc.items.forEach(it => { if (!it.str || !it.str.trim()) return; const m = lib.Util.transform(vp.transform, it.transform), h = Math.hypot(m[2], m[3]) || 8; letters += it.str.length; I.push({ t: clean(it.str), x: m[4], x2: m[4] + it.width, y: m[5], h }); });
+    I.sort((a, b) => a.y - b.y || a.x - b.x); const hm = I.length ? I.map(i => i.h).sort((a, b) => a - b)[I.length >> 1] : 8;
+    let cur = null; I.forEach(i => { if (!cur || Math.abs(i.y - cur.y) > hm * .45) { cur = { y: i.y, page: n, W: [] }; lines.push(cur); } cur.W.push(i); });
+    pg.cleanup(); }
+  await pdf.destroy();
+  if (letters < 20) throw new Error("This PDF has no readable text (it is probably a scan). Upload the Excel file, or a PDF saved from Excel or the ERP.");
+  lines.forEach(l => { l.W.sort((a, b) => a.x - b.x); const M = []; l.W.forEach(w => { const p = M[M.length - 1]; if (p && w.x - p.x2 < Math.max(2.5, w.h * .35)) { p.t += (w.x - p.x2 > w.h * .15 ? " " : "") + w.t; p.x2 = w.x2; } else M.push({ ...w }); }); l.W = M; });
+  /* header line: the one whose words match the most column names */
+  const score = l => l.W.reduce((s, w) => s + (hint(w.t) ? 1 : 0), 0); let hi = -1, best = 1;
+  lines.slice(0, 200).forEach((l, i) => { const s = score(l); if (s > best) { best = s; hi = i; } });
+  if (hi < 0) { const cut = l => l.W.map(w => w.t); return [{ name: "PDF", rows: lines.map(cut) }]; }
+  const H = lines[hi].W.map(w => ({ t: w.t, c: (w.x + w.x2) / 2, a: w.x, b: w.x2 })), col = w => { const c = (w.x + w.x2) / 2; let k = 0, d = 1e9; H.forEach((h, i) => { const e = c >= h.a - 4 && c <= h.b + 4 ? 0 : Math.min(Math.abs(c - h.a), Math.abs(c - h.b)); if (e < d) { d = e; k = i; } }); return k; };
+  const rows = [H.map(h => h.t)], hk = H.map(h => h.t.toLowerCase()), page1 = lines[hi].page;
+  for (let i = hi + 1; i < lines.length; i++) { const l = lines[i];
+    if (l.page !== page1 && l.W.map(w => w.t.toLowerCase()).join("|") === hk.join("|")) continue;   /* the header repeated on later pages */
+    const r = H.map(() => ""); l.W.forEach(w => { const k = col(w); r[k] = r[k] ? r[k] + " " + w.t : w.t; });
+    const filled = r.filter(Boolean).length, prev = rows.length > 1 ? rows[rows.length - 1] : null;
+    /* a wrapped description: a line with one short piece under a text column continues the row above */
+    if (prev && filled === 1 && !/^\d/.test(r.find(Boolean)) && l.y - (lines[i - 1].y) < (l.W[0].h || 8) * 2.2 && lines[i - 1].page === l.page) { const k = r.findIndex(Boolean); prev[k] = prev[k] ? prev[k] + " " + r[k] : r[k]; continue; }
+    rows.push(r); }
+  return [{ name: "PDF", rows }];
+}
+async function table(file, hint) {
+  const n = file.name.toLowerCase(), buf = await file.arrayBuffer();
+  if (/\.(xlsx|xlsm)$/.test(n)) return tableExcel(buf);
+  if (/\.(csv|txt|tsv)$/.test(n)) return tableCsv(new TextDecoder().decode(buf));
+  if (/\.pdf$/.test(n)) return tablePdf(buf, hint || (() => false));
+  if (/\.xls$/.test(n)) throw new Error("Old .xls files cannot be read here. Open it in Excel and save it as .xlsx");
+  throw new Error("Upload an Excel (.xlsx), CSV or PDF file");
+}
+window.PJX = { read, shift, table };
 }

@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261228151536";
+const TT_VERSION = "20261228153247";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -157,8 +157,17 @@ function makeApi() {
     /* Project Tracker (PJT, update 25) */
     /* the database returns at most 1000 rows at a time, so long lists are read page by page */
     async pjAll(q) { const out = []; for (let i = 0; ; i += 1000) { const r = await q().range(i, i + 999); if (r.error) return r; out.push(...r.data); if (r.data.length < 1000) return { data: out, error: null }; } },
-    async pjLoad() { const all = this.pjAll; const [p, f, m, t, r, sp, pp] = await Promise.all([sb.from("pj_projects").select("*").order("code"), all(() => sb.from("pj_phases").select("*").order("id")), all(() => sb.from("pj_milestones").select("*").order("id")), sb.rpc("pj_tasks"), sb.from("pj_risks").select("*").order("created_at", { ascending: false }), sb.rpc("pj_pd_span"), sb.rpc("pj_pd_plans")]), [pn, it, lg] = await Promise.all([all(() => sb.from("pj_plans").select("*").order("id")), all(() => sb.from("pj_items").select("*").neq("kind", "log").order("id")), sb.from("pj_items").select("*").eq("kind", "log").order("id", { ascending: false }).limit(1000)]); return { plans: pn.error ? [] : pn.data || [], items: [...(it.error ? [] : it.data), ...(lg.error ? [] : lg.data)], pdPlans: pp.error ? [] : pp.data || [], projects: ok(p), phases: ok(f), milestones: ok(m), tasks: ok(t) || [], risks: r.error ? [] : r.data || [], span: sp.error ? [] : sp.data || [] }; },
+    async pjLoad() { const all = this.pjAll; const [p, f, m, t, r, sp, pp] = await Promise.all([sb.from("pj_projects").select("*").order("code"), all(() => sb.from("pj_phases").select("*").order("id")), all(() => sb.from("pj_milestones").select("*").order("id")), sb.rpc("pj_tasks"), sb.from("pj_risks").select("*").order("created_at", { ascending: false }), sb.rpc("pj_pd_span"), sb.rpc("pj_pd_plans")]), [pn, it, lg, fl] = await Promise.all([all(() => sb.from("pj_plans").select("*").order("id")), all(() => sb.from("pj_items").select("*").neq("kind", "log").order("id")), sb.from("pj_items").select("*").eq("kind", "log").order("id", { ascending: false }).limit(1000), sb.from("pj_files").select("*").order("created_at", { ascending: false }).limit(3000)]); return { files: fl.error ? [] : fl.data || [], plans: pn.error ? [] : pn.data || [], items: [...(it.error ? [] : it.data), ...(lg.error ? [] : lg.data)], pdPlans: pp.error ? [] : pp.data || [], projects: ok(p), phases: ok(f), milestones: ok(m), tasks: ok(t) || [], risks: r.error ? [] : r.data || [], span: sp.error ? [] : sp.data || [] }; },
     async pjSaveRisk(row) { const { id, ...r } = row; return ok(await (id ? sb.from("pj_risks").update(r).eq("id", id) : sb.from("pj_risks").insert(r)).select().single()); },
+    /* the "project" file store: <project id>/<folder>/<time>-<name>, with a register row for each file */
+    async pjUpload(pid, folder, file) {
+      const safe = file.name.replace(/[^\w.\- ()]+/g, "_").replace(/\s+/g, " ").slice(-150), path = `${pid}/${folder.replace(/[\/]/g, "-")}/${Date.now()}-${safe}`;
+      const up = await sb.storage.from("project").upload(path, file, { contentType: file.type || undefined, upsert: false }); if (up.error) throw up.error;
+      const r = await sb.from("pj_files").insert({ project_id: pid, folder, name: file.name.slice(0, 255), path, size: file.size, mime: file.type || null }).select().single();
+      if (r.error) { await sb.storage.from("project").remove([path]); throw r.error; } return r.data; },
+    async pjFileUrl(f) { const r = await sb.storage.from("project").createSignedUrl(f.path, 600, { download: f.name }); if (r.error) throw r.error; return r.data.signedUrl; },
+    async pjFileDel(f) { const r = await sb.storage.from("project").remove([f.path]); if (r.error) throw r.error; ok(await sb.from("pj_files").delete().eq("id", f.id)); },
+    async pjPick() { return ok(await sb.rpc("pj_pick")) || []; },
     async pjUnclaimed() { return ok(await sb.rpc("pj_unclaimed")) || []; },
     async pjClaim(p_id) { return ok(await sb.rpc("pj_claim", { p_id })); },
     async pjDelRisk(id) { ok(await sb.from("pj_risks").delete().eq("id", id)); },
@@ -175,7 +184,7 @@ function makeApi() {
     async pjDelPhase(id) { ok(await sb.from("pj_phases").delete().eq("id", id)); },
     async pjSaveMs(row) { const { id, ...r } = row; return ok(await (id ? sb.from("pj_milestones").update(r).eq("id", id) : sb.from("pj_milestones").insert(r)).select().single()); },
     async pjDelMs(id) { ok(await sb.from("pj_milestones").delete().eq("id", id)); },
-    pjSubscribe(cb) { let c = sb.channel("pj-live"); ["pj_projects", "pj_phases", "pj_milestones", "pj_risks", "pj_plans", "pj_items"].forEach(t => { c = c.on("postgres_changes", { event: "*", schema: "public", table: t }, cb); }); c.subscribe(); },
+    pjSubscribe(cb) { let c = sb.channel("pj-live"); ["pj_projects", "pj_phases", "pj_milestones", "pj_risks", "pj_plans", "pj_items", "pj_files"].forEach(t => { c = c.on("postgres_changes", { event: "*", schema: "public", table: t }, cb); }); c.subscribe(); },
     async insertTask(row) { return ok(await sb.from("tasks").insert(row).select().single()); },
     async updateTask(id, patch) { return ok(await sb.from("tasks").update(patch).eq("id", id).select().single()); },
     async updateMany(ids, patch) { ok(await sb.from("tasks").update(patch).in("id", ids)); },
@@ -1633,7 +1642,7 @@ async function save(extra) {
     if (can(t, "priority")) patch.priority = d.priority || null;
     if (can(t, "due")) { patch.due_date = d.due_date || null; patch.due_time = dueT; }
     if (own) {
-      Object.assign(patch, { title: d.title.trim(), person_id: d.person_id || null, recurrence: d.recurrence || null, blocked_by: d.blocked_by || null, ...(window.PJ && PJ.ready() && allow("projects") && allow("pj_tasks") ? { pj_id: d.pj_id || null, pj_phase_id: d.pj_id ? d.pj_phase_id || null : null } : {}), assignee_can_see: d.assignee_can_see !== false, assignee_can: d.assignee_can || canArr0(t) });
+      Object.assign(patch, { title: d.title.trim(), person_id: d.person_id || null, recurrence: d.recurrence || null, blocked_by: d.blocked_by || null, ...(window.PJ && (allow("projects") ? PJ.ready() : true) && allow("pj_tasks") ? { pj_id: d.pj_id || null, pj_phase_id: d.pj_id ? d.pj_phase_id || null : null } : {}), assignee_can_see: d.assignee_can_see !== false, assignee_can: d.assignee_can || canArr0(t) });
       if ($("#e-validated")) patch.validated = $("#e-validated").checked;
       if (Array.isArray(t.co_people)) { const co = [...new Set((d.co_people || []).filter(id => id !== patch.person_id))].sort((a, b) => a - b); if (JSON.stringify(co) !== JSON.stringify(coP(t).sort((a, b) => a - b))) patch.co_people = co; }
       if (!patch.title) { toast("The task cannot be empty"); return; }
@@ -2636,7 +2645,7 @@ async function reload() {
   if (!typing) render(); else renderShell();
   refreshOpenTask();
   checkAlerts();
-  if (window.PJ && me && allow("projects")) PJ.ensure(true);
+  if (window.PJ && me) { if (allow("projects")) PJ.ensure(true); else if (PJ.pick) PJ.pick(); }
 }
 /* Live: an open task that changed elsewhere is redrawn, unless you have unsaved edits in it. */
 const taskSig = t => t ? JSON.stringify([t.status, t.title, t.due_date, t.due_time, t.person_id, t.validated, t.checklist, t.waiting_on, t.priority, t.category, t.drop_requested, (notesBy.get(t.id) || []).length]) : "";

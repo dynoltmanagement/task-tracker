@@ -65,7 +65,7 @@ async function load(silent) {
   if (S.loading) return; S.loading = true;
   try {
     const d = await api().pjLoad();
-    S.projects = d.projects || []; S.phases = d.phases || []; S.plans = d.plans || []; S.items = d.items || []; S.ms = d.milestones || []; S.tasks = d.tasks || []; S.risks = d.risks || []; S.pdSpan = new Map((d.span || []).map(x => [x.pj_id, x])); S.pdRows = d.pdPlans || [];
+    S.projects = d.projects || []; S.phases = d.phases || []; S.plans = d.plans || []; S.items = d.items || []; S.files = d.files || []; S.ms = d.milestones || []; S.tasks = d.tasks || []; S.risks = d.risks || []; S.pdSpan = new Map((d.span || []).map(x => [x.pj_id, x])); S.pdRows = d.pdPlans || [];
     S.loaded = true; S.failed = "";
   } catch (e) { S.failed = (e && e.message) || "Could not load projects"; if (!silent) toast(S.failed); }
   S.loading = false;
@@ -267,7 +267,7 @@ function vProject(p) {
   const tk = h, cnt = k => itemsOf(p.id, k).filter(x => KD[k].st ? itOpen(x) : false).length, bad = k => itemsOf(p.id, k).some(itLate);
   const sl = sum(s.sg.R.map(x => x.s.late)), any = k => itemsOf(p.id, k).length;
   if (S.ptab === "buy") { S.ptab = "stages"; S.stage = "Procurement"; }
-  const Tb = [["over", "Overview"], ["stages", "Stages", sl, sl], ["plan", "Plan", 0, s.fLate], ["work", "Tasks and risks", s.T.filter(isOpenT).length + ro.length, s.tOd], ...(any("check") || !s.sg.used ? [["check", "Checklist", cnt("check"), bad("check")]] : []), ...(any("doc") || !s.sg.used ? [["doc", "Documents", cnt("doc"), bad("doc")]] : []), ...(own ? [["cost", "Costs"]] : []), ["log", "Updates"]];
+  const Tb = [["over", "Overview"], ["stages", "Stages", sl, sl], ["plan", "Plan", 0, s.fLate], ["work", "Tasks and risks", s.T.filter(isOpenT).length + ro.length, s.tOd], ...(any("check") || !s.sg.used ? [["check", "Checklist", cnt("check"), bad("check")]] : []), ...(any("doc") || !s.sg.used ? [["doc", "Documents", cnt("doc"), bad("doc")]] : []), ...(own ? [["cost", "Costs"]] : []), ["files", "Files", (S.files || []).filter(f => f.project_id === p.id).length], ["log", "Updates"]];
   if (!Tb.some(([k]) => k === S.ptab)) S.ptab = "over";
   const tabsH = `<div class="pj-tabs" role="tablist">${Tb.map(([k, l, n, b]) => `<button role="tab" aria-selected="${S.ptab === k}" class="${S.ptab === k ? "on" : ""}" data-pj="ptab" data-v="${k}">${l}${n ? `<span class="${b ? "bad" : ""}">${n}</span>` : ""}</button>`).join("")}</div>`;
   const setup = own && !s.sg.used && !s.F.length ? `<div class="card pj-setup"><div><h2>Set up the project</h2></div><span class="row" style="gap:8px"><button class="btn pri" data-pj="sgset">Set up stages</button><button class="btn" data-pj="upchart">${ic("upload")} Upload Gantt charts</button></span></div>` : "";
@@ -275,6 +275,7 @@ function vProject(p) {
   const body = { over: () => setup + kp + `<div class="grid2 pj-cols"><div class="card"><div class="pj-ch"><h2>Late and next 7 days</h2></div>${upList(comingUp(p, 7), 10)}</div><div class="card"><div class="pj-ch"><h2>Latest updates</h2>${addBtn("log", p)}</div>${logs.length ? logList(logs.slice(0, 5)) : `<div class="empty">${KD.log.none}</div>`}</div></div>` + (() => { const C = projCharts(p), X = [C.prog, C.check, C.task].filter(Boolean); return X.length ? `<div class="dv-row">${X.map(x => DV.card(...x)).join("")}</div>` : ""; })() + prod,
     plan: () => setup + `${own ? `<div class="pj-bar" style="justify-content:flex-end"><button class="btn sm" data-pj="setup">Add from template</button><button class="btn sm" data-pj="rebase">Set as original plan</button></div>` : ""}` + tl + tool + pm,
     stages: () => vStages(p, prod),
+    files: () => vFiles(p),
     work: () => tk + rk }[S.ptab];
   return hd + tabsH + `<div class="pj-body">${body ? body() : vItems(p, S.ptab)}</div>`;
 }
@@ -670,8 +671,8 @@ const show = (v, t) => v == null || v === "" ? "" : t === "date" ? fd(v) : t ===
 function vStage(p, d, prodH) {
   const own = canEditP(p), q = sgStat(p, d), i = SG.indexOf(d), A = SG[i - 1], B = SG[i + 1], nav = (x, ico, l) => `<button class="btn" ${x ? `data-pj="stage" data-v="${esc(x.n)}" title="${esc(x.n)}"` : "disabled"} aria-label="${l}">${ic(ico)}</button>`;
   const L = d.own ? [] : sgOf(p.id, d.n), std = d.std && own && !q.skip && !L.length;
-  const acts = { Tooling: own ? `<button class="btn" data-pj="upchart">${ic("upload")} Upload Gantt charts</button><button class="btn pri" data-pj="addtool">${ic("plus")} Add tooling</button>` : "", Procurement: `${own && sgOf(p.id, "EBOM").length ? `<button class="btn" data-pj="frombom">Add from EBOM</button>` : ""}<button class="btn" data-pj="sgpaste">Paste from Excel</button><button class="btn pri" data-pj="additem" data-v="buy">${ic("plus")} Add part</button>`, Production: "" }[d.n]
-    ?? `${d.n === "MBOM" && own && sgOf(p.id, "EBOM").length ? `<button class="btn" data-pj="frombom">Add from EBOM</button>` : ""}${d.n === "Line setup" && own ? `<button class="btn" data-pj="takt">${takt(p) ? `Takt ${takt(p)} s` : "Set takt"}</button>` : ""}<button class="btn" data-pj="sgpaste">Paste from Excel</button>${std ? `<button class="btn" data-pj="sgstd">Add standard list</button>` : ""}<button class="btn pri" data-pj="addstage">${ic("plus")} Add ${d.one}</button>`;
+  const acts = { Tooling: own ? `<button class="btn" data-pj="upchart">${ic("upload")} Upload Gantt charts</button><button class="btn pri" data-pj="addtool">${ic("plus")} Add tooling</button>` : "", Procurement: `${own && sgOf(p.id, "EBOM").length ? `<button class="btn" data-pj="frombom">Add from EBOM</button>` : ""}<button class="btn" data-pj="sgfile">${ic("upload")} Upload file</button><button class="btn" data-pj="sgpaste">Paste from Excel</button><button class="btn pri" data-pj="additem" data-v="buy">${ic("plus")} Add part</button>`, Production: "" }[d.n]
+    ?? `${d.n === "MBOM" && own && sgOf(p.id, "EBOM").length ? `<button class="btn" data-pj="frombom">Add from EBOM</button>` : ""}${d.n === "Line setup" && own ? `<button class="btn" data-pj="takt">${takt(p) ? `Takt ${takt(p)} s` : "Set takt"}</button>` : ""}<button class="btn" data-pj="sgfile">${ic("upload")} Upload file</button><button class="btn" data-pj="sgpaste">Paste from Excel</button>${std ? `<button class="btn" data-pj="sgstd">Add standard list</button>` : ""}<button class="btn pri" data-pj="addstage">${ic("plus")} Add ${d.one}</button>`;
   const bar = `<div class="pj-bar"><button class="btn" data-pj="stages">${ic("chevl")} All stages</button><span class="row" style="gap:6px">${nav(A, "chevl", "Previous stage")}${nav(B, "chevr", "Next stage")}</span><span class="row" style="gap:8px">${q.skip ? "" : acts}</span></div>`;
   const hd = `<div class="card pj-sgt"><div class="pj-top"><div><h2>${i + 1}. ${esc(d.n)}</h2><div class="pj-facts"><span>${esc(d.who)}</span>${d.exit ? `<span>To finish: ${esc(d.exit)}</span>` : ""}${q.start || q.end ? `<span>${fd(q.start) || "?"} to ${fd(q.end) || "?"}</span>` : ""}</div></div><span class="row" style="gap:8px"><span class="pj-h ${q.k}">${esc(q.st)}</span>${own && d.g === "dev" ? `<button class="btn sm" data-pj="sgskip">${q.skip ? "Bring back" : "Not needed"}</button>` : ""}</span></div>${!d.own && !d.log && q.n || (d.n === "Tooling" || d.n === "Procurement") && q.n ? `<div class="pj-pbar"><div class="prog"><i style="width:${q.pct}%"></i></div><div class="pj-meta"><span>${q.done} of ${q.n} done${q.late ? ` · <b class="bad">${q.late} late</b>` : ""}</span><b>${q.pct}%</b></div></div>` : ""}</div>`;
   if (q.skip) return bar + hd;
@@ -891,7 +892,7 @@ function pickCharts(p) {
   const i = document.createElement("input"); i.type = "file"; i.multiple = true; i.accept = ".xlsx,.xlsm,.pdf,.docx,.xls,.doc";
   i.onchange = async () => { const F = [...i.files]; if (!F.length) return;
     TT().openModal("Upload Gantt charts", `<div class="empty">Reading ${F.length === 1 ? esc(F[0].name) : pl(F.length, "file")}…</div>`, `<button class="btn" data-act="mclose">Cancel</button>`);
-    const up = S.up = { L: [], bad: [] };
+    const up = S.up = { L: [], bad: [], files: F };
     try { await loadReader(); for (const f of F) { try { (await PJX.read(f)).forEach(c => up.L.push({ ...c, pid: p ? p.id : null })); } catch (e) { up.bad.push([f.name, errOf(e)]); } } } catch (e) { up.bad.push(["", errOf(e)]); }
     if (S.up === up && $("#modal").classList.contains("open")) reviewCharts(); };
   i.click();
@@ -926,9 +927,12 @@ async function saveCharts(btn) {
     const key = c.pid + "|" + c.name.toLowerCase(); if (seen.has(key)) return toast(`${c.name} is there twice. Give each a different name, or leave one out`); seen.add(key);
     for (const s of c.steps) { if (!s.name) return toast(`A step in ${n} has no name`); if (s.start_date && s.end_date && s.end_date < s.start_date) return toast(`${s.name}: the planned end is before the start`); if (s.act_start && s.act_end && s.act_end < s.act_start) return toast(`${s.name}: the actual end is before the start`); } }
   btn.disabled = true; let n = 0; const pids = new Set(L.map(c => c.pid));
-  try { while (L.length) { const c = L[0], x = upMatch(c); const id = await api().pjSavePlan({ id: x ? x.id : null, project_id: c.pid, name: c.name, part_no: c.part_no, supplier: c.supplier, file_name: c.file.slice(0, 255), steps: upSteps(c, x).steps }); if (id) S.openPl.set(id, true); L.shift(); n++; } }
+  S.up.done = []; try { while (L.length) { const c = L[0], x = upMatch(c); S.up.done.push(c); const id = await api().pjSavePlan({ id: x ? x.id : null, project_id: c.pid, name: c.name, part_no: c.part_no, supplier: c.supplier, file_name: c.file.slice(0, 255), steps: upSteps(c, x).steps }); if (id) S.openPl.set(id, true); L.shift(); n++; } }
   catch (e) { toast(errOf(e)); await load(true); reviewCharts(); return; }
-  TT().closeModal(); S.up = null; toast(`${pl(n, "chart")} saved`); await load(true); TT().reload();
+  const keepF = (S.up.files || []).flatMap(f => [...new Set(S.up.done.filter(c => c.file === f.name).map(c => c.pid))].map(pid => [pid, f]));
+  TT().closeModal(); S.up = null; toast(`${pl(n, "chart")} saved`);
+  for (const [pid, f] of keepF) { try { await api().pjUpload(pid, "Tooling", f); } catch (e) { toast(`${f.name} was read, but could not be kept in Files: ${errOf(e)}`); } }
+  await load(true); TT().reload();
   if (pids.size === 1) { if (S.sel !== [...pids][0]) openP([...pids][0]); S.ptab = "plan"; TT().render(); }
 }
 
@@ -975,6 +979,12 @@ document.addEventListener("click", async e => {
   if (k === "taktsave" && p) { const u = Math.round(+$("#tk-u").value), h = +$("#tk-h").value; if (!(u > 0) || !(h > 0 && h <= 24)) return toast("Enter the units and hours"); a.disabled = true; if (await setStage(p, { units: u, hours: h })) TT().closeModal(); else a.disabled = false; return; }
   if (k === "addstage" && p) { stageForm(S.stage, null, p.id); return; }
   if (k === "sgpaste" && p) { pasteForm(p); return; }
+  if (k === "sgfile" && p) { pickImport(p); return; }
+  if (k === "imgo" && S.imp) { impSave(a); return; }
+  if (k === "fupload" && p) { uploadForm(p); return; }
+  if (k === "fgo" && S.form && S.form.kind === "fu") { filesGo(a); return; }
+  if (k === "fget" && id) { getFile(id); return; }
+  if (k === "fdel" && id) { delFile(id); return; }
   if (k === "pssave") { savePaste(a); return; }
   if (k === "frombom" && p) { a.disabled = true; await fromBom(p); a.disabled = false; return; }
   if (k === "sgdoc" && p) { stageDoc(p); return; }
@@ -1053,11 +1063,109 @@ document.addEventListener("input", e => {
   if (e.target.id === "ff-prog") { const o = $("#ff-pv"); if (o) o.textContent = e.target.value + "%"; }
 });
 
+
+/* ---------- Files: every upload is kept in the project's folder of the "project" store ---------- */
+const FOLDERS = ["Tooling", "Drawings", "EBOM", "MBOM", "Procurement", "Validation", "Certification", "Quality documents", "PPAP", "Line setup", "Pilot run", "Customer", "Other"];
+const READS = n => n === "Tooling" || n === "Procurement" || !!(sgDef(n) && sgDef(n).f && !sgDef(n).own);
+const kb = n => n == null ? "" : n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
+function vFiles(p) {
+  const F = (S.files || []).filter(f => f.project_id === p.id), G = [...new Set([...FOLDERS.filter(x => F.some(f => f.folder === x)), ...F.map(f => f.folder)])];
+  let h = `<div class="pj-bar"><span class="sub">Kept in Project › ${esc(p.code || pName(p))}. Only people on this project can open them.</span><button class="btn pri" data-pj="fupload">${ic("upload")} Upload files</button></div>`;
+  if (!F.length) return h + `<div class="card"><div class="empty">No files yet. Upload Gantt charts, BOMs, drawings and reports here. Charts and lists are read into the project as they are uploaded.</div></div>`;
+  return h + G.map(g => { const L = F.filter(f => f.folder === g); return `<div class="card pj-tbl pj-fc"><h2>${esc(g)} <span class="sub">${L.length}</span></h2>${L.map(f => `<div class="pj-fr"><span class="pj-fn">${esc(f.name)}</span><span class="sub">${kb(f.size)}</span><span class="sub">${esc(pplName(f.uploaded_by) || "")}</span><span class="sub">${fd(f.created_at.slice(0, 10))}</span><span class="row" style="gap:6px;justify-content:flex-end"><button class="btn sm" data-pj="fget" data-id="${f.id}">${ic("dl")} Download</button>${canEditP(p) || f.uploaded_by === meId() ? `<button class="pj-x" data-pj="fdel" data-id="${f.id}" aria-label="Delete ${esc(f.name)}">${ic("x")}</button>` : ""}</span></div>`).join("")}</div>`; }).join("");
+}
+function uploadForm(p, folder) {
+  const f0 = folder || (S.ptab === "stages" && S.stage ? S.stage : "Other");
+  TT().openModal("Upload files", `<div class="fgrid">${field("Folder", `<select id="fu-f">${opt([...new Set([...FOLDERS, f0])].map(x => [x, x]), f0)}</select>`)}${field("Files", `<input type="file" id="fu-in" multiple accept=".xlsx,.xlsm,.xls,.csv,.pdf,.docx,.doc,.pptx,.png,.jpg,.jpeg,.dwg,.dxf,.step,.stp,.zip">`)}</div>
+    <label class="chk" id="fu-rw" style="margin-top:12px"><input type="checkbox" id="fu-read" checked> <span id="fu-rl"></span></label><p class="sub">Up to 50 MB a file.</p>`,
+    `<button class="btn pri" data-pj="fgo">Upload</button><button class="btn" data-act="mclose">Cancel</button>`);
+  S.form = { kind: "fu", pid: p.id }; fuNote();
+}
+function fuNote() { const f = ($("#fu-f") || {}).value, w = $("#fu-rw"), l = $("#fu-rl"); if (!w) return; const r = READS(f); w.hidden = !r; if (l) l.textContent = f === "Tooling" ? "Read Gantt charts into Tooling" : `Read the rows into ${f}`; }
+async function filesGo(btn) {
+  const p = pById(S.form.pid), folder = $("#fu-f").value, F = [...($("#fu-in").files || [])], read = READS(folder) && $("#fu-read").checked;
+  if (!F.length) return toast("Choose the files"); const big = F.find(f => f.size > 52428800); if (big) return toast(`${big.name} is larger than 50 MB`);
+  btn.disabled = true; let n = 0;
+  if (read && folder === "Tooling") { TT().closeModal(); return readCharts(F, p); }
+  for (const f of F) { try { await api().pjUpload(p.id, folder, f); n++; } catch (e) { toast(`${f.name}: ${errOf(e)}`); } }
+  TT().closeModal(); if (n) toast(`${pl(n, "file")} kept in ${folder}`); await load(true);
+  if (read) { const T = F.filter(f => /\.(xlsx|xlsm|csv|pdf)$/i.test(f.name)); if (T.length) importFile(p, folder, T[0], true, T.slice(1)); }
+}
+async function getFile(id) { const f = (S.files || []).find(x => x.id === id); if (!f) return; try { const u = await api().pjFileUrl(f); const a = document.createElement("a"); a.href = u; a.rel = "noopener"; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { toast(errOf(e)); } }
+async function delFile(id) { const f = (S.files || []).find(x => x.id === id); if (!f) return; if (!(await confirmBox("Delete this file?", `${esc(f.name)} will be deleted from the project's files. Rows already read from it stay.`, "Delete"))) return; await run(() => api().pjFileDel(f), "File deleted"); }
+/* Tooling charts picked from Files: read as usual, kept after saving */
+async function readCharts(F, p) {
+  TT().openModal("Upload Gantt charts", `<div class="empty">Reading ${F.length === 1 ? esc(F[0].name) : pl(F.length, "file")}…</div>`, `<button class="btn" data-act="mclose">Cancel</button>`);
+  const up = S.up = { L: [], bad: [], files: F };
+  try { await loadReader(); for (const f of F) { try { (await PJX.read(f)).forEach(c => up.L.push({ ...c, pid: p.id })); } catch (e) { up.bad.push([f.name, errOf(e)]); } } } catch (e) { up.bad.push(["", errOf(e)]); }
+  if (S.up === up && $("#modal").classList.contains("open")) reviewCharts();
+}
+
+/* ---------- reading a BOM or any stage list from Excel, CSV or PDF ---------- */
+const SYN = { title: ["description", "part description", "item description", "part name", "component", "material description", "particulars", "item", "name", "details"],
+  part_no: ["part no", "part number", "part code", "item code", "material code", "item no", "p/n", "pn", "code", "dynolt part no", "internal part no"], qty: ["qty", "quantity", "qty/unit", "qty per unit", "usage", "req qty", "required qty", "nos"],
+  uom: ["uom", "unit", "units", "unit of measure"], make: ["make", "manufacturer", "mfr", "brand", "maker"], mpn: ["mpn", "mfr part no", "manufacturer part no", "manufacturer part number", "make part no", "mfg part no", "mfr pn"],
+  cat: ["category", "commodity", "type", "group"], supplier: ["supplier", "vendor", "source"], due: ["due", "due date", "finish", "target date", "end date", "delivery date", "promised date"], start: ["start", "start date"],
+  rev: ["rev", "revision", "rev no"], no: ["drawing no", "dwg no", "document no", "doc no"], ref: ["ref", "reference", "designator", "ref des", "standard"], lead: ["lead time", "bulk lead time", "lt", "lead time days"], moq: ["moq", "min order qty"], po: ["po", "po no", "po number"], scrap: ["scrap", "scrap %", "wastage"] };
+const nk = s => String(s || "").toLowerCase().replace(/[^a-z0-9%/]+/g, " ").trim();
+function guessCol(c, H) { const words = [nk(c[1]), ...(SYN[c[0]] || [])].map(nk); let best = -1, bs = 0; H.forEach((h, i) => { const x = nk(h); if (!x) return; const s = words.includes(x) ? 3 : words.some(w => w.length > 2 && (x.startsWith(w + " ") || x.endsWith(" " + w) || x === w + "s")) ? 2 : words.some(w => w.length > 3 && x.includes(w)) ? 1 : 0; if (s > bs) { bs = s; best = i; } }); return best; }
+async function importFile(p, n, file, kept, rest) {
+  TT().openModal(`Read ${n} from a file`, `<div class="empty">Reading ${esc(file.name)}…</div>`, `<button class="btn" data-act="mclose">Cancel</button>`);
+  const C = pasteCols(n), hint = w => C.some(c => guessCol(c, [w]) === 0);
+  let sh; try { await loadReader(); sh = await PJX.table(file, hint); } catch (e) { $("#mb").innerHTML = `<div class="empty">${esc(errOf(e))}</div>`; return; }
+  if (!sh.length) { $("#mb").innerHTML = `<div class="empty">Nothing could be read from ${esc(file.name)}.</div>`; return; }
+  S.imp = { pid: p.id, n, file, kept, rest: rest || [], sh, si: 0, upd: true }; impHead(); impForm();
+}
+function impHead() { const I = S.imp, R = I.sh[I.si].rows, C = pasteCols(I.n); let hr = 0, bs = -1; R.slice(0, 30).forEach((r, i) => { const s = C.filter(c => guessCol(c, r) >= 0).length; if (s > bs) { bs = s; hr = i; } }); I.hr = hr; impGuess(); }
+function impGuess() { const I = S.imp, H = I.sh[I.si].rows[I.hr] || [], C = pasteCols(I.n), used = new Set(); I.map = C.map(c => { const g = guessCol(c, H); if (g < 0 || used.has(g)) return -1; used.add(g); return g; }); }
+function impRows() {
+  const I = S.imp, R = I.sh[I.si].rows.slice(I.hr + 1), C = pasteCols(I.n), proc = I.n === "Procurement", rows = []; let bad = 0;
+  const base = proc ? itemsOf(I.pid, "buy").length : sgOf(I.pid, I.n).length;
+  R.forEach(r => { const o = { project_id: I.pid, kind: proc ? "buy" : "stage", grp: proc ? null : I.n, status: proc ? "To order" : "Not started", title: "", due: null, data: {}, sort: base + rows.length };
+    C.forEach((c, k) => { const j = I.map[k]; if (j < 0) return; const s = String(r[j] ?? "").trim(); if (!s) return; let v = s;
+      if (c[2] === "date") { v = dateIn(s); if (!v) { bad++; return; } } else if (c[2] === "num") { v = parseFloat(s.replace(/[,₹%\s]/g, "")); if (!isFinite(v) || v < 0) { bad++; return; } } else if (Array.isArray(c[2])) { v = c[2].find(y => y.toLowerCase() === s.toLowerCase()) || null; if (!v) return; }
+      if (c[0] === "title") o.title = String(v).slice(0, 200); else if (c[0] === "due") o.due = v; else o.data[c[0]] = typeof v === "string" ? v.slice(0, 300) : v; });
+    if (!o.title && o.data.part_no) o.title = String(o.data.part_no); if (o.title && !/^(total|grand total|sub ?total)$/i.test(o.title)) rows.push(o); });
+  return { rows: rows.slice(0, 3000), bad };
+}
+const impKey = x => (x.data && x.data.part_no ? "p:" + String(x.data.part_no).toLowerCase() : "t:" + String(x.title || "").toLowerCase());
+function impForm() {
+  const I = S.imp, S0 = I.sh[I.si], H = S0.rows[I.hr] || [], C = pasteCols(I.n), { rows, bad } = impRows(), E = new Set((I.n === "Procurement" ? itemsOf(I.pid, "buy") : sgOf(I.pid, I.n)).map(impKey)), m = rows.filter(r => E.has(impKey(r))).length;
+  const colName = (h, i) => `${String.fromCharCode(65 + (i % 26))}${i >= 26 ? Math.floor(i / 26) : ""}: ${h || "(no title)"}`, shown = C.map((c, k) => [c, I.map[k]]).filter(([, j]) => j >= 0);
+  TT().openModal(`Read ${I.n} from ${I.file.name}`, `<div class="pj-imx">
+    <div class="fgrid">${I.sh.length > 1 ? field("Sheet", `<select id="im-sh">${opt(I.sh.map((s, i) => [i, `${s.name} (${s.rows.length} rows)`]), I.si)}</select>`) : ""}${field("Column titles are in row", `<input id="im-hr" type="number" min="1" max="${S0.rows.length}" value="${I.hr + 1}">`)}</div>
+    <h3>Which column holds what</h3><div class="pj-imm">${C.map((c, k) => `<label class="f"><span>${esc(c[1])}${k === 0 ? " *" : ""}</span><select data-imm="${k}">${opt(H.map((h, i) => [i, colName(h, i)]), I.map[k] >= 0 ? I.map[k] : "", "Not in the file")}</select></label>`).join("")}</div>
+    <h3>First rows</h3>${rows.length ? `<div class="tw"><table class="t pj-imt"><thead><tr>${shown.map(([c]) => `<th>${esc(c[1])}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 6).map(r => `<tr>${shown.map(([c]) => `<td>${esc(c[0] === "title" ? r.title : c[0] === "due" ? fd(r.due) : r.data[c[0]] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<div class="empty">No rows yet. Pick the column that holds the ${esc(C[0][1].toLowerCase())}.</div>`}
+    <p class="sub">${pl(rows.length, "row")} to read${bad ? ` · ${bad} values could not be read (dates or numbers) and are left empty` : ""}${I.kept ? "" : ` · the file is kept in Files › ${esc(I.n)}`}</p>
+    ${m ? `<label class="chk"><input type="checkbox" id="im-upd"${I.upd ? " checked" : ""}> Update the ${pl(m, "row")} already here with the same part no. (or name), instead of adding them again</label>` : ""}</div>`,
+    `<button class="btn pri" data-pj="imgo"${rows.length ? "" : " disabled"}>Read ${pl(rows.length, "row")}</button><button class="btn" data-act="mclose">Cancel</button>`);
+}
+async function impSave(btn) {
+  const I = S.imp, { rows } = impRows(), p = pById(I.pid), E = I.n === "Procurement" ? itemsOf(I.pid, "buy") : sgOf(I.pid, I.n), byKey = new Map(E.map(x => [impKey(x), x])), upd = I.upd && !!$("#im-upd") ? $("#im-upd").checked : I.upd;
+  const add = [], chg = []; let skip = 0;
+  rows.forEach(r => { const x = byKey.get(impKey(r)); if (!x || !upd) { if (x && !upd) add.push(r); else if (!x) add.push(r); return; } if (!(canEditP(p) || x.created_by === meId())) { skip++; return; } chg.push({ id: x.id, title: r.title || x.title, due: r.due || x.due, data: { ...(x.data || {}), ...r.data } }); });
+  btn.disabled = true;
+  try { if (add.length) await addAll(add); for (const c of chg) await api().pjSaveItem(c); } catch (e) { toast(errOf(e)); btn.disabled = false; await load(true); return; }
+  let kept = I.kept; if (!kept) { try { await api().pjUpload(I.pid, I.n, I.file); kept = true; } catch (e) { toast(`Rows read, but the file could not be kept in Files: ${errOf(e)}`); } }
+  TT().closeModal(); const rest = I.rest; S.imp = null;
+  toast([add.length ? `${pl(add.length, "row")} added` : "", chg.length ? `${chg.length} updated` : "", skip ? `${skip} not changed (added by someone else)` : ""].filter(Boolean).join(", ") + ` in ${I.n}`);
+  await load(true); if (rest.length) importFile(p, I.n, rest[0], true, rest.slice(1));
+}
+function pickImport(p) { const i = document.createElement("input"); i.type = "file"; i.accept = ".xlsx,.xlsm,.csv,.pdf"; i.onchange = () => { const f = i.files[0]; if (!f) return; if (f.size > 52428800) return toast("The file is larger than 50 MB"); importFile(p, S.stage, f, false, []); }; i.click(); }
+document.addEventListener("change", e => { const t = e.target; if (t.id === "fu-f") return fuNote(); if (!S.imp || !t.closest || !t.closest(".pj-imx")) return;
+  if (t.id === "im-sh") { S.imp.si = +t.value; impHead(); } else if (t.id === "im-hr") { S.imp.hr = Math.max(0, Math.min(S.imp.sh[S.imp.si].rows.length - 1, (+t.value || 1) - 1)); impGuess(); } else if (t.id === "im-upd") { S.imp.upd = t.checked; return; } else if (t.dataset.imm != null) { const k = +t.dataset.imm, v = t.value === "" ? -1 : +t.value; if (v >= 0) S.imp.map = S.imp.map.map((j, i) => i !== k && j === v ? -1 : j); S.imp.map[k] = v; }
+  impForm(); });
+
+/* ---------- TT: people without PJT still put their task on a project ---------- */
+async function pick() { if (S.pickL && Date.now() - S.pickT < 60000) return; S.pickT = Date.now(); try { S.pickL = await api().pjPick(); } catch (e) { S.pickL = S.pickL || []; } }
+
 /* ---------- inside TT: the Project field on a task, and the project chip on task rows ---------- */
 function list() { return S.loaded ? S.projects : []; }
 function phaseOpts(pid, cur) { const F = pid ? phasesOf(pid) : []; return F.length ? opt(F.map(f => [f.id, phName(f)]), cur, "No phase") : ""; }
 function taskField(t, own) {
-  if (!S.loaded || !allow("projects")) return "";
+  if (!allow("projects")) { const L = S.pickL || [], cur = L.find(x => x.id === t.pj_id); if (!own) return cur ? `<div class="f"><span>Project</span><div style="padding-top:6px">${chip(t)}</div></div>` : "";
+    if (!L.length && !t.pj_id) return ""; return `<label class="f">Project<select id="e-pj_id">${opt(L.map(x => [x.id, (x.name || x.code) + (x.name && x.code ? ` (${x.code})` : "")]), t.pj_id, "None")}</select></label>`; }
+  if (!S.loaded) return "";
   if (own && !allow("pj_tasks") && !t.pj_id) return "";
   const cur = t.pj_id ? pById(t.pj_id) : null;
   if (!own || !allow("pj_tasks")) return cur ? `<div class="f"><span>Project</span><div style="padding-top:6px">${chip(t)}</div></div>` : "";
@@ -1067,7 +1175,7 @@ function taskField(t, own) {
   return `<label class="f">Project<select id="e-pj_id">${opt(L.map(p => [p.id, pName(p) + (p.name && p.code ? ` (${p.code})` : "")]), t.pj_id, "None")}</select></label><label class="f" id="e-pj_phase_w"${ph ? "" : " hidden"}>Phase<select id="e-pj_phase_id">${ph}</select></label>`;
 }
 document.addEventListener("change", e => { if (e.target.id === "pj-tp") { S.tp = e.target.value; TT().render(); return; } if (e.target.id !== "e-pj_id") return; const w = $("#e-pj_phase_w"), s = $("#e-pj_phase_id"); if (!w || !s) return; const h = phaseOpts(+e.target.value || null, null); s.innerHTML = h; w.hidden = !h; });
-function chip(t) { const p = pById(t.pj_id); if (!p) return ""; const f = t.pj_phase_id ? S.phases.find(x => x.id === t.pj_phase_id) : null; return `<span class="tag pj-tag" title="Project: ${esc(pName(p))}${f ? " · " + esc(f.name) : ""}">${ic("gantt")} ${esc(p.code || p.name)}${f ? ` · ${esc(f.name)}` : ""}</span>`; }
+function chip(t) { const p = pById(t.pj_id) || (S.pickL || []).find(x => x.id === t.pj_id); if (!p) return ""; const f = t.pj_phase_id ? S.phases.find(x => x.id === t.pj_phase_id) : null; return `<span class="tag pj-tag" title="Project: ${esc(pName(p))}${f ? " · " + esc(f.name) : ""}">${ic("gantt")} ${esc(p.code || p.name)}${f ? ` · ${esc(f.name)}` : ""}</span>`; }
 
 function after() {
   const tb = $(".pj-tabs"), on = tb && tb.querySelector(".on"); if (on && tb.scrollWidth > tb.clientWidth) tb.scrollLeft = on.offsetLeft - tb.offsetLeft - (tb.clientWidth - on.offsetWidth) / 2;
@@ -1078,5 +1186,5 @@ function after() {
 window.addEventListener("resize", () => { clearTimeout(S.rz); S.rz = setTimeout(() => { if (TT() && TT().view() === "projects" && S.loaded && !busy()) { S.gw = 0; TT().render(); } }, 200); });
 const state = () => ({ tab: S.tab, sel: S.sel, pt: S.sel ? S.ptab : undefined });
 function restore(st) { if (!st) return; S.tab = st.tab || S.tab; S.sel = st.sel || null; }
-window.PJ = { view, after, tabs, head, busy, go, ensure, reload: () => load(true), ready: () => S.loaded, state, restore, list, field: taskField, chip };
+window.PJ = { pick, view, after, tabs, head, busy, go, ensure, reload: () => load(true), ready: () => S.loaded, state, restore, list, field: taskField, chip };
 }
