@@ -1,6 +1,6 @@
 /* Dynolt Tracker v3. Each login is a private team tracker. Data and logins live in Supabase. */
 {
-const TT_VERSION = "20261228184849";
+const TT_VERSION = "20261228185353";
 if (/[?&]u=\d/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("u"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
 /* Password reset links arrive with the tokens (or an error) in the address; read them before Supabase clears it. */
 const LINK_HASH = location.hash || "";
@@ -3111,6 +3111,33 @@ checkUpdate(true);
 setInterval(() => checkUpdate(false), 120000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(false); });
 addEventListener("online", () => checkUpdate(false));
+/* First-click guard: a press that ends just outside its button (it squashes while held) or on a redrawn copy of it
+   still counts as a click on what was pressed, and the stray click never reaches what lay underneath. */
+(() => {
+  const ACT = "button, a[href], label, summary, [role=button], [data-act], [data-pj], [data-pd], [data-open]";
+  const ATTR = ["data-act", "data-pj", "data-pd", "data-open", "data-id", "data-v", "data-user", "data-title", "href"];
+  const keyOf = el => el.tagName + ATTR.map(a => el.hasAttribute(a) ? `[${a}="${CSS.escape(el.getAttribute(a))}"]` : "").join("");
+  const find = g => { if (g.el.isConnected) return g.el; try { const L = [...document.querySelectorAll(g.key.replace(/^[A-Z]+/, m => m.toLowerCase()))]; return L.length === 1 ? L[0] : null; } catch (e) { return null; } };
+  let g = null;
+  document.addEventListener("pointerdown", e => {
+    g = null; if (e.button > 0 || !e.isPrimary || (e.target.closest && e.target.closest("input, select, textarea, option, [contenteditable]"))) return;
+    const el = e.target.closest && e.target.closest(ACT); if (!el || el.disabled || el.closest("input, textarea, select, .pd-wrap td")) return;
+    const r = el.getBoundingClientRect(); g = { el, key: keyOf(el), r, x: e.clientX, y: e.clientY, t: Date.now(), up: false, done: false };
+  }, true);
+  const near = (e) => g && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 10 && Date.now() - g.t < 1200 && e.clientX >= g.r.left - 2 && e.clientX <= g.r.right + 2 && e.clientY >= g.r.top - 2 && e.clientY <= g.r.bottom + 2;
+  const fire = () => { const el = find(g); g.done = true; if (el && !el.disabled) el.click(); };
+  document.addEventListener("pointerup", e => {
+    if (!g || g.done) return; if (!near(e)) { g = null; return; } g.up = true; const G = g;
+    setTimeout(() => { if (g === G && !G.done && !G.clicked) { const s = getSelection && getSelection(); if (s && String(s).length) return; fire(); } }, 0);
+  }, true);
+  document.addEventListener("click", e => {
+    if (!g || g.done || !g.up || !e.isTrusted) return; g.clicked = true;
+    if (g.el.isConnected && g.el.contains(e.target)) { g.done = true; return; }
+    const hit = e.target.closest && e.target.closest(ACT);
+    if (hit && keyOf(hit) === g.key) { g.done = true; return; }
+    e.preventDefault(); e.stopImmediatePropagation(); fire();
+  }, true);
+})();
 /* Jelly press: every button squashes as it is pressed and wobbles back like jelly when let go. */
 (() => {
   const SEL = "button, .btn, a.app, .nav a, .tabbar a, .melink, .mavlink, .pd-chip, summary.btn, .seg > button, .tab, .fab, .linkb, .chip, [role=button]";
