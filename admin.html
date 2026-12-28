@@ -55,7 +55,7 @@ main{padding:18px 24px 60px;max-width:1240px}
 table{width:100%;border-collapse:collapse;font-size:13.5px}
 th{text-align:left;font-size:12px;color:var(--mute);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
 td{padding:10px;border-bottom:1px solid rgba(255,255,255,.6);vertical-align:middle}
-tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.45)}
+tr.click{cursor:pointer}
 .tw{overflow-x:auto}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;align-items:start}
 .fg{display:grid;gap:12px}
@@ -126,7 +126,7 @@ main{padding:28px 32px 64px;max-width:1360px;margin:0 auto}
 .card h2{font-size:18px;font-weight:600}
 th{border-bottom:1px solid var(--line)}
 td{border-bottom:1px solid var(--line)}
-tr.click:hover td{background:var(--soft)}
+
 .shade{background:rgba(14,21,19,.35);-webkit-backdrop-filter:none;backdrop-filter:none}
 .drawer{background:var(--surface)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;border-left:1px solid var(--line);border-radius:16px 0 0 16px;box-shadow:0 24px 60px -24px rgba(14,21,19,.35)}
 .toast{border-radius:10px;background:#0E1513}
@@ -208,6 +208,7 @@ td{padding-top:9px;padding-bottom:9px}
 .grid2{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))!important}.card input,.card select{max-width:100%}
 @keyframes pgin{from{opacity:.25}to{opacity:1}}#main{animation:pgin .2s ease-out}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+tr.click{-webkit-tap-highlight-color:transparent}tr.click td b{text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px;text-decoration-thickness:1.5px;transition:text-decoration-color .15s ease}tr.click:is(:hover,:active) td b{text-decoration-color:currentColor}
 </style>
 </head>
 <body>
@@ -240,7 +241,7 @@ td{padding-top:9px;padding-bottom:9px}
 <div class="toast" id="toast" role="status"></div>
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="pname.js?v=20261228183847"></script>
-<script src="admin.js?v=20261228183847"></script>
+<script src="pname.js?v=20261228184350"></script>
+<script src="admin.js?v=20261228184350"></script>
 </body>
 </html>
