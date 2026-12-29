@@ -627,10 +627,15 @@ function vDash() {
    It opens in the one that suits the screen and remembers the choice made with the switch. */
 const cardsOn = () => { const v = ls.get("pd-el"); return v ? v === "cards" : innerWidth <= 860; };
 const entryDay = () => { const t = isoOf(now()), d = S.qday || t; return cardsOn() && d > t ? t : d; };
-function vEntry() {
+function vEntry() { return cardsOn() ? vQuick() : vDay(); }
+/* the day picker and the Cards/Table switch sit in the frozen toolbar, beside Filters & views */
+function dayBar() {
   const iso = entryDay(), t = isoOf(now()), c = cardsOn(), last = c && iso >= t;
-  return `<div class="pd-tools pd-ebar"><div class="pd-mon"><button class="btn sm icon" data-pd="qprev" aria-label="Previous day">${TT().ic("chevl")}</button><input type="date" data-pdf="day" value="${iso}"${c ? ` max="${t}"` : ""} aria-label="Date"><button class="btn sm icon" data-pd="qnext" aria-label="Next day"${last ? " disabled" : ""}>${TT().ic("chevr")}</button>${iso === t ? "" : `<button class="btn sm" data-pd="qnow">Today</button>`}</div><span class="grow"></span>
-    <div class="seg" role="group" aria-label="Layout"><button class="${c ? "on" : ""}" aria-pressed="${c}" data-pd="elay" data-v="cards">Cards</button><button class="${c ? "" : "on"}" aria-pressed="${!c}" data-pd="elay" data-v="table">Table</button></div></div>${c ? vQuick() : vDay()}`;
+  return `<div class="pd-mon pd-dpick"><button class="btn sm icon" data-pd="qprev" aria-label="Previous day">${TT().ic("chevl")}</button><input type="date" data-pdf="day" value="${iso}"${c ? ` max="${t}"` : ""} aria-label="Date"><button class="btn sm icon" data-pd="qnext" aria-label="Next day"${last ? " disabled" : ""}>${TT().ic("chevr")}</button>${iso === t ? "" : `<button class="btn sm" data-pd="qnow">Today</button>`}</div>`;
+}
+function layBar() {
+  const c = cardsOn();
+  return `<div class="seg pd-elay" role="group" aria-label="Layout"><button class="${c ? "on" : ""}" aria-pressed="${c}" data-pd="elay" data-v="cards">Cards</button><button class="${c ? "" : "on"}" aria-pressed="${!c}" data-pd="elay" data-v="table">Table</button></div>`;
 }
 /* the cards */
 function vQuick() {
@@ -652,7 +657,7 @@ function vQuick() {
   const tp = sum(L.map(r => counts(r.p) ? r.c.pplan[d] || 0 : 0)), td = sum(L.map(r => counts(r.p) && r.x.s ? r.c.plan[d] || 0 : 0));
   return `<div class="pd-quick">
     ${lines.length > 1 ? `<div class="pd-chips">${["", ...lines].map(l => `<button class="pd-chip${(S.line || "") === l ? " on" : ""}" data-pd="qline" data-v="${l}">${l || "All lines"}</button>`).join("")}</div>` : ""}
-    <div class="pd-tools pd-tf">${fltBar(false)}</div>
+    <div class="pd-tools pd-tf">${fltBar(false)}${dayBar()}<span class="grow"></span>${layBar()}</div>
     ${!ok ? `<p class="pd-leave">You can see the numbers but your admin has not given you permission to enter them.</p>` : ""}
     ${L.length ? `<div class="pd-qlist">${L.map(card).join("")}</div>` : `<div class="card pd-none"><b>Nothing planned${isToday ? " for today" : ""}${S.line ? " on " + esc(S.line) : ""}</b></div>`}
     ${others.length && ok ? `<label class="f pd-qadd">Worked on something else?<select data-pdf="qadd"><option value="">Add a project to ${isToday ? "today" : "this day"}</option>${others.map(r => `<option value="${r.p.id}">${esc(r.j.code)}</option>`).join("")}</select></label>` : ""}
@@ -716,7 +721,7 @@ function vDay() {
       <td><input class="pd-in pd-inv" data-pdt="${p.id}:${d}:inv" value="${esc(x.inv || "")}" placeholder="Invoice / DC" aria-label="Invoice for ${esc(j.code)}"></td>` : `<td class="n">${x.ap ? fmt(x.ap) : "-"}</td><td class="n">${dp ? fmt(dp) : "-"}</td><td class="n">${x.ad ? fmt(x.ad) : "-"}</td><td>${esc(x.inv || "-")}</td>`}
       <td>${canBn() ? `<input class="pd-in pd-inv pd-prb" data-pdt="${p.id}:${d}:b" value="${esc(x.b || "")}" placeholder="Problem" maxlength="200" aria-label="Problem on ${esc(j.code)}">` : esc(x.b || "-")}</td></tr>`; }).join("");
   return `<div class="card pd-card"><div class="pd-stick"><div class="pd-tools pd-dtools"><span class="pd-dsum" data-pdday-sum>${daySum(L, d)}</span></div>
-    <div class="pd-tools pd-tf">${fltBar(false)}${UNDO.length ? `<span class="grow"></span><button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}</div></div>
+    <div class="pd-tools pd-tf">${fltBar(false)}${dayBar()}<span class="grow"></span>${UNDO.length ? `<button class="btn sm" data-pd="undo" title="Undo your last change (Ctrl+Z)">${TT().ic("undo")} Undo</button>` : ""}${layBar()}</div></div>
     ${lv ? `<p class="pd-leave">${lv === "Leave" ? "Leave day" : esc(lv)}</p>` : ""}
     ${L.length ? `<div class="tw pd-fhw"><table class="t pd-dt"><thead><tr><th>Project</th><th class="n">Production plan</th><th class="n">Produced</th><th class="n">Dispatch plan</th><th class="n">Dispatched</th><th>Invoice / DC</th><th>Problem</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="pd-none"><b>${plansOf(m).length ? "Nothing matches the search or filters" : `No open projects in ${mName(m)}`}</b><p class="sub">${plansOf(m).length ? `<button class="linkb" data-pd="fclear">Clear the search and filters</button>` : "Add them in Month plan first."}</p></div>`}
 </div>`;
